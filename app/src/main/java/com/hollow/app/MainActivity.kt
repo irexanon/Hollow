@@ -143,80 +143,10 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
         currentScreen = NavDestination.DASHBOARD
     }
 
-    val showMainTopBar = currentScreen == NavDestination.DASHBOARD ||
-            currentScreen == NavDestination.SETTINGS ||
-            currentScreen == NavDestination.MOUNTS
-
     Scaffold(
         modifier = Modifier.fillMaxSize(),
         containerColor = scheme.background,
-        snackbarHost = { SnackbarHost(snackbarHostState) },
-        topBar = {
-            if (showMainTopBar) {
-                TopAppBar(
-                    navigationIcon = {
-                        if (currentScreen != NavDestination.DASHBOARD) {
-                            IconButton(
-                                onClick = { currentScreen = NavDestination.DASHBOARD },
-                                modifier = Modifier.testTag("top_bar_back_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = scheme.onBackground
-                                )
-                            }
-                        }
-                    },
-                    title = {
-                        if (currentScreen == NavDestination.DASHBOARD) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
-                                    contentDescription = "Hollow Logo",
-                                    tint = Color.Unspecified,
-                                    modifier = Modifier.size(24.dp)
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                                Text(
-                                    text = "Hollow",
-                                    fontSize = 20.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = JakartaFontFamily,
-                                    color = scheme.onBackground
-                                )
-                            }
-                        } else {
-                            Text(
-                                text = currentScreen.label,
-                                fontSize = 19.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily,
-                                color = scheme.onBackground
-                            )
-                        }
-                    },
-                    actions = {
-                        if (currentScreen == NavDestination.DASHBOARD) {
-                            IconButton(
-                                onClick = { currentScreen = NavDestination.SETTINGS },
-                                modifier = Modifier.testTag("top_bar_settings_button")
-                            ) {
-                                Icon(
-                                    imageVector = Icons.Default.Settings,
-                                    contentDescription = "Settings",
-                                    tint = scheme.onBackground
-                                )
-                            }
-                        }
-                    },
-                    colors = TopAppBarDefaults.topAppBarColors(
-                        containerColor = scheme.background,
-                        titleContentColor = scheme.onBackground
-                    )
-                )
-            }
-        }
+        snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Box(
             modifier = Modifier
@@ -230,36 +160,110 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                 },
                 label = "nav_animated_content"
             ) { screen ->
-                when (screen) {
-                    NavDestination.DASHBOARD -> DashboardScreen(
-                        onNavigateToAppHider = { currentScreen = NavDestination.APP_HIDER },
-                        onNavigateToDeviceSpoofer = { currentScreen = NavDestination.DEVICE_SPOOFER },
-                        onNavigateToGpsSpoofer = { currentScreen = NavDestination.GPS_SPOOFER },
-                        onNavigateToTerminal = { currentScreen = NavDestination.MOUNTS },
-                        onNavigateToAudit = { currentScreen = NavDestination.AUDIT },
-                        onNavigateToVpnProxy = { currentScreen = NavDestination.VPN_PROXY }
-                    )
-                    NavDestination.APP_HIDER -> AppHiderScreen(
-                        onBack = { currentScreen = NavDestination.DASHBOARD }
-                    )
-                    NavDestination.DEVICE_SPOOFER -> DeviceSpooferScreen(
-                        onBack = { currentScreen = NavDestination.DASHBOARD }
-                    )
-                    NavDestination.GPS_SPOOFER -> com.hollow.app.isolation.feature.gps.GpsSpooferScreen(
-                        onBack = { currentScreen = NavDestination.DASHBOARD }
-                    )
-                    NavDestination.VPN_PROXY -> VpnProxyScreen(
-                        viewModel = viewModel,
-                        onBack = { currentScreen = NavDestination.DASHBOARD }
-                    )
-                    NavDestination.MOUNTS -> MountTerminalScreen(viewModel = viewModel)
-                    NavDestination.AUDIT -> AuditLogsScreen(
-                        onBack = { currentScreen = NavDestination.DASHBOARD }
-                    )
-                    NavDestination.SETTINGS -> SettingsScreen(
-                        viewModel = viewModel,
-                        onOpenDiagnostics = { currentScreen = NavDestination.MOUNTS }
-                    )
+                val showScreenTopBar = screen == NavDestination.DASHBOARD ||
+                        screen == NavDestination.SETTINGS ||
+                        screen == NavDestination.MOUNTS
+
+                Column(modifier = Modifier.fillMaxSize()) {
+                    if (showScreenTopBar) {
+                        TopAppBar(
+                            windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
+                            navigationIcon = {
+                                if (screen != NavDestination.DASHBOARD) {
+                                    IconButton(
+                                        onClick = { currentScreen = NavDestination.DASHBOARD },
+                                        modifier = Modifier.testTag("top_bar_back_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                            contentDescription = "Back",
+                                            tint = scheme.onBackground
+                                        )
+                                    }
+                                }
+                            },
+                            title = {
+                                if (screen == NavDestination.DASHBOARD) {
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
+                                            contentDescription = "Hollow Logo",
+                                            tint = Color.Unspecified,
+                                            modifier = Modifier.size(24.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                        Text(
+                                            text = "Hollow",
+                                            fontSize = 20.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            fontFamily = JakartaFontFamily,
+                                            color = scheme.onBackground
+                                        )
+                                    }
+                                } else {
+                                    Text(
+                                        text = screen.label,
+                                        fontSize = 19.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = JakartaFontFamily,
+                                        color = scheme.onBackground
+                                    )
+                                }
+                            },
+                            actions = {
+                                if (screen == NavDestination.DASHBOARD) {
+                                    IconButton(
+                                        onClick = { currentScreen = NavDestination.SETTINGS },
+                                        modifier = Modifier.testTag("top_bar_settings_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.Settings,
+                                            contentDescription = "Settings",
+                                            tint = scheme.onBackground
+                                        )
+                                    }
+                                }
+                            },
+                            colors = TopAppBarDefaults.topAppBarColors(
+                                containerColor = scheme.background,
+                                titleContentColor = scheme.onBackground
+                            )
+                        )
+                    }
+
+                    Box(modifier = Modifier.weight(1f)) {
+                        when (screen) {
+                            NavDestination.DASHBOARD -> DashboardScreen(
+                                onNavigateToAppHider = { currentScreen = NavDestination.APP_HIDER },
+                                onNavigateToDeviceSpoofer = { currentScreen = NavDestination.DEVICE_SPOOFER },
+                                onNavigateToGpsSpoofer = { currentScreen = NavDestination.GPS_SPOOFER },
+                                onNavigateToTerminal = { currentScreen = NavDestination.MOUNTS },
+                                onNavigateToAudit = { currentScreen = NavDestination.AUDIT },
+                                onNavigateToVpnProxy = { currentScreen = NavDestination.VPN_PROXY }
+                            )
+                            NavDestination.APP_HIDER -> AppHiderScreen(
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.DEVICE_SPOOFER -> DeviceSpooferScreen(
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.GPS_SPOOFER -> com.hollow.app.isolation.feature.gps.GpsSpooferScreen(
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.VPN_PROXY -> VpnProxyScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.MOUNTS -> MountTerminalScreen(viewModel = viewModel)
+                            NavDestination.AUDIT -> AuditLogsScreen(
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.SETTINGS -> SettingsScreen(
+                                viewModel = viewModel,
+                                onOpenDiagnostics = { currentScreen = NavDestination.MOUNTS }
+                            )
+                        }
+                    }
                 }
             }
         }

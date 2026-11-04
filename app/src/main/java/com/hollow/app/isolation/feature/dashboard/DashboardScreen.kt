@@ -93,7 +93,7 @@ fun DashboardScreen(
     val allApps by viewModel.allInstalledApps.collectAsState()
     val activeServer = settings.activeServer
     val isVpnOn = settings.vpnTunnelEnabled && activeServer != null
-    val routedAppsCount = allApps.count { it.vpnProxyEnabled }
+    val routedAppsCount = remember(allApps) { allApps.count { it.vpnProxyEnabled } }
 
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
 
@@ -104,7 +104,7 @@ fun DashboardScreen(
             .testTag("dashboard_screen"),
         verticalArrangement = Arrangement.spacedBy(14.dp)
     ) {
-        item {
+        item(key = "lsposed_banner") {
             Spacer(modifier = Modifier.height(2.dp))
             LsposedStatusBanner(
                 isLsposedActive = isLsposedActive,
@@ -114,7 +114,7 @@ fun DashboardScreen(
         }
 
         // Section Label: Core Protection Modules (v1 Beta)
-        item {
+        item(key = "section_core_modules") {
             Text(
                 text = "CORE MODULES",
                 fontSize = 11.sp,
@@ -127,7 +127,7 @@ fun DashboardScreen(
         }
 
         // Bento Row 1: Hide App
-        item {
+        item(key = "bento_hide_app") {
             BentoModuleTile(
                 title = "Hide App",
                 subtitle = if (hiddenOrDisguisedCount == 0) "Launcher & SystemUI stealth" else "$hiddenOrDisguisedCount app${if (hiddenOrDisguisedCount == 1) "" else "s"} disguised",
@@ -140,7 +140,7 @@ fun DashboardScreen(
         }
 
         // Bento Row 2: Privacy (Device Identity & Fingerprint Spoofer)
-        item {
+        item(key = "bento_privacy") {
             BentoModuleTile(
                 title = "Privacy & Identity",
                 subtitle = if (identitySpoofedCount == 0) "Hardware, IMEI, Android ID & Fingerprint spoofing" else "$identitySpoofedCount app${if (identitySpoofedCount == 1) "" else "s"} isolated with fake identity",
@@ -153,7 +153,7 @@ fun DashboardScreen(
         }
 
         // Bento Row 3: Virtual GPS & Location Teleport
-        item {
+        item(key = "bento_gps") {
             BentoModuleTile(
                 title = "Virtual GPS",
                 subtitle = if (locationSpoofedCount == 0) "Mock coordinates, city teleport & mock flag hiding" else "$locationSpoofedCount app${if (locationSpoofedCount == 1) "" else "s"} teleported with custom location",
@@ -166,7 +166,7 @@ fun DashboardScreen(
         }
 
         // Bento Row 4: V2Ray & Proxy Core (Root iptables + VLESS)
-        item {
+        item(key = "bento_vpn_proxy") {
             BentoModuleTile(
                 title = "V2Ray & Proxy Core",
                 subtitle = when {
@@ -184,7 +184,7 @@ fun DashboardScreen(
         }
 
         // Section Label: Audit & Activity
-        item {
+        item(key = "section_audit_logs") {
             Text(
                 text = "AUDIT & SECURITY LOGS",
                 fontSize = 11.sp,
@@ -197,7 +197,7 @@ fun DashboardScreen(
         }
 
         // Horizontal Activity Log Action Card
-        item {
+        item(key = "card_activity_log") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(20.dp),
@@ -276,7 +276,7 @@ fun DashboardScreen(
             }
         }
 
-        item {
+        item(key = "bottom_spacer") {
             Spacer(modifier = Modifier.height(28.dp))
         }
     }

@@ -15,25 +15,25 @@ import androidx.compose.animation.slideOutHorizontally
 object Motion {
     private val EmphasizedDecelerate = CubicBezierEasing(0.05f, 0.7f, 0.1f, 1f)
     private val EmphasizedAccelerate = CubicBezierEasing(0.3f, 0f, 0.8f, 0.15f)
-    private const val ENTER_MS = 400
-    private const val EXIT_MS = 200
+    private const val ENTER_MS = 180
+    private const val EXIT_MS = 120
 
     // Push/pop inside a flow (shared-axis X, 1/4 width slide)
     fun sharedAxisEnter(forward: Boolean): EnterTransition =
         slideInHorizontally(tween(ENTER_MS, easing = EmphasizedDecelerate)) { w -> if (forward) w / 4 else -w / 4 } +
-                fadeIn(tween(ENTER_MS / 2, delayMillis = ENTER_MS / 8))
+                fadeIn(tween(ENTER_MS))
 
     fun sharedAxisExit(forward: Boolean): ExitTransition =
         slideOutHorizontally(tween(EXIT_MS, easing = EmphasizedAccelerate)) { w -> if (forward) -w / 4 else w / 4 } +
                 fadeOut(tween(EXIT_MS))
 
-    // Fade-through (scale 0.94)
+    // Fast, zero-delay fade-through (scale 0.97)
     fun fadeThroughEnter(): EnterTransition =
-        fadeIn(tween(ENTER_MS / 2, delayMillis = EXIT_MS / 2)) +
-                scaleIn(initialScale = 0.94f, animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate))
+        fadeIn(tween(ENTER_MS, easing = EmphasizedDecelerate)) +
+                scaleIn(initialScale = 0.97f, animationSpec = tween(ENTER_MS, easing = EmphasizedDecelerate))
 
     fun fadeThroughExit(): ExitTransition =
-        fadeOut(tween(EXIT_MS / 2))
+        fadeOut(tween(EXIT_MS, easing = EmphasizedAccelerate))
 
     // Bottom-tab peer switch (full-width slide + fade)
     fun tabEnter(forward: Boolean): EnterTransition =

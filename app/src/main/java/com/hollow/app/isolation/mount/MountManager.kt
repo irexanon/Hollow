@@ -59,6 +59,9 @@ object MountManager {
 
     // ---- Root execution --------------------------------------------------------------------
 
+    @Volatile
+    private var cachedRootAvailable: Boolean? = null
+
     internal data class ShellResult(val exitCode: Int, val output: String, val timedOut: Boolean)
 
     internal fun runAsRoot(script: String, timeoutSeconds: Long = SU_TIMEOUT_SECONDS): ShellResult {
@@ -80,25 +83,39 @@ object MountManager {
             }
         }.apply { isDaemon = true; start() }
 
-        val deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
-        var exit: Int? = null
-        while (exit == null && System.currentTimeMillis() < deadline) {
-            exit = try {
+        val finished = try {
+            process.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+        val timedOut = !finished
+        if (timedOut) {
+            process.destroyForcibly()
+        }
+        try {
+            reader.join(300)
+        } catch (_: InterruptedException) {
+        }
+        val exitCode = if (finished) {
+            try {
                 process.exitValue()
             } catch (_: IllegalThreadStateException) {
-                Thread.sleep(50)
-                null
+                124
             }
+        } else {
+            124
         }
-        val timedOut = exit == null
-        if (timedOut) process.destroy()
-        reader.join(1000)
-        return ShellResult(exit ?: 124, output.toString().trim(), timedOut)
+        return ShellResult(exitCode, output.toString().trim(), timedOut)
     }
 
-    fun isRootAvailable(): Boolean {
-        val result = runAsRoot("id -u")
-        return result.exitCode == 0 && result.output.lineSequence().any { it.trim() == "0" }
+    fun isRootAvailable(forceRefresh: Boolean = false): Boolean {
+        if (!forceRefresh) {
+            cachedRootAvailable?.let { return it }
+        }
+        val result = runAsRoot("id -u", timeoutSeconds = 3)
+        val available = result.exitCode == 0 && result.output.lineSequence().any { it.trim() == "0" }
+        cachedRootAvailable = available
+        return available
     }
 
     data class DetailedRootDiagnostics(
@@ -111,7 +128,7 @@ object MountManager {
     )
 
     fun getDetailedRootDiagnostics(): DetailedRootDiagnostics {
-        val rootOk = isRootAvailable()
+        val rootOk = isRootAvailable(forceRefresh = true)
         val selinux = getSelinuxStatus()
         val suVerResult = runAsRoot("su -v 2>/dev/null || su --version 2>/dev/null || echo 'standard'")
         val suVer = suVerResult.output.lines().firstOrNull()?.trim() ?: "unknown"
