@@ -218,6 +218,10 @@ object MountManager {
 
         for (lPkg in safeLaunchers) {
             sb.appendLine("if [ -d '/data/data/$lPkg' ]; then")
+            sb.appendLine("  mkdir -p '/data/system/hollow_launcher_backup/$lPkg' 2>/dev/null || true")
+            sb.appendLine("  if [ -f '/data/data/$lPkg/databases/launcher.db' ] && [ ! -f '/data/system/hollow_launcher_backup/$lPkg/launcher.db' ]; then")
+            sb.appendLine("    cp -f /data/data/$lPkg/databases/launcher.db* '/data/system/hollow_launcher_backup/$lPkg/' 2>/dev/null || true")
+            sb.appendLine("  fi")
             sb.appendLine("  rm -f /data/data/$lPkg/databases/app_icons.db* /data/user_de/0/$lPkg/databases/app_icons.db* 2>/dev/null || true")
             sb.appendLine("  am force-stop '$lPkg' 2>/dev/null || true")
             sb.appendLine("fi")
@@ -231,6 +235,126 @@ object MountManager {
         }
 
         val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
+        return res.exitCode == 0
+    }
+
+    /**
+     * Snapshots the Home Screen & Folder icon coordinates (`launcher.db*`) of OxygenOS Launcher
+     * (`com.android.launcher`, `net.oneplus.launcher`, `com.oppo.launcher`, etc.) to
+     * `/data/system/hollow_launcher_backup/` so disabling/enabling or hiding apps never loses folder slots.
+     */
+    fun backupLauncherLayoutPositions(context: Context): Boolean {
+        if (!isRootAvailable()) return false
+        val launchers = listOf(
+            "com.android.launcher",
+            "net.oneplus.launcher",
+            "com.oppo.launcher",
+            "com.android.launcher3",
+            "com.google.android.apps.nexuslauncher"
+        )
+        val sb = StringBuilder()
+        sb.appendLine("mkdir -p /data/system/hollow_launcher_backup 2>/dev/null || true")
+        sb.appendLine("copied=0")
+        for (lPkg in launchers) {
+            sb.appendLine("for base in '/data/data/$lPkg/databases' '/data/user_de/0/$lPkg/databases'; do")
+            sb.appendLine("  if [ -d \"\$base\" ]; then")
+            sb.appendLine("    for db in \"\$base\"/launcher*.db \"\$base\"/Singledesktop*.db; do")
+            sb.appendLine("      if [ -f \"\$db\" ]; then")
+            sb.appendLine("        mkdir -p '/data/system/hollow_launcher_backup/$lPkg' 2>/dev/null || true")
+            sb.appendLine("        cp -f \"\$db\"* '/data/system/hollow_launcher_backup/$lPkg/' 2>/dev/null || true")
+            sb.appendLine("        echo \"\$base\" > '/data/system/hollow_launcher_backup/$lPkg/.db_dir'")
+            sb.appendLine("        copied=1")
+            sb.appendLine("      fi")
+            sb.appendLine("    done")
+            sb.appendLine("  fi")
+            sb.appendLine("done")
+        }
+        sb.appendLine("[ \"\$copied\" = \"1\" ] && exit 0 || exit 1")
+        val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
+        return res.exitCode == 0
+    }
+
+    /**
+     * Restores the backed-up Home Screen & Folder icon coordinates (`launcher.db*`) into OxygenOS Launcher
+     * and restarts the launcher so re-enabled apps snap back to their original folder & grid slots.
+     */
+    fun restoreLauncherLayoutPositions(context: Context): Boolean {
+        if (!isRootAvailable()) return false
+        val launchers = listOf(
+            "com.android.launcher",
+            "net.oneplus.launcher",
+            "com.oppo.launcher",
+            "com.android.launcher3",
+            "com.google.android.apps.nexuslauncher"
+        )
+        val sb = StringBuilder()
+        sb.appendLine("restored=0")
+        for (lPkg in launchers) {
+            sb.appendLine("bdir='/data/system/hollow_launcher_backup/$lPkg'")
+            sb.appendLine("if [ -d \"\$bdir\" ] && [ -f \"\$bdir/.db_dir\" ]; then")
+            sb.appendLine("  target_dir=\$(cat \"\$bdir/.db_dir\")")
+            sb.appendLine("  if [ -d \"\$target_dir\" ]; then")
+            sb.appendLine("    am force-stop '$lPkg' 2>/dev/null || true")
+            sb.appendLine("    owner=\$(stat -c '%u:%g' \"\$target_dir\" 2>/dev/null || echo '')")
+            sb.appendLine("    cp -f \"\$bdir\"/*.db* \"\$target_dir/\" 2>/dev/null || true")
+            sb.appendLine("    if [ -n \"\$owner\" ]; then chown \"\$owner\" \"\$target_dir\"/*.db* 2>/dev/null || true; fi")
+            sb.appendLine("    chmod 660 \"\$target_dir\"/*.db* 2>/dev/null || true")
+            sb.appendLine("    restorecon -R \"\$target_dir\" 2>/dev/null || true")
+            sb.appendLine("    restored=1")
+            sb.appendLine("  fi")
+            sb.appendLine("fi")
+        }
+        sb.appendLine("[ \"\$restored\" = \"1\" ] && exit 0 || exit 1")
+        val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
+        return res.exitCode == 0
+    }
+
+    /**
+     * Discovers third-party packages installed in Work Profiles (Island / Shelter / Multi-App user 10, 999, etc.)
+     * via Root `pm list users` & `pm list packages --user <id>` as a fallback when cross-profile LauncherApps is restricted.
+     */
+    fun listWorkProfilePackages(): Map<String, Int> {
+        if (!isRootAvailable()) return emptyMap()
+        val script = """
+            for uid in $(pm list users 2>/dev/null | grep -oE 'UserInfo\{[0-9]+:' | tr -d 'UserInfo{:'); do
+              if [ "${'$'}uid" != "0" ]; then
+                for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
+                  pkg=${'$'}{line#package:}
+                  echo "${'$'}pkg|${'$'}uid"
+                done
+              fi
+            done
+        """.trimIndent()
+        val res = runAsRoot(script, timeoutSeconds = 6L)
+        if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
+        val map = LinkedHashMap<String, Int>()
+        for (line in res.output.lineSequence()) {
+            val parts = line.trim().split("|")
+            if (parts.size == 2) {
+                val pkg = parts[0].trim()
+                val uid = parts[1].toIntOrNull() ?: continue
+                if (pkg.isNotBlank() && uid > 0) {
+                    map[pkg] = uid
+                }
+            }
+        }
+        return map
+    }
+
+    /**
+     * Launches an app in a specific Android user profile (e.g. Island Work Profile user 10 / 999) via Root.
+     */
+    fun launchAppAsRoot(packageName: String, userId: Int): Boolean {
+        val pkgRegex = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        if (!pkgRegex.matches(packageName) || !isRootAvailable()) return false
+        val script = """
+            comp=$(cmd package resolve-activity --brief --user $userId '$packageName' 2>/dev/null | tail -n 1 | tr -d '\r')
+            if [ -n "${'$'}comp" ] && echo "${'$'}comp" | grep -q '/'; then
+              am start --user $userId -n "${'$'}comp" >/dev/null 2>&1 && exit 0
+            fi
+            monkey --pct-syskeys 0 -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+        """.trimIndent()
+        val res = runAsRoot(script, timeoutSeconds = 5L)
         return res.exitCode == 0
     }
 }

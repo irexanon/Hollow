@@ -24,7 +24,7 @@ import java.io.File
  */
 object IsolationRuleManager {
 
-    const val MODULE_PKG = "com.hollow.beta"
+    const val MODULE_PKG = "com.hollow.app"
     const val PREFS_NAME = "isovault_rules"
 
     /**
@@ -128,12 +128,32 @@ object IsolationRuleManager {
     const val KEY_STEALTH_TABLE = "global_stealth_table_v1"
     const val KEY_IDENTITY_TABLE = "global_identity_table_v1"
     const val KEY_SYSTEMUI_TRIGGER = "systemui_trigger_enabled"
+    const val KEY_HIDE_WORK_PROFILE_TAB = "hide_work_profile_in_launcher"
+    const val KEY_REMOVE_WORK_BADGE = "remove_work_profile_badge"
+    const val KEY_PRESERVE_LAUNCHER_POSITIONS = "preserve_launcher_icon_positions"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
     fun publishSystemUiTrigger(enabled: Boolean) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
             getReadableSharedPrefs(app).edit().putBoolean(KEY_SYSTEMUI_TRIGGER, enabled).commit()
+            ensureWorldReadable(app)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun publishWorkAndLauncherSettings(
+        hideWorkTab: Boolean,
+        removeWorkBadge: Boolean,
+        preservePositions: Boolean
+    ) {
+        val app = IsoVaultApp.instanceOrNull() ?: return
+        try {
+            getReadableSharedPrefs(app).edit()
+                .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, hideWorkTab)
+                .putBoolean(KEY_REMOVE_WORK_BADGE, removeWorkBadge)
+                .putBoolean(KEY_PRESERVE_LAUNCHER_POSITIONS, preservePositions)
+                .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
         }
@@ -447,6 +467,9 @@ object IsolationRuleManager {
                 .putString(KEY_STEALTH_TABLE, serialized)
                 .putString(KEY_IDENTITY_TABLE, serializedIdentity)
                 .putBoolean(KEY_SYSTEMUI_TRIGGER, settings.systemUiTriggerEnabled)
+                .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, settings.hideWorkProfileInLauncher)
+                .putBoolean(KEY_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
+                .putBoolean(KEY_PRESERVE_LAUNCHER_POSITIONS, settings.preserveLauncherIconPositions)
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {

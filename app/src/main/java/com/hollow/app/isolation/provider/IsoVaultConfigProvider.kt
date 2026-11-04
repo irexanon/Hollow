@@ -23,7 +23,7 @@ import kotlinx.coroutines.launch
 class IsoVaultConfigProvider : ContentProvider() {
 
     companion object {
-        const val AUTHORITY = "com.hollow.beta.provider"
+        const val AUTHORITY = "com.hollow.app.provider"
         val CONTENT_URI: Uri = Uri.parse("content://$AUTHORITY/rules")
         private const val TAG = "IsoVaultProvider"
 
@@ -106,6 +106,18 @@ class IsoVaultConfigProvider : ContentProvider() {
             result.putBoolean(
                 "systemUiTriggerEnabled",
                 prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
+            )
+            result.putBoolean(
+                "hideWorkProfileInLauncher",
+                prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
+            )
+            result.putBoolean(
+                "removeWorkProfileBadge",
+                prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
+            )
+            result.putBoolean(
+                "preserveLauncherIconPositions",
+                prefs.getBoolean(IsolationRuleManager.KEY_PRESERVE_LAUNCHER_POSITIONS, true)
             )
             val iconsBundle = Bundle()
             for ((k, v) in prefs.all) {
