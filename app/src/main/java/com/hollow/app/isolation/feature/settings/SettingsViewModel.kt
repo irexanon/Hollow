@@ -129,9 +129,17 @@ class SettingsViewModel(
     val isV2RayRunning: StateFlow<Boolean> = HollowV2RayCore.isRunningFlow
     val xrayVersion: StateFlow<String> = HollowV2RayCore.xrayVersionFlow
 
+    private val _isNetProxyModuleDetected = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isNetProxyModuleDetectedFlow: StateFlow<Boolean> = _isNetProxyModuleDetected
+
+    private val _isTproxySupported = kotlinx.coroutines.flow.MutableStateFlow(false)
+    val isTproxySupportedFlow: StateFlow<Boolean> = _isTproxySupported
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             HollowV2RayCore.checkBundledBinary(app)
+            _isNetProxyModuleDetected.value = XrayIptablesManager.isNetProxyModuleDetected()
+            _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
         }
     }
 
@@ -147,59 +155,64 @@ class SettingsViewModel(
                 return
             }
 
-            val pMode = try {
-                XrayIptablesManager.ProxyMode.valueOf(next.proxyMode)
-            } catch (_: Exception) {
-                XrayIptablesManager.ProxyMode.AUTO
+            viewModelScope.launch(Dispatchers.IO) {
+                val pMode = try {
+                    XrayIptablesManager.ProxyMode.valueOf(next.proxyMode)
+                } catch (_: Exception) {
+                    XrayIptablesManager.ProxyMode.AUTO
+                }
+                val useTproxy = when (pMode) {
+                    XrayIptablesManager.ProxyMode.TPROXY -> true
+                    XrayIptablesManager.ProxyMode.REDIRECT -> false
+                    XrayIptablesManager.ProxyMode.AUTO -> XrayIptablesManager.isTproxySupportedByKernel()
+                }
+                _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
+
+                // 1. Start native libxray.so core process
+                HollowV2RayCore.start(app, srv, viewModelScope, useTproxy = useTproxy)
+
+                // 2. If root available, apply iptables transparent proxy & bypass rules
+                val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
+                val afMode = try {
+                    XrayIptablesManager.AppFilterMode.valueOf(next.appFilterMode)
+                } catch (_: Exception) {
+                    XrayIptablesManager.AppFilterMode.WHITELIST
+                }
+
+                val iptablesRes = XrayIptablesManager.applyRoutingRules(
+                    context = app,
+                    serverHost = srv.host,
+                    connectWholeDevice = next.connectWholeDevice,
+                    targetPackageNames = routedPkgs,
+                    enableKillSwitch = next.vpnKillSwitchEnabled,
+                    dnsLeakProtection = next.rootDnsLeakProtection,
+                    bypassLan = next.rootBypassLan,
+                    enableTcpBbr = next.rootTcpBbr,
+                    proxyMode = pMode,
+                    appFilterMode = afMode,
+                    blockQuic = next.blockQuic,
+                    proxyTethering = next.proxyTethering,
+                    disableIpv6 = next.disableIpv6OnVpn,
+                    applyOemFix = next.onePlusA16FixEnabled
+                )
+
+                val modeNote = if (iptablesRes.isRootActive && iptablesRes.isSuccess) {
+                    " • ${iptablesRes.effectiveMode} Active"
+                } else if (iptablesRes.isRootActive) {
+                    " • Root rules updated"
+                } else {
+                    " • Native Xray Core (10808/10809)"
+                }
+
+                settingsRepository.postStatusMessage("Connected to ${srv.name} (${srv.protocol.label}$modeNote)")
             }
-            val useTproxy = when (pMode) {
-                XrayIptablesManager.ProxyMode.TPROXY -> true
-                XrayIptablesManager.ProxyMode.REDIRECT -> false
-                XrayIptablesManager.ProxyMode.AUTO -> XrayIptablesManager.isTproxySupportedByKernel()
-            }
-
-            // 1. Start native libxray.so core process
-            HollowV2RayCore.start(app, srv, viewModelScope, useTproxy = useTproxy)
-
-            // 2. If root available, apply iptables transparent proxy & bypass rules
-            val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
-            val afMode = try {
-                XrayIptablesManager.AppFilterMode.valueOf(next.appFilterMode)
-            } catch (_: Exception) {
-                XrayIptablesManager.AppFilterMode.WHITELIST
-            }
-
-            val iptablesRes = XrayIptablesManager.applyRoutingRules(
-                context = app,
-                serverHost = srv.host,
-                connectWholeDevice = next.connectWholeDevice,
-                targetPackageNames = routedPkgs,
-                enableKillSwitch = next.vpnKillSwitchEnabled,
-                dnsLeakProtection = next.rootDnsLeakProtection,
-                bypassLan = next.rootBypassLan,
-                enableTcpBbr = next.rootTcpBbr,
-                proxyMode = pMode,
-                appFilterMode = afMode,
-                blockQuic = next.blockQuic,
-                proxyTethering = next.proxyTethering,
-                disableIpv6 = next.disableIpv6OnVpn,
-                applyOemFix = next.onePlusA16FixEnabled
-            )
-
-            val modeNote = if (iptablesRes.isRootActive && iptablesRes.isSuccess) {
-                " • ${iptablesRes.effectiveMode} Active"
-            } else if (iptablesRes.isRootActive) {
-                " • Root rules updated"
-            } else {
-                " • Native Xray Core (10808/10809)"
-            }
-
-            settingsRepository.postStatusMessage("Connected to ${srv.name} (${srv.protocol.label}$modeNote)")
         } else {
-            // Stop core engine & flush root iptables rules
-            HollowV2RayCore.stop()
-            XrayIptablesManager.flushRules()
-            settingsRepository.postStatusMessage("Xray Core & Root iptables stopped")
+            viewModelScope.launch(Dispatchers.IO) {
+                // Stop core engine & flush root iptables rules
+                HollowV2RayCore.stop()
+                XrayIptablesManager.flushRules()
+                settingsRepository.postStatusMessage("Xray Core & Root iptables stopped")
+            }
         }
     }
 
@@ -273,8 +286,10 @@ class SettingsViewModel(
         }
         val shouldStayConnected = current.vpnTunnelEnabled && allRemaining.isNotEmpty()
         if (!shouldStayConnected && current.vpnTunnelEnabled) {
-            HollowV2RayCore.stop()
-            XrayIptablesManager.flushRules()
+            viewModelScope.launch(Dispatchers.IO) {
+                HollowV2RayCore.stop()
+                XrayIptablesManager.flushRules()
+            }
         }
         settingsRepository.updateSettings {
             it.copy(
@@ -367,10 +382,10 @@ class SettingsViewModel(
     }
 
     val isNetProxyModuleDetected: Boolean
-        get() = XrayIptablesManager.isNetProxyModuleDetected()
+        get() = _isNetProxyModuleDetected.value
 
     val isTproxySupported: Boolean
-        get() = XrayIptablesManager.isTproxySupportedByKernel()
+        get() = _isTproxySupported.value
 
     fun setProxyMode(mode: String) {
         val next = settingsRepository.updateSettings { it.copy(proxyMode = mode) }
@@ -430,32 +445,34 @@ class SettingsViewModel(
     private fun reapplyRoutingIfActive(next: AppSettings) {
         if (next.vpnTunnelEnabled) {
             val srv = next.activeServer ?: return
-            val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
-            val pMode = when (next.proxyMode) {
-                "TPROXY" -> XrayIptablesManager.ProxyMode.TPROXY
-                "REDIRECT" -> XrayIptablesManager.ProxyMode.REDIRECT
-                else -> XrayIptablesManager.ProxyMode.AUTO
+            viewModelScope.launch(Dispatchers.IO) {
+                val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
+                val pMode = when (next.proxyMode) {
+                    "TPROXY" -> XrayIptablesManager.ProxyMode.TPROXY
+                    "REDIRECT" -> XrayIptablesManager.ProxyMode.REDIRECT
+                    else -> XrayIptablesManager.ProxyMode.AUTO
+                }
+                val afMode = when (next.appFilterMode) {
+                    "WHITELIST" -> XrayIptablesManager.AppFilterMode.WHITELIST
+                    else -> XrayIptablesManager.AppFilterMode.BLACKLIST
+                }
+                XrayIptablesManager.applyRoutingRules(
+                    context = app,
+                    serverHost = srv.host,
+                    connectWholeDevice = next.connectWholeDevice,
+                    targetPackageNames = routedPkgs,
+                    enableKillSwitch = next.vpnKillSwitchEnabled,
+                    dnsLeakProtection = next.rootDnsLeakProtection,
+                    bypassLan = next.rootBypassLan,
+                    enableTcpBbr = next.rootTcpBbr,
+                    proxyMode = pMode,
+                    appFilterMode = afMode,
+                    blockQuic = next.blockQuic,
+                    proxyTethering = next.proxyTethering,
+                    disableIpv6 = next.disableIpv6OnVpn,
+                    applyOemFix = next.onePlusA16FixEnabled
+                )
             }
-            val afMode = when (next.appFilterMode) {
-                "WHITELIST" -> XrayIptablesManager.AppFilterMode.WHITELIST
-                else -> XrayIptablesManager.AppFilterMode.BLACKLIST
-            }
-            XrayIptablesManager.applyRoutingRules(
-                context = app,
-                serverHost = srv.host,
-                connectWholeDevice = next.connectWholeDevice,
-                targetPackageNames = routedPkgs,
-                enableKillSwitch = next.vpnKillSwitchEnabled,
-                dnsLeakProtection = next.rootDnsLeakProtection,
-                bypassLan = next.rootBypassLan,
-                enableTcpBbr = next.rootTcpBbr,
-                proxyMode = pMode,
-                appFilterMode = afMode,
-                blockQuic = next.blockQuic,
-                proxyTethering = next.proxyTethering,
-                disableIpv6 = next.disableIpv6OnVpn,
-                applyOemFix = next.onePlusA16FixEnabled
-            )
         }
     }
 

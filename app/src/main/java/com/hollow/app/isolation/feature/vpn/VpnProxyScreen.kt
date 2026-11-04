@@ -84,6 +84,7 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
@@ -118,6 +119,8 @@ fun VpnProxyScreen(
     val routedAppsCount = remember(allApps) { allApps.count { it.vpnProxyEnabled } }
     val liveLatency by viewModel.liveLatencyMs.collectAsState()
     val xrayVersion by viewModel.xrayVersion.collectAsState()
+    val isNetProxyDetected by viewModel.isNetProxyModuleDetectedFlow.collectAsState()
+    val isTproxySupported by viewModel.isTproxySupportedFlow.collectAsState()
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showSplitTunnelSheet by remember { mutableStateOf(false) }
@@ -142,52 +145,13 @@ fun VpnProxyScreen(
     // Modern glowing halo animation around connect button
     val buttonGlowColor by animateColorAsState(
         targetValue = if (isConnected) scheme.primary else scheme.outlineVariant.copy(alpha = 0.35f),
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "buttonGlowColor"
     )
     val buttonRingSize by animateDpAsState(
         targetValue = if (isConnected) 148.dp else 138.dp,
-        animationSpec = tween(durationMillis = 350, easing = FastOutSlowInEasing),
+        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
         label = "buttonRingSize"
-    )
-
-    // Infinite pulsing ripple animations when connected
-    val infiniteTransition = rememberInfiniteTransition(label = "vpnPulse")
-    val pulseScale1 by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.42f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseScale1"
-    )
-    val pulseAlpha1 by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha1"
-    )
-    val pulseScale2 by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 1.42f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, delayMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseScale2"
-    )
-    val pulseAlpha2 by infiniteTransition.animateFloat(
-        initialValue = 0.55f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1800, delayMillis = 900, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "pulseAlpha2"
     )
 
     Column(
@@ -272,7 +236,7 @@ fun VpnProxyScreen(
             contentPadding = PaddingValues(bottom = 24.dp)
         ) {
             // HERO CARD: Status & Big Power Button
-            item {
+            item(key = "hero_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(26.dp),
@@ -333,23 +297,68 @@ fun VpnProxyScreen(
                             modifier = Modifier.size(buttonRingSize)
                         ) {
                             if (isConnected) {
+                                val infiniteTransition = rememberInfiniteTransition(label = "vpnPulse")
+                                val pulseScale1 by infiniteTransition.animateFloat(
+                                    initialValue = 1f,
+                                    targetValue = 1.42f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1800, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "pulseScale1"
+                                )
+                                val pulseAlpha1 by infiniteTransition.animateFloat(
+                                    initialValue = 0.55f,
+                                    targetValue = 0f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1800, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "pulseAlpha1"
+                                )
+                                val pulseScale2 by infiniteTransition.animateFloat(
+                                    initialValue = 1f,
+                                    targetValue = 1.42f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1800, delayMillis = 900, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "pulseScale2"
+                                )
+                                val pulseAlpha2 by infiniteTransition.animateFloat(
+                                    initialValue = 0.55f,
+                                    targetValue = 0f,
+                                    animationSpec = infiniteRepeatable(
+                                        animation = tween(1800, delayMillis = 900, easing = LinearEasing),
+                                        repeatMode = RepeatMode.Restart
+                                    ),
+                                    label = "pulseAlpha2"
+                                )
                                 // Radiating pulse ripple 1
                                 Box(
                                     modifier = Modifier
                                         .size(118.dp)
-                                        .scale(pulseScale1)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale1
+                                            scaleY = pulseScale1
+                                            alpha = pulseAlpha1
+                                        }
                                         .clip(CircleShape)
-                                        .border(2.dp, scheme.primary.copy(alpha = pulseAlpha1), CircleShape)
-                                        .background(scheme.primary.copy(alpha = pulseAlpha1 * 0.16f))
+                                        .border(2.dp, scheme.primary, CircleShape)
+                                        .background(scheme.primary.copy(alpha = 0.16f))
                                 )
                                 // Radiating pulse ripple 2
                                 Box(
                                     modifier = Modifier
                                         .size(118.dp)
-                                        .scale(pulseScale2)
+                                        .graphicsLayer {
+                                            scaleX = pulseScale2
+                                            scaleY = pulseScale2
+                                            alpha = pulseAlpha2
+                                        }
                                         .clip(CircleShape)
-                                        .border(1.5.dp, scheme.primary.copy(alpha = pulseAlpha2), CircleShape)
-                                        .background(scheme.primary.copy(alpha = pulseAlpha2 * 0.12f))
+                                        .border(1.5.dp, scheme.primary, CircleShape)
+                                        .background(scheme.primary.copy(alpha = 0.12f))
                                 )
                             }
 
@@ -495,7 +504,7 @@ fun VpnProxyScreen(
             }
 
             // SERVER LOCATION SELECTOR CARD
-            item {
+            item(key = "server_selector") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
@@ -603,7 +612,7 @@ fun VpnProxyScreen(
             }
 
             // CONNECT WHOLE DEVICE (TOP PRIORITY ROUTING SWITCH)
-            item {
+            item(key = "whole_device") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
@@ -665,7 +674,7 @@ fun VpnProxyScreen(
             }
 
             // PER-APP SPLIT TUNNELING CARD
-            item {
+            item(key = "split_tunneling") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
@@ -738,7 +747,7 @@ fun VpnProxyScreen(
             }
 
             // ROOT ADVANCED TUNNELING SUITE (NetProxy-Magisk Architecture)
-            item {
+            item(key = "root_tunneling_suite") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
@@ -778,7 +787,7 @@ fun VpnProxyScreen(
                                 )
                             ) {
                                 Text(
-                                    text = if (viewModel.isNetProxyModuleDetected) "NetProxy Magisk Active" else "libxray.so Bundled",
+                                    text = if (isNetProxyDetected) "NetProxy Magisk Active" else "libxray.so Bundled",
                                     fontSize = 10.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF4CAF50),
@@ -808,10 +817,10 @@ fun VpnProxyScreen(
                                     verticalAlignment = Alignment.CenterVertically
                                 ) {
                                     Text(
-                                        text = if (viewModel.isTproxySupported) "Kernel TPROXY: Supported (TCP+UDP)" else "Kernel TPROXY: Fallback to REDIRECT",
+                                        text = if (isTproxySupported) "Kernel TPROXY: Supported (TCP+UDP)" else "Kernel TPROXY: Fallback to REDIRECT",
                                         fontSize = 10.sp,
                                         fontWeight = FontWeight.SemiBold,
-                                        color = if (viewModel.isTproxySupported) scheme.primary else scheme.onSurfaceVariant,
+                                        color = if (isTproxySupported) scheme.primary else scheme.onSurfaceVariant,
                                         fontFamily = FontFamily.Monospace
                                     )
                                     Text(
@@ -1056,7 +1065,7 @@ fun VpnProxyScreen(
             }
 
             // ADVANCED SECURITY TOGGLES
-            item {
+            item(key = "security_leak_protection") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
@@ -1318,7 +1327,7 @@ fun VpnProxyScreen(
                         }
                     }
 
-                    items(filteredNodes) { server ->
+                    items(filteredNodes, key = { it.id }) { server ->
                         val isCurrent = activeServer != null && server.id == activeServer.id
                         Card(
                             colors = CardDefaults.cardColors(
@@ -1503,7 +1512,7 @@ fun VpnProxyScreen(
                         .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredApps) { appInfo ->
+                    items(filteredApps, key = { it.packageName }) { appInfo ->
                         val isAppRouted = appInfo.vpnProxyEnabled
                         Row(
                             verticalAlignment = Alignment.CenterVertically,

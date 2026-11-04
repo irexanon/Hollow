@@ -65,28 +65,44 @@ object XrayIptablesManager {
         BLACKLIST  // Proxy all apps, bypass selected apps
     }
 
+    @Volatile
+    private var cachedNetProxyDetected: Boolean? = null
+
+    @Volatile
+    private var cachedTproxySupported: Boolean? = null
+
     /**
      * Checks if NetProxy Magisk/KernelSU module is installed on the device.
      */
     fun isNetProxyModuleDetected(): Boolean {
-        return listOf(
+        cachedNetProxyDetected?.let { return it }
+        val detected = listOf(
             "/data/adb/modules/netproxy",
             "/data/adb/modules/netproxy/bin/xray",
             "/data/adb/modules/netproxy/scripts/network/tproxy.sh"
         ).any { File(it).exists() }
+        cachedNetProxyDetected = detected
+        return detected
     }
 
     /**
      * Probes if the current Android kernel supports the TPROXY target in the mangle table.
      */
     fun isTproxySupportedByKernel(): Boolean {
-        if (!MountManager.isRootAvailable()) return false
+        cachedTproxySupported?.let { return it }
+        if (!MountManager.isRootAvailable()) {
+            cachedTproxySupported = false
+            return false
+        }
         val probe = MountManager.runAsRoot(
             "iptables -t mangle -N HOLLOW_PROBE 2>/dev/null || true; " +
             "iptables -t mangle -A HOLLOW_PROBE -p tcp -j TPROXY --on-port 10810 --tproxy-mark 20 2>/dev/null; " +
-            "RET=$?; iptables -t mangle -F HOLLOW_PROBE 2>/dev/null; iptables -t mangle -X HOLLOW_PROBE 2>/dev/null; exit \$RET"
+            "RET=$?; iptables -t mangle -F HOLLOW_PROBE 2>/dev/null; iptables -t mangle -X HOLLOW_PROBE 2>/dev/null; exit \$RET",
+            timeoutSeconds = 4
         )
-        return probe.exitCode == 0
+        val supported = probe.exitCode == 0
+        cachedTproxySupported = supported
+        return supported
     }
 
     private fun resolveServerIp(host: String): String? {

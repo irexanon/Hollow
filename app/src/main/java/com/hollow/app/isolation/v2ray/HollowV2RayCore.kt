@@ -162,10 +162,9 @@ object HollowV2RayCore {
         _activeConnections.set(0)
         _coreLogsFlow.value = emptyList()
 
-        val configFile = XrayConfigGenerator.saveConfigFile(context, server, useTproxy = useTproxy)
-
         coreJob = scope.launch(Dispatchers.IO) {
             try {
+                val configFile = XrayConfigGenerator.saveConfigFile(context, server, useTproxy = useTproxy)
                 checkBundledBinary(context)
                 val xrayBin = XrayConfigGenerator.resolveXrayBinary(context)
                     ?: findHostFallbackBinary()
@@ -303,21 +302,24 @@ object HollowV2RayCore {
         coreJob?.cancel()
         coreJob = null
 
-        try {
-            xrayProcess?.destroy()
-            if (xrayProcess?.isAlive == true) {
-                xrayProcess?.destroyForcibly()
-            }
-        } catch (_: Exception) {
-        }
+        val procToKill = xrayProcess
         xrayProcess = null
 
-        if (MountManager.isRootAvailable()) {
+        Thread {
             try {
-                MountManager.runAsRoot("killall libxray.so 2>/dev/null || true", timeoutSeconds = 2)
+                procToKill?.destroy()
+                if (procToKill?.isAlive == true) {
+                    procToKill.destroyForcibly()
+                }
             } catch (_: Exception) {
             }
-        }
+            if (MountManager.isRootAvailable()) {
+                try {
+                    MountManager.runAsRoot("killall libxray.so 2>/dev/null || true", timeoutSeconds = 2)
+                } catch (_: Exception) {
+                }
+            }
+        }.apply { isDaemon = true; start() }
 
         _activeConnections.set(0)
         appendLog("[INFO] Xray-core daemon stopped.")
