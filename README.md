@@ -1,0 +1,78 @@
+# Hollow — Mobile Privacy & Identity Stealth
+
+> **Reclaim your digital sovereignty.** Hollow is an advanced privacy defense suite for Android that isolates untrusted applications, spoofs device fingerprints, and shields your personal identity from tracker networks and telemetry surveillance.
+
+---
+
+## Overview
+
+In modern mobile ecosystems, invasive apps collect device serials, hardware identifiers, network traces, and physical location coordinates to build permanent tracking profiles across your digital life. 
+
+**Hollow** acts as an impenetrable privacy filter between untrusted third-party apps and your device. It feeds controlled, spoofed, or isolated data to invasive apps while keeping your true hardware footprint, location, and network activity completely hidden—without breaking app functionality.
+
+---
+
+## Core Capabilities
+
+### 🛡️ Per-App Identity Spoofing
+Take total control over how third-party applications identify your smartphone:
+- **Device & System IDs:** Randomize or spoof Android ID (SSAID), IMEI, MEID, device serial numbers, and Google Advertising IDs.
+- **Hardware Profile Masking:** Alter the visible device model, manufacturer, build fingerprint, and hardware board to match any desired device profile.
+- **Network Fingerprint Protection:** Spoof Wi-Fi MAC addresses, Bluetooth identifiers, and carrier operator tags.
+- **Granular Toggles:** Independent on/off controls for hardware identifiers and device credentials per application—you decide what each app sees.
+
+### 📍 Precision GPS Spoofer
+Protect your physical whereabouts against location harvesting:
+- **App-Specific Geolocation:** Assign unique mock coordinates to individual apps while keeping your system navigation intact.
+- **Global Presets & Custom Coordinates:** Choose from curated global locations or specify custom latitude and longitude coordinates.
+- **Anti-Detection Concealment:** Runs seamlessly beneath system APIs to prevent third-party apps from identifying mock location status.
+
+### 🎭 App Stealth & Disguise
+Keep sensitive and high-priority apps invisible from unauthorized inspection:
+- **Launcher & System Concealment:** Hide selected apps completely from the Android home screen launcher and app drawer.
+- **Realistic Icon Disguises:** Camouflage apps as common everyday utilities including a Calculator, Calendar, Clock, Notes, Weather, or System utility.
+- **Secret Access Triggers:** Launch disguised apps discreetly using custom dialer secret codes (e.g. `*#*#HOLLOW#*#*`) or an inconspicuous Quick Settings tile.
+
+### ⚡ Encrypted Network Proxy & App-Specific Tunneling
+Shield network traffic and bypass geo-blocking or carrier surveillance:
+- **Transparent Proxy Integration:** High-performance network tunneling powered by industry-standard Xray / V2Ray protocols (VLESS, VMess, Trojan, and Shadowsocks).
+- **Per-App Split Routing:** Route traffic from selected apps through secure encrypted proxies while keeping standard browsing and system services on direct connections.
+- **DNS Leak Prevention:** Enforce encrypted remote DNS resolution to stop ISPs and local network monitors from snooping on your domain queries.
+
+### 🔍 Real-Time Activity & Audit Logs
+Gain complete transparency into background app behavior:
+- **Access Timeline:** Review chronological event records whenever an application attempts to read device identity or hardware telemetry.
+- **Blocked & Spoofed Request Tracking:** See exactly which data points were requested and what randomized data was returned.
+- **Search & Filter:** Inspect specific apps, search by timestamp, or clear activity history with a single tap.
+
+---
+
+## Why Choose Hollow?
+
+| Challenge | Traditional Approach | Hollow Solution |
+| :--- | :--- | :--- |
+| **Tracker Fingerprinting** | Denying app permissions often causes apps to crash or refuse to open. | Supplies believable randomized identifiers so apps function normally without capturing real data. |
+| **Physical Tracking** | Disabling GPS disables location for all apps, including genuine navigation. | Granular per-app location spoofing feeds mock locations only to target applications. |
+| **Device Inspection** | Hidden apps can often still be found in recent apps or package lists. | Stealth engine conceals apps behind working utility disguises and dialer launch triggers. |
+| **Network Snooping** | System-wide VPNs route all traffic, slowing down games and streaming apps. | Per-app proxy routing encrypts only high-risk applications, optimizing battery and bandwidth. |
+
+---
+
+## Design & Experience
+
+Hollow is crafted with an ultra-minimalist, distraction-free **Material 3 dark interface**:
+- **Clean Dashboard:** High-density status cards provide instant visibility over active protection layers.
+- **Responsive Navigation:** Fast, fluid transitions designed for swift one-handed mobile use.
+- **Status Indicators:** Clear visual feedback confirms active protection states at a glance.
+
+---
+
+## Product Philosophy
+
+- **Zero Data Collection:** Hollow operates entirely on your device. No analytics, no diagnostic telemetry, no external telemetry servers.
+- **Non-Destructive Defense:** Rather than breaking app logic with hard crashes, Hollow feeds synthetic data that satisfies app queries safely.
+- **User Autonomy:** You maintain full authority over every individual permission, toggle, and identity parameter.
+
+---
+
+*Hollow — Ultimate Privacy & Identity Shield for Android.*
