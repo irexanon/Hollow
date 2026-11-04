@@ -1,0 +1,8 @@
+{
+  "name": "Hollow",
+  "description": "Cybersecurity & Identity Stealth for Android",
+  "requestFramePermissions": [],
+  "majorCapabilities": [
+    "MAJOR_CAPABILITY_SERVER_SIDE_GEMINI_API"
+  ]
+}

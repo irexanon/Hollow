@@ -1,0 +1,21 @@
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="48dp"
+    android:height="48dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Folded Shadow Bridge between Left Wedge and Right Pillar -->
+    <path
+        android:pathData="M 38,40 L 54,52 L 54,34 Z"
+        android:fillColor="#94A3B8" />
+
+    <!-- Left Pillar with Right-Pointing Arrowhead Wedge -->
+    <path
+        android:pathData="M 23,30 L 37,17 L 37,41 L 53,52 L 23,73 Z"
+        android:fillColor="#FFFFFF" />
+
+    <!-- Right Slanted Parallelogram Pillar -->
+    <path
+        android:pathData="M 54,35 L 68,23 L 68,69 L 54,81 Z"
+        android:fillColor="#F1F5F9" />
+</vector>
