@@ -67,6 +67,15 @@ object SystemStealthHook {
     private var cachedSystemUiTrigger: Boolean = true
 
     @Volatile
+    private var cachedHideWorkProfileTab: Boolean = false
+
+    @Volatile
+    private var cachedRemoveWorkBadge: Boolean = true
+
+    @Volatile
+    private var cachedPreserveLauncherPositions: Boolean = true
+
+    @Volatile
     private var lastStealthFetchMs: Long = 0L
 
     @Volatile
@@ -116,6 +125,24 @@ object SystemStealthHook {
     private val resourcesToPkgMap = ConcurrentHashMap<Int, String>()
     private val fakeUninstalledPackages: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+    private val hookedLauncherCallbackClasses: MutableSet<String> =
+        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
+
+    private fun isLauncherPackage(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        return pkg == "com.android.launcher" ||
+                pkg == "net.oneplus.launcher" ||
+                pkg == "com.oppo.launcher" ||
+                pkg == "com.android.launcher3" ||
+                pkg == "com.google.android.apps.nexuslauncher" ||
+                pkg == "com.miui.home" ||
+                pkg == "com.mi.android.globallauncher" ||
+                pkg == "com.sec.android.app.launcher" ||
+                pkg == "com.nothing.launcher" ||
+                pkg == "com.bbk.launcher2" ||
+                pkg.startsWith("app.lawnchair") ||
+                pkg.contains("launcher", ignoreCase = true)
+    }
 
     private fun extractPkgFromArgs(args: Array<Any?>?): String? {
         if (args == null) return null
@@ -257,8 +284,11 @@ object SystemStealthHook {
                 prefs.reload()
             }
             val raw = prefs.getString(IsolationRuleManager.KEY_STEALTH_TABLE, null)
+            cachedSystemUiTrigger = prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
+            cachedHideWorkProfileTab = prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
+            cachedRemoveWorkBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
+            cachedPreserveLauncherPositions = prefs.getBoolean(IsolationRuleManager.KEY_PRESERVE_LAUNCHER_POSITIONS, true)
             if (raw != null) {
-                cachedSystemUiTrigger = prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
                 val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
                     prefs.getString(IsolationRuleManager.customIconKey(pkg), null)
                 }
@@ -311,6 +341,9 @@ object SystemStealthHook {
             if (bundle != null) {
                 val raw = bundle.getString("stealthTable")
                 cachedSystemUiTrigger = bundle.getBoolean("systemUiTriggerEnabled", true)
+                cachedHideWorkProfileTab = bundle.getBoolean("hideWorkProfileInLauncher", false)
+                cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
+                cachedPreserveLauncherPositions = bundle.getBoolean("preserveLauncherIconPositions", true)
                 val iconsBundle = bundle.getBundle("customIcons")
                 if (raw != null) {
                     val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
@@ -417,11 +450,191 @@ object SystemStealthHook {
         return true
     }
 
+    @Suppress("DEPRECATION")
+    private fun isPackageStillPresentOnDevice(pkg: String): Boolean {
+        if (pkg.isBlank()) return false
+        val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return false
+        return try {
+            app.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) != null
+        } catch (_: Throwable) {
+            false
+        }
+    }
+
+    private fun attachOxygenOsWorkAndPositionHooks(
+        lpparam: XC_LoadPackage.LoadPackageParam,
+        currentPkg: String,
+        xSharedPrefs: XSharedPreferences?
+    ) {
+        // 1. Suppress Work Profile UserHandles in LauncherApps.getProfiles() when hideWorkProfileInLauncher is enabled
+        try {
+            XposedBridge.hookAllMethods(
+                LauncherApps::class.java,
+                "getProfiles",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        getStealthRules(xSharedPrefs)
+                        if (!cachedHideWorkProfileTab) return
+                        val list = param.result as? List<*> ?: return
+                        val myUser = Process.myUserHandle()
+                        val filtered = list.filter { u ->
+                            u is android.os.UserHandle && (u == myUser || u.hashCode() == 0)
+                        }
+                        if (filtered.size != list.size) {
+                            param.result = ArrayList(filtered)
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
+
+        // 2. Suppress Work Profile in UserManager.getUserProfiles() & isManagedProfile() inside Launchers
+        val userManagerCls = XposedHelpers.findClassIfExists("android.os.UserManager", lpparam.classLoader)
+        if (userManagerCls != null) {
+            try {
+                XposedBridge.hookAllMethods(
+                    userManagerCls,
+                    "getUserProfiles",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            getStealthRules(xSharedPrefs)
+                            if (!cachedHideWorkProfileTab) return
+                            val list = param.result as? List<*> ?: return
+                            val myUser = Process.myUserHandle()
+                            val filtered = list.filter { u ->
+                                u is android.os.UserHandle && (u == myUser || u.hashCode() == 0)
+                            }
+                            if (filtered.size != list.size) {
+                                param.result = ArrayList(filtered)
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+
+            for (methodName in listOf("isManagedProfile", "isProfile")) {
+                try {
+                    XposedBridge.hookAllMethods(
+                        userManagerCls,
+                        methodName,
+                        object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                getStealthRules(xSharedPrefs)
+                                if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
+                                    param.result = false
+                                }
+                            }
+                        }
+                    )
+                } catch (_: Throwable) {}
+            }
+        }
+
+        // 3. Preserve Home Screen & Folder icon coordinates when apps are disabled/frozen/hidden
+        try {
+            XposedBridge.hookAllMethods(
+                LauncherApps::class.java,
+                "registerCallback",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val cb = param.args.firstOrNull { it is LauncherApps.Callback } as? LauncherApps.Callback ?: return
+                        val cbClass = cb.javaClass
+                        if (!hookedLauncherCallbackClasses.add(cbClass.name)) return
+
+                        for (m in listOf("onPackagesUnavailable", "onPackagesSuspended")) {
+                            try {
+                                XposedBridge.hookAllMethods(
+                                    cbClass,
+                                    m,
+                                    object : XC_MethodHook() {
+                                        override fun beforeHookedMethod(cbParam: MethodHookParam) {
+                                            getStealthRules(xSharedPrefs)
+                                            if (cachedPreserveLauncherPositions) {
+                                                cbParam.result = null
+                                            }
+                                        }
+                                    }
+                                )
+                            } catch (_: Throwable) {}
+                        }
+
+                        try {
+                            XposedBridge.hookAllMethods(
+                                cbClass,
+                                "onPackageRemoved",
+                                object : XC_MethodHook() {
+                                    override fun beforeHookedMethod(cbParam: MethodHookParam) {
+                                        val rules = getStealthRules(xSharedPrefs)
+                                        if (!cachedPreserveLauncherPositions) return
+                                        val pkg = cbParam.args.firstOrNull { it is String } as? String ?: return
+                                        val user = cbParam.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                                        val isWorkUser = user != null && user != Process.myUserHandle() && user.hashCode() != 0
+                                        if (rules.containsKey(pkg) || isWorkUser || isPackageStillPresentOnDevice(pkg)) {
+                                            cbParam.result = null
+                                        }
+                                    }
+                                }
+                            )
+                        } catch (_: Throwable) {}
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
+
+        // 4. Hook Launcher3 / OxygenOS PackageUpdatedTask so OP_REMOVE (3), OP_UNAVAILABLE (4), OP_SUSPEND (5)
+        // never delete workspace or folder database entries when preserveLauncherIconPositions is active
+        val pkgTaskClasses = listOf(
+            "com.android.launcher3.model.PackageUpdatedTask",
+            "com.android.launcher3.PackageUpdatedTask"
+        )
+        for (clsName in pkgTaskClasses) {
+            try {
+                val taskCls = XposedHelpers.findClassIfExists(clsName, lpparam.classLoader) ?: continue
+                val taskHook = object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rules = getStealthRules(xSharedPrefs)
+                        if (!cachedPreserveLauncherPositions) return
+                        val taskObj = param.thisObject ?: return
+                        val op = try { XposedHelpers.getIntField(taskObj, "mOp") } catch (_: Throwable) { -1 }
+                        // OP_REMOVE = 3, OP_UNAVAILABLE = 4, OP_SUSPEND = 5
+                        if (op == 4 || op == 5) {
+                            param.result = null
+                            return
+                        }
+                        if (op == 3) {
+                            val pkgs = try {
+                                @Suppress("UNCHECKED_CAST")
+                                XposedHelpers.getObjectField(taskObj, "mPackages") as? Array<String>
+                            } catch (_: Throwable) { null } ?: return
+                            val user = try {
+                                XposedHelpers.getObjectField(taskObj, "mUser") as? android.os.UserHandle
+                            } catch (_: Throwable) { null }
+                            val isWorkUser = user != null && user != Process.myUserHandle() && user.hashCode() != 0
+                            val allProtected = pkgs.all { p ->
+                                rules.containsKey(p) || isWorkUser || isPackageStillPresentOnDevice(p)
+                            }
+                            if (allProtected) {
+                                param.result = null
+                            }
+                        }
+                    }
+                }
+                XposedBridge.hookAllMethods(taskCls, "execute", taskHook)
+                XposedBridge.hookAllMethods(taskCls, "run", taskHook)
+            } catch (_: Throwable) {}
+        }
+    }
+
     private fun attachGlobalPackageAndLauncherHooks(
         lpparam: XC_LoadPackage.LoadPackageParam,
         currentPkg: String,
         xSharedPrefs: XSharedPreferences?
     ) {
+        // A0. OxygenOS 15 / Island Work Profile Tab & Classic Work Folder Suppression + Position Lock in Launchers
+        if (isLauncherPackage(currentPkg)) {
+            attachOxygenOsWorkAndPositionHooks(lpparam, currentPkg, xSharedPrefs)
+        }
+
         // A. Hook LauncherApps.getActivityList / resolveActivity / getApplicationInfo -> used by all modern launchers
         try {
             XposedBridge.hookAllMethods(
@@ -430,8 +643,15 @@ object SystemStealthHook {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
-                        if (rules.isEmpty()) return
                         val list = param.result as? List<*> ?: return
+                        if (isLauncherPackage(currentPkg) && cachedHideWorkProfileTab) {
+                            val requestedUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                            if (requestedUser != null && requestedUser != Process.myUserHandle() && requestedUser.hashCode() != 0) {
+                                param.result = emptyList<LauncherActivityInfo>()
+                                return
+                            }
+                        }
+                        if (rules.isEmpty()) return
 
                         val filtered = list.filter { item ->
                             val info = item as? LauncherActivityInfo ?: return@filter true
@@ -779,24 +999,65 @@ object SystemStealthHook {
                     XposedBridge.hookAllMethods(apmClass, methodName, apmIconHook)
                 } catch (_: Throwable) {}
             }
+
+            // E1b. Strip Work Profile briefcase icon badge & "Work " label prefix when removeWorkProfileBadge is enabled
+            val unbadgedIconHook = object : XC_MethodHook() {
+                override fun beforeHookedMethod(param: MethodHookParam) {
+                    getStealthRules(xSharedPrefs)
+                    if (!cachedRemoveWorkBadge) return
+                    val originalDrawable = param.args.firstOrNull() as? Drawable ?: return
+                    param.result = originalDrawable
+                }
+            }
+            for (methodName in listOf("getUserBadgedIcon", "getUserBadgedDrawableForDensity")) {
+                try {
+                    XposedBridge.hookAllMethods(apmClass, methodName, unbadgedIconHook)
+                } catch (_: Throwable) {}
+            }
+            try {
+                XposedBridge.hookAllMethods(
+                    apmClass,
+                    "getUserBadgedLabel",
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            getStealthRules(xSharedPrefs)
+                            if (!cachedRemoveWorkBadge) return
+                            val originalLabel = param.args.firstOrNull() as? CharSequence ?: return
+                            param.result = originalLabel
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
         }
 
         // E2. Hook LauncherActivityInfo.getIcon / getBadgedIcon & PackageItemInfo.loadIcon / loadUnbadgedIcon
         val itemIconHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val rules = getStealthRules(xSharedPrefs)
-                if (rules.isEmpty()) return
-                val targetPkg = when (val obj = param.thisObject) {
+                val obj = param.thisObject
+                val targetPkg = when (obj) {
                     is LauncherActivityInfo -> obj.componentName?.packageName
                     is PackageItemInfo -> obj.packageName
                     is ActivityInfo -> obj.packageName
                     is ApplicationInfo -> obj.packageName
                     else -> null
                 } ?: return
-                val rule = rules[targetPkg] ?: return
-                if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
-                if (rule.iconPreset == DisguiseIconPreset.DEFAULT && rule.customIconBase64.isBlank()) return
-                param.result = resolveDisguiseDrawable(rule)
+                val rule = rules[targetPkg]
+                if (rule != null &&
+                    shouldSpoofInCurrentClient(currentPkg, rule) &&
+                    (rule.iconPreset != DisguiseIconPreset.DEFAULT || rule.customIconBase64.isNotBlank())
+                ) {
+                    param.result = resolveDisguiseDrawable(rule)
+                    return
+                }
+                // If getBadgedIcon is called on a Work Profile app and removeWorkProfileBadge is enabled,
+                // return getIcon(density) directly so the briefcase badge is never drawn!
+                if (param.method.name == "getBadgedIcon" && cachedRemoveWorkBadge && obj is LauncherActivityInfo) {
+                    val density = param.args.firstOrNull() as? Int ?: 0
+                    try {
+                        param.result = obj.getIcon(density)
+                    } catch (_: Throwable) {}
+                }
             }
         }
 
@@ -1172,11 +1433,28 @@ object SystemStealthHook {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
-                        if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                         resolveSpecialAppIdsIfNeeded()
 
                         val callingPkg = param.args.firstOrNull { it is String } as? String
                         if (callingPkg == MODULE_PKG) return
+
+                        // Suppress Work Profile activities in launchers when hideWorkProfileInLauncher is enabled
+                        if (cachedHideWorkProfileTab && callingPkg != null && isLauncherPackage(callingPkg)) {
+                            val requestedUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                            if (requestedUser != null && requestedUser.hashCode() != 0) {
+                                val rawRes = param.result ?: return
+                                if (rawRes is List<*>) {
+                                    param.result = emptyList<Any?>()
+                                } else if (rawRes.javaClass.name == "android.content.pm.ParceledListSlice") {
+                                    try {
+                                        param.result = XposedHelpers.newInstance(rawRes.javaClass, emptyList<Any?>())
+                                    } catch (_: Throwable) {}
+                                }
+                                return
+                            }
+                        }
+
+                        if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                         val callingAppId = Binder.getCallingUid() % 100_000
                         val allowDonorResourceSwap = shouldAllowDonorSwapInSystemServer(callingAppId, -1) &&
                                 callingPkg != "com.android.systemui"

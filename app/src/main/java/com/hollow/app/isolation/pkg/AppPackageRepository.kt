@@ -3,13 +3,18 @@ package com.hollow.app.isolation.pkg
 import android.content.Context
 import android.content.Intent
 import android.content.pm.ApplicationInfo
+import android.content.pm.LauncherApps
 import android.content.pm.PackageManager
 import android.graphics.drawable.Drawable
+import android.os.Process
+import android.os.UserHandle
+import android.os.UserManager
 import androidx.core.content.ContextCompat
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.LauncherVisibilityMode
+import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -19,6 +24,8 @@ data class InstalledAppInfo(
     val isSystemApp: Boolean,
     val targetSdkVersion: Int,
     val icon: Drawable? = null,
+    val isWorkProfileApp: Boolean = false,
+    val userId: Int = 0,
     // Independent App Hider & Disguise fields
     val isHiddenOrDisguised: Boolean = false,
     val launcherVisibilityMode: LauncherVisibilityMode = LauncherVisibilityMode.VISIBLE,
@@ -114,7 +121,9 @@ class AppPackageRepository(private val context: Context) {
         isSystem: Boolean,
         targetSdk: Int,
         icon: Drawable?,
-        config: AppIsolationConfig?
+        config: AppIsolationConfig?,
+        isWorkProfileApp: Boolean = false,
+        userId: Int = 0
     ): InstalledAppInfo {
         return InstalledAppInfo(
             packageName = pkg,
@@ -122,6 +131,8 @@ class AppPackageRepository(private val context: Context) {
             isSystemApp = isSystem,
             targetSdkVersion = targetSdk,
             icon = icon,
+            isWorkProfileApp = isWorkProfileApp,
+            userId = userId,
             isHiddenOrDisguised = config?.isHiddenOrDisguised ?: false,
             launcherVisibilityMode = config?.launcherVisibilityMode ?: LauncherVisibilityMode.VISIBLE,
             customLauncherLabel = config?.customLauncherLabel ?: "",
@@ -275,6 +286,99 @@ class AppPackageRepository(private val context: Context) {
             }
         } catch (_: Exception) {}
 
+        // Discover Work Profile (Island / Shelter / Parallel Apps) packages across all UserHandles
+        try {
+            val launcherApps = context.getSystemService(LauncherApps::class.java)
+            val userManager = context.getSystemService(UserManager::class.java)
+            val myHandle = Process.myUserHandle()
+            val profiles: List<UserHandle> = try {
+                launcherApps?.profiles?.takeIf { it.isNotEmpty() }
+                    ?: userManager?.userProfiles
+                    ?: emptyList()
+            } catch (_: Exception) {
+                emptyList()
+            }
+
+            for (profile in profiles) {
+                if (profile == myHandle) continue
+                val profileUserId = try {
+                    profile.hashCode()
+                } catch (_: Exception) {
+                    10
+                }
+                val activityList = try {
+                    launcherApps?.getActivityList(null, profile) ?: emptyList()
+                } catch (_: Exception) {
+                    emptyList()
+                }
+                for (info in activityList) {
+                    val appInfo = info.applicationInfo ?: continue
+                    val pkg = appInfo.packageName ?: continue
+                    if (pkg == context.packageName) continue
+                    val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
+                    val isBrowser = pkg == "com.android.chrome" || pkg.contains("browser") || pkg.contains("webview")
+                    if (!includeSystemApps && isSystem && !isBrowser) continue
+
+                    val existing = resultMap[pkg]
+                    if (existing != null) {
+                        resultMap[pkg] = existing.copy(
+                            isWorkProfileApp = true,
+                            userId = if (profileUserId > 0) profileUserId else 10
+                        )
+                    } else {
+                        val label = try {
+                            info.label?.toString()?.takeIf { it.isNotBlank() }
+                                ?: packageManager.getApplicationLabel(appInfo).toString()
+                        } catch (_: Exception) {
+                            pkg
+                        }
+                        val icon = try {
+                            info.getIcon(0) ?: packageManager.getApplicationIcon(appInfo)
+                        } catch (_: Exception) {
+                            ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                        }
+                        resultMap[pkg] = buildInstalledAppInfo(
+                            pkg = pkg,
+                            appName = label,
+                            isSystem = isSystem,
+                            targetSdk = appInfo.targetSdkVersion,
+                            icon = icon,
+                            config = configMap[pkg],
+                            isWorkProfileApp = true,
+                            userId = if (profileUserId > 0) profileUserId else 10
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        // Root fallback for Work Profile apps (e.g. when Island profile is paused or cross-profile query is restricted)
+        try {
+            val rootWorkMap = MountManager.listWorkProfilePackages()
+            for ((pkg, workUserId) in rootWorkMap) {
+                if (pkg == context.packageName) continue
+                val existing = resultMap[pkg]
+                if (existing != null) {
+                    if (!existing.isWorkProfileApp) {
+                        resultMap[pkg] = existing.copy(isWorkProfileApp = true, userId = workUserId)
+                    }
+                } else {
+                    val fallbackName = configMap[pkg]?.appName?.takeIf { it.isNotBlank() }
+                        ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                    resultMap[pkg] = buildInstalledAppInfo(
+                        pkg = pkg,
+                        appName = fallbackName,
+                        isSystem = false,
+                        targetSdk = 35,
+                        icon = ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon),
+                        config = configMap[pkg],
+                        isWorkProfileApp = true,
+                        userId = workUserId
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
         configs.forEach { cfg ->
             if (!resultMap.containsKey(cfg.packageName)) {
                 resultMap[cfg.packageName] = buildInstalledAppInfo(
@@ -291,7 +395,8 @@ class AppPackageRepository(private val context: Context) {
         resultMap.values.sortedWith(
             compareByDescending<InstalledAppInfo> {
                 it.isHiddenOrDisguised || it.isIdentitySpoofed || it.vpnProxyEnabled
-            }.thenBy { it.appName.lowercase() }
+            }.thenByDescending { it.isWorkProfileApp }
+                .thenBy { it.appName.lowercase() }
         )
     }
 }

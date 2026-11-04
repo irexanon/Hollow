@@ -156,7 +156,7 @@
 
         <provider
             android:name="com.hollow.app.isolation.provider.IsoVaultConfigProvider"
-            android:authorities="com.hollow.beta.provider"
+            android:authorities="com.hollow.app.provider"
             android:exported="true" />
     </application>
 
