@@ -115,10 +115,6 @@ class IsoVaultConfigProvider : ContentProvider() {
                 "removeWorkProfileBadge",
                 prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
             )
-            result.putBoolean(
-                "preserveLauncherIconPositions",
-                prefs.getBoolean(IsolationRuleManager.KEY_PRESERVE_LAUNCHER_POSITIONS, true)
-            )
             val iconsBundle = Bundle()
             for ((k, v) in prefs.all) {
                 if (k.startsWith("stealth_icon_b64_") && v is String && v.isNotBlank()) {

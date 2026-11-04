@@ -338,7 +338,10 @@ data class VpnProxyServer(
     val pbk: String = "",
     val sid: String = "",
     val fp: String = "chrome",
-    val network: String = "tcp"
+    val network: String = "tcp",
+    val path: String = "",
+    val hostHeader: String = "",
+    val rawOutboundJson: String = ""
 )
 
 object VpnProxyPresets {
@@ -380,6 +383,8 @@ object VpnProxyPresets {
                 val tls = json.optString("tls", "none").ifBlank { "none" }
                 val sni = json.optString("sni", json.optString("host", "")).trim()
                 val fp = json.optString("fp", "chrome").ifBlank { "chrome" }
+                val path = json.optString("path", "").trim()
+                val hostHeader = json.optString("host", "").trim()
                 return buildServerNode(
                     protocol = protocol,
                     host = host,
@@ -392,7 +397,48 @@ object VpnProxyPresets {
                     pbkParam = "",
                     sidParam = "",
                     fpParam = fp,
-                    networkParam = net
+                    networkParam = net,
+                    pathParam = path,
+                    hostHeaderParam = hostHeader
+                )
+            }
+
+            if (protocol == VpnProtocol.SHADOWSOCKS) {
+                val afterScheme = trimmed.substringAfter("://")
+                val remark = afterScheme.substringAfter("#", "").let {
+                    try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Throwable) { it }
+                }.trim()
+                val mainPart = afterScheme.substringBefore("#").substringBefore("?")
+                val resolvedMain = if (!mainPart.contains("@")) {
+                    try {
+                        String(Base64.decode(mainPart, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
+                    } catch (_: Throwable) { mainPart }
+                } else mainPart
+                val userInfo = resolvedMain.substringBeforeLast("@", "")
+                val decodedUser = if (!userInfo.contains(":") && userInfo.isNotBlank()) {
+                    try {
+                        String(Base64.decode(userInfo, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
+                    } catch (_: Throwable) { userInfo }
+                } else userInfo
+                val hostPort = resolvedMain.substringAfterLast("@", resolvedMain)
+                val host = hostPort.substringBeforeLast(":").trim()
+                val port = hostPort.substringAfterLast(":", "8388").toIntOrNull() ?: 8388
+                if (host.isEmpty()) return null
+                val method = decodedUser.substringBefore(":", "chacha20-ietf-poly1305")
+                val password = decodedUser.substringAfter(":", decodedUser)
+                return buildServerNode(
+                    protocol = protocol,
+                    host = host,
+                    port = port,
+                    userPart = password,
+                    remark = remark,
+                    securityParam = method,
+                    flowParam = "",
+                    sniParam = "",
+                    pbkParam = "",
+                    sidParam = "",
+                    fpParam = "",
+                    networkParam = "tcp"
                 )
             }
 
@@ -417,11 +463,13 @@ object VpnProxyPresets {
             }
             val securityParam = queryParams["security"] ?: if (port == 443) "tls" else "none"
             val flowParam = queryParams["flow"] ?: ""
-            val sniParam = queryParams["sni"] ?: queryParams["host"] ?: ""
+            val sniParam = queryParams["sni"] ?: queryParams["peer"] ?: queryParams["host"] ?: ""
             val pbkParam = queryParams["pbk"] ?: ""
             val sidParam = queryParams["sid"] ?: ""
             val fpParam = queryParams["fp"] ?: "chrome"
             val networkParam = queryParams["type"] ?: queryParams["network"] ?: "tcp"
+            val pathParam = queryParams["path"] ?: queryParams["servicename"] ?: ""
+            val hostHeaderParam = queryParams["host"] ?: ""
 
             buildServerNode(
                 protocol = protocol,
@@ -435,14 +483,16 @@ object VpnProxyPresets {
                 pbkParam = pbkParam,
                 sidParam = sidParam,
                 fpParam = fpParam,
-                networkParam = networkParam
+                networkParam = networkParam,
+                pathParam = pathParam,
+                hostHeaderParam = hostHeaderParam
             )
         } catch (_: Throwable) {
             null
         }
     }
 
-    private fun buildServerNode(
+    internal fun buildServerNode(
         protocol: VpnProtocol,
         host: String,
         port: Int,
@@ -454,38 +504,54 @@ object VpnProxyPresets {
         pbkParam: String,
         sidParam: String,
         fpParam: String,
-        networkParam: String
+        networkParam: String,
+        pathParam: String = "",
+        hostHeaderParam: String = "",
+        rawOutboundJson: String = "",
+        uniqueSuffix: String = ""
     ): VpnProxyServer {
-        val guessedTz = when {
-            remark.contains("SG", true) || remark.contains("Singapore", true) || host.contains(".sg") -> "Asia/Singapore"
-            remark.contains("UK", true) || remark.contains("London", true) || host.contains(".uk") -> "Europe/London"
-            remark.contains("JP", true) || remark.contains("Tokyo", true) || host.contains(".jp") -> "Asia/Tokyo"
-            remark.contains("DE", true) || remark.contains("Frankfurt", true) || host.contains(".de") -> "Europe/Berlin"
-            remark.contains("CH", true) || remark.contains("Zurich", true) || host.contains(".ch") -> "Europe/Zurich"
-            remark.contains("US", true) || remark.contains("United States", true) -> "America/New_York"
-            else -> "Asia/Singapore"
+        val combinedHint = "$remark $host"
+        val guessedCountry = when {
+            combinedHint.contains("US", true) || combinedHint.contains("United States", true) || combinedHint.contains("America", true) || combinedHint.contains("🇺🇸") -> "US"
+            combinedHint.contains("DE", true) || combinedHint.contains("Germany", true) || combinedHint.contains("Frankfurt", true) || combinedHint.contains("🇩🇪") -> "DE"
+            combinedHint.contains("NL", true) || combinedHint.contains("Netherlands", true) || combinedHint.contains("Amsterdam", true) || combinedHint.contains("🇳🇱") -> "NL"
+            combinedHint.contains("GB", true) || combinedHint.contains("UK", true) || combinedHint.contains("London", true) || combinedHint.contains("🇬🇧") -> "GB"
+            combinedHint.contains("FR", true) || combinedHint.contains("France", true) || combinedHint.contains("Paris", true) || combinedHint.contains("🇫🇷") -> "FR"
+            combinedHint.contains("FI", true) || combinedHint.contains("Finland", true) || combinedHint.contains("Helsinki", true) || combinedHint.contains("🇫🇮") -> "FI"
+            combinedHint.contains("JP", true) || combinedHint.contains("Japan", true) || combinedHint.contains("Tokyo", true) || combinedHint.contains("🇯🇵") -> "JP"
+            combinedHint.contains("SG", true) || combinedHint.contains("Singapore", true) || combinedHint.contains("🇸🇬") -> "SG"
+            combinedHint.contains("CA", true) || combinedHint.contains("Canada", true) || combinedHint.contains("🇨🇦") -> "CA"
+            combinedHint.contains("CH", true) || combinedHint.contains("Switzerland", true) || combinedHint.contains("Zurich", true) || combinedHint.contains("🇨🇭") -> "CH"
+            combinedHint.contains("TR", true) || combinedHint.contains("Turkey", true) || combinedHint.contains("🇹🇷") -> "TR"
+            else -> "GL"
         }
-        val guessedCountry = when (guessedTz) {
-            "Europe/London" -> "GB"
-            "Asia/Tokyo" -> "JP"
-            "Asia/Singapore" -> "SG"
-            "Europe/Berlin" -> "DE"
-            "Europe/Zurich" -> "CH"
-            "America/New_York" -> "US"
-            else -> "SG"
+        val guessedTz = when (guessedCountry) {
+            "GB" -> "Europe/London"
+            "DE", "NL", "FR", "CH" -> "Europe/Berlin"
+            "FI", "TR" -> "Europe/Helsinki"
+            "JP" -> "Asia/Tokyo"
+            "SG" -> "Asia/Singapore"
+            "US", "CA" -> "America/New_York"
+            else -> "UTC"
         }
         val guessedCity = when (guessedCountry) {
-            "GB" -> "London, United Kingdom"
+            "GB" -> "London, UK"
+            "DE" -> "Frankfurt, Germany"
+            "NL" -> "Amsterdam, NL"
+            "FR" -> "Paris, France"
+            "FI" -> "Helsinki, Finland"
             "JP" -> "Tokyo, Japan"
             "SG" -> "Singapore"
-            "DE" -> "Frankfurt, Germany"
             "CH" -> "Zurich, Switzerland"
-            "US" -> "New York, USA"
-            else -> "Singapore"
+            "US" -> "United States"
+            "CA" -> "Canada"
+            "TR" -> "Istanbul, Turkey"
+            else -> "Global Node"
         }
+        val cleanId = "node_${host.hashCode().toUInt()}_${port}_${protocol.name}_${uniqueSuffix.ifBlank { System.nanoTime().toString() }}"
         return VpnProxyServer(
-            id = "custom_${System.currentTimeMillis()}",
-            name = remark.ifBlank { "${protocol.badge} · $host:$port" },
+            id = cleanId,
+            name = remark.ifBlank { "${protocol.badge} • $host:$port" },
             protocol = protocol,
             host = host,
             port = port,
@@ -493,9 +559,9 @@ object VpnProxyPresets {
             countryCode = guessedCountry,
             city = guessedCity,
             timezoneId = guessedTz,
-            localeTag = if (guessedCountry == "JP") "ja-JP" else "en-$guessedCountry",
-            latitude = 1.3521,
-            longitude = 103.8198,
+            localeTag = if (guessedCountry == "JP") "ja-JP" else "en-US",
+            latitude = 37.7749,
+            longitude = -122.4194,
             latencyMs = 0,
             usernameOrUuid = userPart,
             passwordOrSecurity = securityParam,
@@ -505,7 +571,10 @@ object VpnProxyPresets {
             pbk = pbkParam,
             sid = sidParam,
             fp = fpParam,
-            network = networkParam
+            network = networkParam,
+            path = pathParam,
+            hostHeader = hostHeaderParam,
+            rawOutboundJson = rawOutboundJson
         )
     }
 }
@@ -527,9 +596,9 @@ enum class HollowIconTheme(
     val aliasClassName: String?
 ) {
     DYNAMIC_MATERIAL_YOU(
-        label = "Dynamic",
-        subtitle = "Adapts to wallpaper & Material You",
-        aliasClassName = null // Uses default MainActivity with drawable-v31 dynamic vectors + monochrome
+        label = "Phantom Shield",
+        subtitle = "Armored cyber-phantom shield & neon-cyan H",
+        aliasClassName = null
     ),
     CYBER_ECLIPSE(
         label = "Cyber Cyan",

@@ -218,10 +218,6 @@ object MountManager {
 
         for (lPkg in safeLaunchers) {
             sb.appendLine("if [ -d '/data/data/$lPkg' ]; then")
-            sb.appendLine("  mkdir -p '/data/system/hollow_launcher_backup/$lPkg' 2>/dev/null || true")
-            sb.appendLine("  if [ -f '/data/data/$lPkg/databases/launcher.db' ] && [ ! -f '/data/system/hollow_launcher_backup/$lPkg/launcher.db' ]; then")
-            sb.appendLine("    cp -f /data/data/$lPkg/databases/launcher.db* '/data/system/hollow_launcher_backup/$lPkg/' 2>/dev/null || true")
-            sb.appendLine("  fi")
             sb.appendLine("  rm -f /data/data/$lPkg/databases/app_icons.db* /data/user_de/0/$lPkg/databases/app_icons.db* 2>/dev/null || true")
             sb.appendLine("  am force-stop '$lPkg' 2>/dev/null || true")
             sb.appendLine("fi")
@@ -234,77 +230,6 @@ object MountManager {
             sb.appendLine("am force-stop com.android.settings 2>/dev/null || true")
         }
 
-        val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
-        return res.exitCode == 0
-    }
-
-    /**
-     * Snapshots the Home Screen & Folder icon coordinates (`launcher.db*`) of OxygenOS Launcher
-     * (`com.android.launcher`, `net.oneplus.launcher`, `com.oppo.launcher`, etc.) to
-     * `/data/system/hollow_launcher_backup/` so disabling/enabling or hiding apps never loses folder slots.
-     */
-    fun backupLauncherLayoutPositions(context: Context): Boolean {
-        if (!isRootAvailable()) return false
-        val launchers = listOf(
-            "com.android.launcher",
-            "net.oneplus.launcher",
-            "com.oppo.launcher",
-            "com.android.launcher3",
-            "com.google.android.apps.nexuslauncher"
-        )
-        val sb = StringBuilder()
-        sb.appendLine("mkdir -p /data/system/hollow_launcher_backup 2>/dev/null || true")
-        sb.appendLine("copied=0")
-        for (lPkg in launchers) {
-            sb.appendLine("for base in '/data/data/$lPkg/databases' '/data/user_de/0/$lPkg/databases'; do")
-            sb.appendLine("  if [ -d \"\$base\" ]; then")
-            sb.appendLine("    for db in \"\$base\"/launcher*.db \"\$base\"/Singledesktop*.db; do")
-            sb.appendLine("      if [ -f \"\$db\" ]; then")
-            sb.appendLine("        mkdir -p '/data/system/hollow_launcher_backup/$lPkg' 2>/dev/null || true")
-            sb.appendLine("        cp -f \"\$db\"* '/data/system/hollow_launcher_backup/$lPkg/' 2>/dev/null || true")
-            sb.appendLine("        echo \"\$base\" > '/data/system/hollow_launcher_backup/$lPkg/.db_dir'")
-            sb.appendLine("        copied=1")
-            sb.appendLine("      fi")
-            sb.appendLine("    done")
-            sb.appendLine("  fi")
-            sb.appendLine("done")
-        }
-        sb.appendLine("[ \"\$copied\" = \"1\" ] && exit 0 || exit 1")
-        val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
-        return res.exitCode == 0
-    }
-
-    /**
-     * Restores the backed-up Home Screen & Folder icon coordinates (`launcher.db*`) into OxygenOS Launcher
-     * and restarts the launcher so re-enabled apps snap back to their original folder & grid slots.
-     */
-    fun restoreLauncherLayoutPositions(context: Context): Boolean {
-        if (!isRootAvailable()) return false
-        val launchers = listOf(
-            "com.android.launcher",
-            "net.oneplus.launcher",
-            "com.oppo.launcher",
-            "com.android.launcher3",
-            "com.google.android.apps.nexuslauncher"
-        )
-        val sb = StringBuilder()
-        sb.appendLine("restored=0")
-        for (lPkg in launchers) {
-            sb.appendLine("bdir='/data/system/hollow_launcher_backup/$lPkg'")
-            sb.appendLine("if [ -d \"\$bdir\" ] && [ -f \"\$bdir/.db_dir\" ]; then")
-            sb.appendLine("  target_dir=\$(cat \"\$bdir/.db_dir\")")
-            sb.appendLine("  if [ -d \"\$target_dir\" ]; then")
-            sb.appendLine("    am force-stop '$lPkg' 2>/dev/null || true")
-            sb.appendLine("    owner=\$(stat -c '%u:%g' \"\$target_dir\" 2>/dev/null || echo '')")
-            sb.appendLine("    cp -f \"\$bdir\"/*.db* \"\$target_dir/\" 2>/dev/null || true")
-            sb.appendLine("    if [ -n \"\$owner\" ]; then chown \"\$owner\" \"\$target_dir\"/*.db* 2>/dev/null || true; fi")
-            sb.appendLine("    chmod 660 \"\$target_dir\"/*.db* 2>/dev/null || true")
-            sb.appendLine("    restorecon -R \"\$target_dir\" 2>/dev/null || true")
-            sb.appendLine("    restored=1")
-            sb.appendLine("  fi")
-            sb.appendLine("fi")
-        }
-        sb.appendLine("[ \"\$restored\" = \"1\" ] && exit 0 || exit 1")
         val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
         return res.exitCode == 0
     }

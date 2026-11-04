@@ -126,61 +126,81 @@ fun DashboardScreen(
             )
         }
 
-        // Bento Row 1: Hide App
-        item(key = "bento_hide_app") {
-            BentoModuleTile(
-                title = "Hide App",
-                subtitle = if (hiddenOrDisguisedCount == 0) "Launcher & SystemUI stealth" else "$hiddenOrDisguisedCount app${if (hiddenOrDisguisedCount == 1) "" else "s"} disguised",
-                badgeText = "$hiddenOrDisguisedCount",
-                icon = Icons.Default.VisibilityOff,
-                onClick = onNavigateToAppHider,
-                testTag = "card_hide_disguise_apps",
+        // Bento Row 1: Hide App & Privacy/Identity (2 cards side-by-side)
+        item(key = "bento_row_1") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
-            )
+            ) {
+                BentoModuleTile(
+                    title = "Hide App",
+                    subtitle = if (hiddenOrDisguisedCount == 0) {
+                        "Launcher & SystemUI stealth"
+                    } else {
+                        "$hiddenOrDisguisedCount app${if (hiddenOrDisguisedCount == 1) "" else "s"} disguised"
+                    },
+                    badgeText = "$hiddenOrDisguisedCount",
+                    icon = Icons.Default.VisibilityOff,
+                    onClick = onNavigateToAppHider,
+                    testTag = "card_hide_disguise_apps",
+                    modifier = Modifier.weight(1f)
+                )
+
+                BentoModuleTile(
+                    title = "Privacy & Identity",
+                    subtitle = if (identitySpoofedCount == 0) {
+                        "IMEI, Android ID & Build spoof"
+                    } else {
+                        "$identitySpoofedCount app${if (identitySpoofedCount == 1) "" else "s"} isolated"
+                    },
+                    badgeText = "$identitySpoofedCount",
+                    icon = Icons.Default.Fingerprint,
+                    onClick = onNavigateToDeviceSpoofer,
+                    testTag = "card_device_spoofer",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
-        // Bento Row 2: Privacy (Device Identity & Fingerprint Spoofer)
-        item(key = "bento_privacy") {
-            BentoModuleTile(
-                title = "Privacy & Identity",
-                subtitle = if (identitySpoofedCount == 0) "Hardware, IMEI, Android ID & Fingerprint spoofing" else "$identitySpoofedCount app${if (identitySpoofedCount == 1) "" else "s"} isolated with fake identity",
-                badgeText = if (identitySpoofedCount == 0) "Configure" else "$identitySpoofedCount Active",
-                icon = Icons.Default.Fingerprint,
-                onClick = onNavigateToDeviceSpoofer,
-                testTag = "card_device_spoofer",
+        // Bento Row 2: Virtual GPS & V2Ray/Proxy Core (2 cards side-by-side)
+        item(key = "bento_row_2") {
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(12.dp),
                 modifier = Modifier.fillMaxWidth()
-            )
-        }
+            ) {
+                BentoModuleTile(
+                    title = "Virtual GPS",
+                    subtitle = if (locationSpoofedCount == 0) {
+                        "Mock coordinates & teleport"
+                    } else {
+                        "$locationSpoofedCount app${if (locationSpoofedCount == 1) "" else "s"} teleported"
+                    },
+                    badgeText = "$locationSpoofedCount",
+                    icon = Icons.Default.GpsFixed,
+                    onClick = onNavigateToGpsSpoofer,
+                    testTag = "card_gps_spoofer",
+                    modifier = Modifier.weight(1f)
+                )
 
-        // Bento Row 3: Virtual GPS & Location Teleport
-        item(key = "bento_gps") {
-            BentoModuleTile(
-                title = "Virtual GPS",
-                subtitle = if (locationSpoofedCount == 0) "Mock coordinates, city teleport & mock flag hiding" else "$locationSpoofedCount app${if (locationSpoofedCount == 1) "" else "s"} teleported with custom location",
-                badgeText = if (locationSpoofedCount == 0) "Configure" else "$locationSpoofedCount Active",
-                icon = Icons.Default.GpsFixed,
-                onClick = onNavigateToGpsSpoofer,
-                testTag = "card_gps_spoofer",
-                modifier = Modifier.fillMaxWidth()
-            )
-        }
-
-        // Bento Row 4: V2Ray & Proxy Core (Root iptables + VLESS)
-        item(key = "bento_vpn_proxy") {
-            BentoModuleTile(
-                title = "V2Ray & Proxy Core",
-                subtitle = when {
-                    isVpnOn && activeServer != null && settings.connectWholeDevice -> "[${activeServer.countryCode}] ${activeServer.name} • Whole Device Root iptables"
-                    isVpnOn && activeServer != null -> "[${activeServer.countryCode}] ${activeServer.name} • $routedAppsCount Apps Routed"
-                    activeServer != null -> "${activeServer.name} ready • Tap to connect"
-                    else -> "No proxy node added • Tap to import VLESS / VMess"
-                },
-                badgeText = if (isVpnOn) "Connected" else "Disconnected",
-                icon = Icons.Default.Public,
-                onClick = onNavigateToVpnProxy,
-                testTag = "dashboard_vpn_card",
-                modifier = Modifier.fillMaxWidth()
-            )
+                BentoModuleTile(
+                    title = "V2Ray & Proxy",
+                    subtitle = when {
+                        isVpnOn && activeServer != null && settings.connectWholeDevice ->
+                            "[${activeServer.countryCode}] Whole Device"
+                        isVpnOn && activeServer != null ->
+                            "[${activeServer.countryCode}] $routedAppsCount Routed"
+                        activeServer != null ->
+                            "${activeServer.name} ready"
+                        else ->
+                            "Import VLESS / VMess"
+                    },
+                    badgeText = if (isVpnOn) "ON" else "OFF",
+                    icon = Icons.Default.Public,
+                    onClick = onNavigateToVpnProxy,
+                    testTag = "dashboard_vpn_card",
+                    modifier = Modifier.weight(1f)
+                )
+            }
         }
 
         // Section Label: Audit & Activity

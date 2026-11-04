@@ -63,40 +63,6 @@ class AppHiderViewModel(
         }
     }
 
-    fun setPreserveLauncherPositions(enabled: Boolean) {
-        viewModelScope.launch(Dispatchers.IO) {
-            settingsRepository.updateSettings { it.copy(preserveLauncherIconPositions = enabled) }
-            configRepository.syncStealthRulesToHooksNow()
-            if (enabled) {
-                MountManager.backupLauncherLayoutPositions(app)
-            }
-            settingsRepository.postStatusMessage(
-                if (enabled) "Locked Home Screen & Folder icon positions"
-                else "Disabled Home Screen & Folder position lock"
-            )
-        }
-    }
-
-    fun backupLauncherPositionsNow() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val ok = MountManager.backupLauncherLayoutPositions(app)
-            settingsRepository.postStatusMessage(
-                if (ok) "Backed up OxygenOS Home Screen & Folder icon slots"
-                else "Could not backup launcher layout (Root required)"
-            )
-        }
-    }
-
-    fun restoreLauncherPositionsNow() {
-        viewModelScope.launch(Dispatchers.IO) {
-            val ok = MountManager.restoreLauncherLayoutPositions(app)
-            settingsRepository.postStatusMessage(
-                if (ok) "Restored Home Screen & Folder icon positions"
-                else "No saved launcher layout backup found (or Root unavailable)"
-            )
-        }
-    }
-
     fun decodeImageUriToBase64(uri: Uri, onDecoded: (String) -> Unit) {
         viewModelScope.launch {
             val encoded = settingsRepository.decodeImageUriToBase64(uri)

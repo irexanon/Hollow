@@ -103,20 +103,22 @@ fun AppHiderScreen(
     val settings by viewModel.settings.collectAsState()
 
     var showAllAppsMode by remember { mutableStateOf(false) }
+    var isWorkTabSelected by remember { mutableStateOf(false) }
     var searchQuery by remember { mutableStateOf("") }
     var includeSystemApps by remember { mutableStateOf(false) }
-    var filterWorkProfileOnly by remember { mutableStateOf(false) }
-    var expandWorkStealthCard by remember { mutableStateOf(true) }
     var selectedAppForStealth by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
     val workProfileAppsCount = remember(allApps) {
         allApps.count { it.isWorkProfileApp }
     }
 
-    val activeStealthApps = remember(allApps) {
-        allApps.filter {
-            (it.isHiddenOrDisguised && it.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
-                    it.hideFromPlayStore
+    val activeStealthApps = remember(allApps, isWorkTabSelected) {
+        allApps.filter { app ->
+            val profileMatch = if (isWorkTabSelected) app.isWorkProfileApp else !app.isWorkProfileApp
+            profileMatch && (
+                (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
+                    app.hideFromPlayStore
+                )
         }
     }
 
@@ -124,22 +126,18 @@ fun AppHiderScreen(
         allApps,
         activeStealthApps,
         showAllAppsMode,
+        isWorkTabSelected,
         searchQuery,
-        includeSystemApps,
-        filterWorkProfileOnly
+        includeSystemApps
     ) {
         val base = if (showAllAppsMode) {
             allApps.filter { app ->
+                val profileMatch = if (isWorkTabSelected) app.isWorkProfileApp else !app.isWorkProfileApp
                 val sysMatch = includeSystemApps || !app.isSystemApp || app.isWorkProfileApp
-                val workMatch = !filterWorkProfileOnly || app.isWorkProfileApp
-                sysMatch && workMatch
+                profileMatch && sysMatch
             }
         } else {
-            if (filterWorkProfileOnly) {
-                allApps.filter { it.isWorkProfileApp }
-            } else {
-                activeStealthApps
-            }
+            activeStealthApps
         }
         if (searchQuery.isBlank()) {
             base
@@ -271,13 +269,74 @@ fun AppHiderScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
+        // Main & Work Profile Pills
+        Row(
+            horizontalArrangement = Arrangement.spacedBy(8.dp),
+            modifier = Modifier
+                .fillMaxWidth()
+                .testTag("app_hider_profile_pills")
+        ) {
+            FilterChip(
+                selected = !isWorkTabSelected,
+                onClick = { isWorkTabSelected = false },
+                label = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = "Main",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = scheme.primaryContainer,
+                    selectedLabelColor = scheme.onPrimaryContainer
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("pill_tab_main")
+            )
+            FilterChip(
+                selected = isWorkTabSelected,
+                onClick = { isWorkTabSelected = true },
+                label = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (workProfileAppsCount > 0) "Work ($workProfileAppsCount)" else "Work",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = scheme.primaryContainer,
+                    selectedLabelColor = scheme.onPrimaryContainer
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("pill_tab_work")
+            )
+        }
+
+        Spacer(modifier = Modifier.height(8.dp))
+
         if (showAllAppsMode || activeStealthApps.isNotEmpty() || searchQuery.isNotBlank()) {
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = "Search apps...",
+                        text = if (isWorkTabSelected) "Search work apps..." else "Search apps...",
                         color = scheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -327,11 +386,8 @@ fun AppHiderScreen(
             ) {
                 item {
                     FilterChip(
-                        selected = !includeSystemApps && !filterWorkProfileOnly,
-                        onClick = {
-                            includeSystemApps = false
-                            filterWorkProfileOnly = false
-                        },
+                        selected = !includeSystemApps,
+                        onClick = { includeSystemApps = false },
                         label = {
                             Text(
                                 text = "Downloaded",
@@ -349,28 +405,8 @@ fun AppHiderScreen(
                 }
                 item {
                     FilterChip(
-                        selected = filterWorkProfileOnly,
-                        onClick = { filterWorkProfileOnly = !filterWorkProfileOnly },
-                        label = {
-                            Text(
-                                text = if (workProfileAppsCount > 0) "Work Profile ($workProfileAppsCount)" else "Work Profile",
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                fontFamily = JakartaFontFamily
-                            )
-                        },
-                        shape = RoundedCornerShape(50),
-                        colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.primaryContainer,
-                            selectedLabelColor = scheme.onPrimaryContainer
-                        ),
-                        modifier = Modifier.testTag("chip_filter_work_profile")
-                    )
-                }
-                item {
-                    FilterChip(
                         selected = includeSystemApps,
-                        onClick = { includeSystemApps = !includeSystemApps },
+                        onClick = { includeSystemApps = true },
                         label = {
                             Text(
                                 text = "Include System",
@@ -395,24 +431,13 @@ fun AppHiderScreen(
             contentPadding = PaddingValues(bottom = 24.dp),
             verticalArrangement = Arrangement.spacedBy(8.dp)
         ) {
-            if (!showAllAppsMode) {
+            if (isWorkTabSelected) {
                 item(key = "oxygenos_work_profile_stealth_card") {
                     OxygenOsWorkStealthCard(
                         hideWorkTab = settings.hideWorkProfileInLauncher,
                         removeWorkBadge = settings.removeWorkProfileBadge,
-                        preserveLauncherPositions = settings.preserveLauncherIconPositions,
-                        workProfileAppsCount = workProfileAppsCount,
-                        expanded = expandWorkStealthCard,
-                        onToggleExpand = { expandWorkStealthCard = !expandWorkStealthCard },
                         onToggleHideWorkTab = { viewModel.setHideWorkProfileInLauncher(it) },
-                        onToggleRemoveWorkBadge = { viewModel.setRemoveWorkProfileBadge(it) },
-                        onTogglePreservePositions = { viewModel.setPreserveLauncherPositions(it) },
-                        onBackupLayout = { viewModel.backupLauncherPositionsNow() },
-                        onRestoreLayout = { viewModel.restoreLauncherPositionsNow() },
-                        onSelectWorkApps = {
-                            showAllAppsMode = true
-                            filterWorkProfileOnly = true
-                        }
+                        onToggleRemoveWorkBadge = { viewModel.setRemoveWorkProfileBadge(it) }
                     )
                 }
             }
@@ -426,7 +451,7 @@ fun AppHiderScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = 4.dp)
+                            .padding(top = if (isWorkTabSelected) 4.dp else 12.dp)
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -450,7 +475,8 @@ fun AppHiderScreen(
                             Text(
                                 text = when {
                                     searchQuery.isNotBlank() -> "No matching apps found"
-                                    filterWorkProfileOnly -> "No Work Profile (Island) apps detected"
+                                    isWorkTabSelected && showAllAppsMode -> "No Work Profile (Island) apps detected"
+                                    isWorkTabSelected -> "No hidden or disguised Work apps yet"
                                     else -> "No hidden or disguised apps yet"
                                 },
                                 fontSize = 16.sp,
@@ -460,10 +486,10 @@ fun AppHiderScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (filterWorkProfileOnly) {
-                                    "Ensure your Island / Work Profile is active, or tap 'Include System' to inspect all profile packages."
+                                text = if (isWorkTabSelected) {
+                                    "Hide or disguise Island / Work Profile apps above, or strip their Work badge and launcher tab."
                                 } else {
-                                    "Hide personal or Work Profile apps from launchers & Play Store, or disguise their name & icon."
+                                    "Hide apps from launchers & Play Store, or spoof their name & custom icon in Launcher and Settings."
                                 },
                                 fontSize = 12.sp,
                                 color = scheme.onSurfaceVariant,
@@ -481,7 +507,14 @@ fun AppHiderScreen(
                                         modifier = Modifier.size(18.dp)
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
-                                    Text("Select Apps to Hide / Disguise", fontFamily = JakartaFontFamily)
+                                    Text(
+                                        text = if (isWorkTabSelected) {
+                                            "Select Work Apps to Hide / Disguise"
+                                        } else {
+                                            "Select Apps to Hide / Disguise"
+                                        },
+                                        fontFamily = JakartaFontFamily
+                                    )
                                 }
                             }
                         }
@@ -1461,16 +1494,8 @@ internal fun presetIconVector(preset: DisguiseIconPreset): ImageVector {
 private fun OxygenOsWorkStealthCard(
     hideWorkTab: Boolean,
     removeWorkBadge: Boolean,
-    preserveLauncherPositions: Boolean,
-    workProfileAppsCount: Int,
-    expanded: Boolean,
-    onToggleExpand: () -> Unit,
     onToggleHideWorkTab: (Boolean) -> Unit,
-    onToggleRemoveWorkBadge: (Boolean) -> Unit,
-    onTogglePreservePositions: (Boolean) -> Unit,
-    onBackupLayout: () -> Unit,
-    onRestoreLayout: () -> Unit,
-    onSelectWorkApps: () -> Unit
+    onToggleRemoveWorkBadge: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Card(
@@ -1485,221 +1510,108 @@ private fun OxygenOsWorkStealthCard(
         Column(modifier = Modifier.padding(14.dp)) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .clickable { onToggleExpand() }
+                modifier = Modifier.fillMaxWidth()
             ) {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.weight(1f)
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(38.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.primaryContainer)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(38.dp)
-                            .clip(RoundedCornerShape(10.dp))
-                            .background(scheme.primaryContainer)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(20.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(10.dp))
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "OxygenOS 15 & Work Profile Stealth",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Text(
-                            text = buildString {
-                                append(if (removeWorkBadge) "Badge Stripped" else "Badge Visible")
-                                append(" • ")
-                                append(if (hideWorkTab) "Work Tab Hidden" else "Work Tab Visible")
-                                append(" • ")
-                                append(if (preserveLauncherPositions) "Positions Locked" else "Positions Unlocked")
-                            },
-                            fontSize = 11.sp,
-                            color = scheme.primary,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(20.dp)
+                    )
                 }
-                TextButton(
-                    onClick = onToggleExpand,
-                    contentPadding = PaddingValues(horizontal = 8.dp, vertical = 2.dp)
-                ) {
+                Spacer(modifier = Modifier.width(10.dp))
+                Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (expanded) "Hide" else "Tune",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.SemiBold,
+                        text = "Work Profile Stealth",
+                        fontSize = 14.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = scheme.onSurface,
+                        fontFamily = JakartaFontFamily
+                    )
+                    Text(
+                        text = buildString {
+                            append(if (removeWorkBadge) "Badge Stripped" else "Badge Visible")
+                            append(" • ")
+                            append(if (hideWorkTab) "Work Tab Hidden" else "Work Tab Visible")
+                        },
+                        fontSize = 11.sp,
+                        color = scheme.primary,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
                         fontFamily = JakartaFontFamily
                     )
                 }
             }
 
-            if (expanded) {
-                Spacer(modifier = Modifier.height(10.dp))
-                HorizontalDivider(color = scheme.outlineVariant)
-                Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(10.dp))
+            HorizontalDivider(color = scheme.outlineVariant)
+            Spacer(modifier = Modifier.height(10.dp))
 
-                // 1. Strip Work Briefcase Icon Badge
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Remove Work Icon Badge",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Text(
-                            text = "Strips the briefcase icon overlay & 'Work' label prefix from Island / Work Profile apps.",
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = removeWorkBadge,
-                        onCheckedChange = onToggleRemoveWorkBadge,
-                        modifier = Modifier.testTag("switch_remove_work_badge")
+            // 1. Strip Work Briefcase Icon Badge
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Remove Work Icon Badge",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        fontFamily = JakartaFontFamily
+                    )
+                    Text(
+                        text = "Strips the briefcase icon overlay & 'Work' label prefix from Island / Work Profile apps.",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily
                     )
                 }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = removeWorkBadge,
+                    onCheckedChange = onToggleRemoveWorkBadge,
+                    modifier = Modifier.testTag("switch_remove_work_badge")
+                )
+            }
 
-                Spacer(modifier = Modifier.height(8.dp))
+            Spacer(modifier = Modifier.height(8.dp))
 
-                // 2. Hide Work Profile Tab & Classic Work Folders
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Hide Work Tab & Work Folders",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Text(
-                            text = "Removes the swipe-up Work tab and Classic mode Work folders in OxygenOS Launcher.",
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = hideWorkTab,
-                        onCheckedChange = onToggleHideWorkTab,
-                        modifier = Modifier.testTag("switch_hide_work_tab")
+            // 2. Hide Work Profile Tab & Classic Work Folders
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.SpaceBetween,
+                modifier = Modifier.fillMaxWidth()
+            ) {
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hide Work Tab & Work Folders",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        fontFamily = JakartaFontFamily
+                    )
+                    Text(
+                        text = "Removes the swipe-up Work tab and Classic mode Work folders in OxygenOS Launcher.",
+                        fontSize = 11.sp,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily
                     )
                 }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // 3. Preserve Home Screen & Folder Icon Positions on Disable/Enable
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Lock Home & Folder Positions",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Text(
-                            text = "Stops OxygenOS Launcher from deleting folder/grid slots when an app is disabled or frozen.",
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                    Spacer(modifier = Modifier.width(8.dp))
-                    Switch(
-                        checked = preserveLauncherPositions,
-                        onCheckedChange = onTogglePreservePositions,
-                        modifier = Modifier.testTag("switch_preserve_launcher_positions")
-                    )
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                Row(
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    OutlinedButton(
-                        onClick = onBackupLayout,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_backup_launcher_layout")
-                    ) {
-                        Text(
-                            text = "Snapshot Slots",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    OutlinedButton(
-                        onClick = onRestoreLayout,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1f)
-                            .testTag("btn_restore_launcher_layout")
-                    ) {
-                        Text(
-                            text = "Restore Slots",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                    FilledTonalButton(
-                        onClick = onSelectWorkApps,
-                        shape = RoundedCornerShape(50),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        modifier = Modifier
-                            .weight(1.2f)
-                            .testTag("btn_manage_work_apps")
-                    ) {
-                        Text(
-                            text = if (workProfileAppsCount > 0) "Work Apps ($workProfileAppsCount)" else "Work Apps",
-                            fontSize = 11.sp,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.SemiBold
-                        )
-                    }
-                }
+                Spacer(modifier = Modifier.width(8.dp))
+                Switch(
+                    checked = hideWorkTab,
+                    onCheckedChange = onToggleHideWorkTab,
+                    modifier = Modifier.testTag("switch_hide_work_tab")
+                )
             }
         }
     }

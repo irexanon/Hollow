@@ -51,14 +51,19 @@ class SettingsRepository(
     private val _selinuxStatus = MutableStateFlow("Unknown")
     val selinuxStatus: StateFlow<String> = _selinuxStatus.asStateFlow()
 
-    private val _hookStatus = MutableStateFlow(com.hollow.app.isolation.hook.IsoVaultHookBridge.checkStatus(context))
+    private val _hookStatus = MutableStateFlow(
+        com.hollow.app.isolation.hook.IsoVaultHookBridge.FrameworkStatus(
+            isHookActive = false,
+            isSharedPrefsHooked = false,
+            isProviderAlive = true,
+            hookVersion = 0,
+            lastHeartbeatMs = 0L,
+            summary = "Checking..."
+        )
+    )
     val hookStatus: StateFlow<com.hollow.app.isolation.hook.IsoVaultHookBridge.FrameworkStatus> = _hookStatus.asStateFlow()
 
-    private val _isLsposedActive = MutableStateFlow(
-        com.hollow.app.isolation.hook.IsoVaultHookBridge.isHookActive() ||
-            MainActivity.isLsposedModuleActiveReal() ||
-            IsolationRuleManager.isXSharedPrefsHooked(context)
-    )
+    private val _isLsposedActive = MutableStateFlow(false)
     val isLsposedActive: StateFlow<Boolean> = _isLsposedActive.asStateFlow()
 
     private val _isRootActive = MutableStateFlow(false)
@@ -67,7 +72,7 @@ class SettingsRepository(
     private val _rootStatus = MutableStateFlow("Not checked")
     val rootStatus: StateFlow<String> = _rootStatus.asStateFlow()
 
-    private val _privacyProfiles = MutableStateFlow(PrivacyProfileStore.loadProfiles(context))
+    private val _privacyProfiles = MutableStateFlow<List<PrivacyProfile>>(emptyList())
     val privacyProfiles: StateFlow<List<PrivacyProfile>> = _privacyProfiles.asStateFlow()
 
     val realHardware: RealHardwareSnapshot by lazy { RealDeviceHardware.read(context) }
@@ -103,11 +108,16 @@ class SettingsRepository(
     fun refreshDiagnostics() {
         appScope.launch(Dispatchers.IO) {
             runHollowCatching("SettingsRepository") {
+                if (_privacyProfiles.value.isEmpty()) {
+                    _privacyProfiles.value = PrivacyProfileStore.loadProfiles(context)
+                }
                 val status = com.hollow.app.isolation.hook.IsoVaultHookBridge.checkStatus(context)
                 _hookStatus.value = status
+                _isLsposedActive.value = status.isHookActive ||
+                    MainActivity.isLsposedModuleActiveReal() ||
+                    IsolationRuleManager.isXSharedPrefsHooked(context)
                 _systemMounts.value = MountManager.readSystemMounts()
                 _selinuxStatus.value = MountManager.getSelinuxStatus()
-                _isLsposedActive.value = status.isHookActive
                 val rootOk = MountManager.isRootAvailable()
                 _isRootActive.value = rootOk
                 if (rootOk) {
@@ -170,34 +180,17 @@ class SettingsRepository(
                             PackageManager.DONT_KILL_APP
                         )
                     }
-                    val targetAliasClass = iconTheme.aliasClassName
-                    if (targetAliasClass == null) {
+                    pm.setComponentEnabledSetting(
+                        mainComp,
+                        PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
+                        PackageManager.DONT_KILL_APP
+                    )
+                    allThemeAliases.forEach {
                         pm.setComponentEnabledSetting(
-                            mainComp,
-                            PackageManager.COMPONENT_ENABLED_STATE_ENABLED,
-                            PackageManager.DONT_KILL_APP
-                        )
-                        allThemeAliases.forEach {
-                            pm.setComponentEnabledSetting(
-                                it,
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
-                                PackageManager.DONT_KILL_APP
-                            )
-                        }
-                    } else {
-                        pm.setComponentEnabledSetting(
-                            mainComp,
+                            it,
                             PackageManager.COMPONENT_ENABLED_STATE_DISABLED,
                             PackageManager.DONT_KILL_APP
                         )
-                        allThemeAliases.forEach { alias ->
-                            val state = if (alias.className == targetAliasClass) {
-                                PackageManager.COMPONENT_ENABLED_STATE_ENABLED
-                            } else {
-                                PackageManager.COMPONENT_ENABLED_STATE_DISABLED
-                            }
-                            pm.setComponentEnabledSetting(alias, state, PackageManager.DONT_KILL_APP)
-                        }
                     }
                 }
                 LauncherVisibilityMode.DISGUISED -> {

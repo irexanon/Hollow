@@ -73,9 +73,6 @@ object SystemStealthHook {
     private var cachedRemoveWorkBadge: Boolean = true
 
     @Volatile
-    private var cachedPreserveLauncherPositions: Boolean = true
-
-    @Volatile
     private var lastStealthFetchMs: Long = 0L
 
     @Volatile
@@ -124,8 +121,6 @@ object SystemStealthHook {
     private val knownPackageIconRes = ConcurrentHashMap<String, MutableSet<Int>>()
     private val resourcesToPkgMap = ConcurrentHashMap<Int, String>()
     private val fakeUninstalledPackages: MutableSet<String> =
-        Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-    private val hookedLauncherCallbackClasses: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
     private fun isLauncherPackage(pkg: String): Boolean {
@@ -287,7 +282,6 @@ object SystemStealthHook {
             cachedSystemUiTrigger = prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
             cachedHideWorkProfileTab = prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
             cachedRemoveWorkBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
-            cachedPreserveLauncherPositions = prefs.getBoolean(IsolationRuleManager.KEY_PRESERVE_LAUNCHER_POSITIONS, true)
             if (raw != null) {
                 val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
                     prefs.getString(IsolationRuleManager.customIconKey(pkg), null)
@@ -343,7 +337,6 @@ object SystemStealthHook {
                 cachedSystemUiTrigger = bundle.getBoolean("systemUiTriggerEnabled", true)
                 cachedHideWorkProfileTab = bundle.getBoolean("hideWorkProfileInLauncher", false)
                 cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
-                cachedPreserveLauncherPositions = bundle.getBoolean("preserveLauncherIconPositions", true)
                 val iconsBundle = bundle.getBundle("customIcons")
                 if (raw != null) {
                     val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
@@ -450,17 +443,6 @@ object SystemStealthHook {
         return true
     }
 
-    @Suppress("DEPRECATION")
-    private fun isPackageStillPresentOnDevice(pkg: String): Boolean {
-        if (pkg.isBlank()) return false
-        val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return false
-        return try {
-            app.packageManager.getApplicationInfo(pkg, PackageManager.MATCH_UNINSTALLED_PACKAGES) != null
-        } catch (_: Throwable) {
-            false
-        }
-    }
-
     private fun attachOxygenOsWorkAndPositionHooks(
         lpparam: XC_LoadPackage.LoadPackageParam,
         currentPkg: String,
@@ -528,100 +510,6 @@ object SystemStealthHook {
                     )
                 } catch (_: Throwable) {}
             }
-        }
-
-        // 3. Preserve Home Screen & Folder icon coordinates when apps are disabled/frozen/hidden
-        try {
-            XposedBridge.hookAllMethods(
-                LauncherApps::class.java,
-                "registerCallback",
-                object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val cb = param.args.firstOrNull { it is LauncherApps.Callback } as? LauncherApps.Callback ?: return
-                        val cbClass = cb.javaClass
-                        if (!hookedLauncherCallbackClasses.add(cbClass.name)) return
-
-                        for (m in listOf("onPackagesUnavailable", "onPackagesSuspended")) {
-                            try {
-                                XposedBridge.hookAllMethods(
-                                    cbClass,
-                                    m,
-                                    object : XC_MethodHook() {
-                                        override fun beforeHookedMethod(cbParam: MethodHookParam) {
-                                            getStealthRules(xSharedPrefs)
-                                            if (cachedPreserveLauncherPositions) {
-                                                cbParam.result = null
-                                            }
-                                        }
-                                    }
-                                )
-                            } catch (_: Throwable) {}
-                        }
-
-                        try {
-                            XposedBridge.hookAllMethods(
-                                cbClass,
-                                "onPackageRemoved",
-                                object : XC_MethodHook() {
-                                    override fun beforeHookedMethod(cbParam: MethodHookParam) {
-                                        val rules = getStealthRules(xSharedPrefs)
-                                        if (!cachedPreserveLauncherPositions) return
-                                        val pkg = cbParam.args.firstOrNull { it is String } as? String ?: return
-                                        val user = cbParam.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
-                                        val isWorkUser = user != null && user != Process.myUserHandle() && user.hashCode() != 0
-                                        if (rules.containsKey(pkg) || isWorkUser || isPackageStillPresentOnDevice(pkg)) {
-                                            cbParam.result = null
-                                        }
-                                    }
-                                }
-                            )
-                        } catch (_: Throwable) {}
-                    }
-                }
-            )
-        } catch (_: Throwable) {}
-
-        // 4. Hook Launcher3 / OxygenOS PackageUpdatedTask so OP_REMOVE (3), OP_UNAVAILABLE (4), OP_SUSPEND (5)
-        // never delete workspace or folder database entries when preserveLauncherIconPositions is active
-        val pkgTaskClasses = listOf(
-            "com.android.launcher3.model.PackageUpdatedTask",
-            "com.android.launcher3.PackageUpdatedTask"
-        )
-        for (clsName in pkgTaskClasses) {
-            try {
-                val taskCls = XposedHelpers.findClassIfExists(clsName, lpparam.classLoader) ?: continue
-                val taskHook = object : XC_MethodHook() {
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val rules = getStealthRules(xSharedPrefs)
-                        if (!cachedPreserveLauncherPositions) return
-                        val taskObj = param.thisObject ?: return
-                        val op = try { XposedHelpers.getIntField(taskObj, "mOp") } catch (_: Throwable) { -1 }
-                        // OP_REMOVE = 3, OP_UNAVAILABLE = 4, OP_SUSPEND = 5
-                        if (op == 4 || op == 5) {
-                            param.result = null
-                            return
-                        }
-                        if (op == 3) {
-                            val pkgs = try {
-                                @Suppress("UNCHECKED_CAST")
-                                XposedHelpers.getObjectField(taskObj, "mPackages") as? Array<String>
-                            } catch (_: Throwable) { null } ?: return
-                            val user = try {
-                                XposedHelpers.getObjectField(taskObj, "mUser") as? android.os.UserHandle
-                            } catch (_: Throwable) { null }
-                            val isWorkUser = user != null && user != Process.myUserHandle() && user.hashCode() != 0
-                            val allProtected = pkgs.all { p ->
-                                rules.containsKey(p) || isWorkUser || isPackageStillPresentOnDevice(p)
-                            }
-                            if (allProtected) {
-                                param.result = null
-                            }
-                        }
-                    }
-                }
-                XposedBridge.hookAllMethods(taskCls, "execute", taskHook)
-                XposedBridge.hookAllMethods(taskCls, "run", taskHook)
-            } catch (_: Throwable) {}
         }
     }
 
