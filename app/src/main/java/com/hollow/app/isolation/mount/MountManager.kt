@@ -1,0 +1,219 @@
+package com.hollow.app.isolation.mount
+
+import android.content.Context
+import java.io.BufferedReader
+import java.io.File
+import java.io.FileReader
+import java.util.concurrent.TimeUnit
+
+data class MountEntry(
+    val device: String,
+    val mountPoint: String,
+    val fsType: String,
+    val options: String
+)
+
+/**
+ * Root execution, system namespace inspection, and stealth launcher cache utilities.
+ */
+object MountManager {
+
+    private const val SU_TIMEOUT_SECONDS = 20L
+
+    /** Reads the kernel mount table visible to this app. Returns an empty list if unreadable. */
+    fun readSystemMounts(): List<MountEntry> {
+        val mounts = mutableListOf<MountEntry>()
+        for (path in listOf("/proc/self/mounts", "/proc/mounts")) {
+            val file = File(path)
+            if (!file.canRead()) continue
+            try {
+                BufferedReader(FileReader(file)).use { reader ->
+                    reader.lineSequence().forEach { line ->
+                        val parts = line.split(" ")
+                        if (parts.size >= 4) {
+                            mounts.add(MountEntry(parts[0], parts[1], parts[2], parts[3]))
+                        }
+                    }
+                }
+                if (mounts.isNotEmpty()) return mounts
+            } catch (_: Exception) {
+            }
+        }
+        return mounts
+    }
+
+    /** "Enforcing", "Permissive" or "Unknown" (apps are normally not allowed to read the flag). */
+    fun getSelinuxStatus(): String {
+        return try {
+            val file = File("/sys/fs/selinux/enforce")
+            if (!file.canRead()) return "Unknown"
+            when (file.readText().trim()) {
+                "1" -> "Enforcing"
+                "0" -> "Permissive"
+                else -> "Unknown"
+            }
+        } catch (_: Exception) {
+            "Unknown"
+        }
+    }
+
+    // ---- Root execution --------------------------------------------------------------------
+
+    internal data class ShellResult(val exitCode: Int, val output: String, val timedOut: Boolean)
+
+    internal fun runAsRoot(script: String, timeoutSeconds: Long = SU_TIMEOUT_SECONDS): ShellResult {
+        val process = try {
+            ProcessBuilder("su", "-c", script).redirectErrorStream(true).start()
+        } catch (e: Exception) {
+            return ShellResult(127, "su is not available: ${e.message}", false)
+        }
+        try {
+            process.outputStream.close()
+        } catch (_: Exception) {
+        }
+
+        val output = StringBuilder()
+        val reader = Thread {
+            try {
+                process.inputStream.bufferedReader().forEachLine { output.appendLine(it) }
+            } catch (_: Exception) {
+            }
+        }.apply { isDaemon = true; start() }
+
+        val deadline = System.currentTimeMillis() + TimeUnit.SECONDS.toMillis(timeoutSeconds)
+        var exit: Int? = null
+        while (exit == null && System.currentTimeMillis() < deadline) {
+            exit = try {
+                process.exitValue()
+            } catch (_: IllegalThreadStateException) {
+                Thread.sleep(50)
+                null
+            }
+        }
+        val timedOut = exit == null
+        if (timedOut) process.destroy()
+        reader.join(1000)
+        return ShellResult(exit ?: 124, output.toString().trim(), timedOut)
+    }
+
+    fun isRootAvailable(): Boolean {
+        val result = runAsRoot("id -u")
+        return result.exitCode == 0 && result.output.lineSequence().any { it.trim() == "0" }
+    }
+
+    data class DetailedRootDiagnostics(
+        val isRootAvailable: Boolean,
+        val selinuxMode: String,
+        val suVersion: String,
+        val nsenterSupported: Boolean,
+        val activeMountsCount: Int,
+        val details: String
+    )
+
+    fun getDetailedRootDiagnostics(): DetailedRootDiagnostics {
+        val rootOk = isRootAvailable()
+        val selinux = getSelinuxStatus()
+        val suVerResult = runAsRoot("su -v 2>/dev/null || su --version 2>/dev/null || echo 'standard'")
+        val suVer = suVerResult.output.lines().firstOrNull()?.trim() ?: "unknown"
+        val nsenterResult = runAsRoot("which nsenter 2>/dev/null || [ -x /system/bin/nsenter ] && echo 'ok' || echo 'missing'")
+        val nsenterOk = nsenterResult.output.contains("nsenter") || nsenterResult.output.contains("ok")
+        val mounts = readSystemMounts()
+
+        val details = buildString {
+            append("Root: ${if (rootOk) "UID 0 (Available)" else "Not Available"}\n")
+            append("SELinux: $selinux\n")
+            append("SU binary: $suVer\n")
+            append("Namespace tools (nsenter): ${if (nsenterOk) "Supported" else "Missing / Unavailable"}\n")
+            append("Active visible mounts: ${mounts.size}")
+        }
+
+        return DetailedRootDiagnostics(
+            isRootAvailable = rootOk,
+            selinuxMode = selinux,
+            suVersion = suVer,
+            nsenterSupported = nsenterOk,
+            activeMountsCount = mounts.size,
+            details = details
+        )
+    }
+
+    /**
+     * Immediately refreshes the active Home Launcher (clearing its SQLite icon cache `app_icons.db`)
+     * and optionally restarts Google Play Store / System Settings via Root (`su`) so app hiding and
+     * custom icon/name spoofing take effect in < 1 second without rebooting the phone.
+     */
+    fun refreshLaunchersAndStealthCaches(
+        context: Context,
+        refreshPlayStore: Boolean = false,
+        refreshSettings: Boolean = false
+    ): Boolean {
+        val launchers = LinkedHashSet<String>()
+        try {
+            val pm = context.packageManager
+            val homeIntent = android.content.Intent(android.content.Intent.ACTION_MAIN).apply {
+                addCategory(android.content.Intent.CATEGORY_HOME)
+            }
+            val resolved = pm.resolveActivity(homeIntent, 0)
+            val defaultPkg = resolved?.activityInfo?.packageName
+            if (!defaultPkg.isNullOrBlank() && defaultPkg != "android" && defaultPkg != context.packageName) {
+                launchers.add(defaultPkg)
+            }
+            val allHomes = pm.queryIntentActivities(homeIntent, 0)
+            for (ri in allHomes) {
+                val p = ri.activityInfo?.packageName ?: continue
+                if (p != "android" && p != context.packageName && !p.contains("settings", ignoreCase = true)) {
+                    launchers.add(p)
+                }
+            }
+        } catch (_: Throwable) {}
+
+        launchers.addAll(
+            listOf(
+                "com.google.android.apps.nexuslauncher",
+                "com.android.launcher3",
+                "com.miui.home",
+                "com.sec.android.app.launcher",
+                "com.oppo.launcher",
+                "com.android.launcher",
+                "net.oneplus.launcher",
+                "com.nothing.launcher",
+                "app.lawnchair"
+            )
+        )
+
+        val pkgRegex = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
+        val safeLaunchers = launchers.filter { pkgRegex.matches(it) }
+
+        val sb = StringBuilder()
+        val dataPath = context.dataDir?.absolutePath ?: "/data/data/${context.packageName}"
+        val prefsXml = "$dataPath/shared_prefs/isovault_rules.xml"
+        sb.appendLine("chmod 755 '$dataPath' '$dataPath/shared_prefs' 2>/dev/null || true")
+        sb.appendLine("chmod 644 '$prefsXml' 2>/dev/null || true")
+        sb.appendLine("if [ -f '$prefsXml' ]; then")
+        sb.appendLine("  cp -f '$prefsXml' /data/system/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("  chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("  chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("  cp -f '$prefsXml' /data/local/tmp/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("  chmod 644 /data/local/tmp/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("fi")
+        sb.appendLine("chmod -R 755 /data/misc/*/prefs/${context.packageName} 2>/dev/null || true")
+        sb.appendLine("chmod -R 644 /data/misc/*/prefs/${context.packageName}/*.xml 2>/dev/null || true")
+
+        for (lPkg in safeLaunchers) {
+            sb.appendLine("if [ -d '/data/data/$lPkg' ]; then")
+            sb.appendLine("  rm -f /data/data/$lPkg/databases/app_icons.db* /data/user_de/0/$lPkg/databases/app_icons.db* 2>/dev/null || true")
+            sb.appendLine("  am force-stop '$lPkg' 2>/dev/null || true")
+            sb.appendLine("fi")
+        }
+
+        if (refreshPlayStore) {
+            sb.appendLine("am force-stop com.android.vending 2>/dev/null || true")
+        }
+        if (refreshSettings) {
+            sb.appendLine("am force-stop com.android.settings 2>/dev/null || true")
+        }
+
+        val res = runAsRoot(sb.toString(), timeoutSeconds = 8L)
+        return res.exitCode == 0
+    }
+}
