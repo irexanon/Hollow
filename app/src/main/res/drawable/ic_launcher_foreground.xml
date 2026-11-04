@@ -5,18 +5,29 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Folded Shadow Bridge between Left Wedge and Right Pillar -->
+    <!-- Left Pillar — Upper Facet (#1E293B) -->
     <path
-        android:pathData="M 47,44 L 63,56 L 63,38 Z"
-        android:fillColor="#94A3B8" />
+        android:fillColor="#1E293B"
+        android:pathData="M23.76,18.00 L49.68,28.37 L49.68,60.26 L23.76,49.90 Z" />
 
-    <!-- Left Pillar with Right-Pointing Arrowhead Wedge (Centered in 66dp safe zone) -->
+    <!-- Left Pillar — Lower Facet (#0F172A) -->
     <path
-        android:pathData="M 32,34 L 46,21 L 46,45 L 62,56 L 32,77 Z"
-        android:fillColor="#FFFFFF" />
+        android:fillColor="#0F172A"
+        android:pathData="M23.76,49.90 L49.68,60.26 L49.68,90.58 L23.76,80.21 Z" />
 
-    <!-- Right Slanted Parallelogram Pillar -->
+    <!-- Central Slanted Bridge Facet (#465568) -->
     <path
-        android:pathData="M 63,39 L 77,27 L 77,73 L 63,85 Z"
-        android:fillColor="#F8FAFC" />
+        android:fillColor="#465568"
+        android:pathData="M49.68,41.33 L58.32,48.82 L58.32,67.75 L49.68,60.26 Z" />
+
+    <!-- Right Pillar — Upper Facet (#324154) -->
+    <path
+        android:fillColor="#324154"
+        android:pathData="M58.32,28.37 L84.24,18.00 L84.24,49.90 L58.32,60.26 Z" />
+
+    <!-- Right Pillar — Lower Facet (#1E293B) -->
+    <path
+        android:fillColor="#1E293B"
+        android:pathData="M58.32,60.26 L84.24,49.90 L84.24,80.21 L58.32,90.58 Z" />
+
 </vector>

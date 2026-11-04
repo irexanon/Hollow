@@ -11,6 +11,7 @@ import androidx.compose.animation.core.tween
 import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
+import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -109,97 +110,75 @@ private data class EmblemPalette(
 )
 
 /**
- * Renders the upgraded Hollow Eclipse & Hexagonal Vault emblem dynamically.
+ * Renders the HQ Hollow 3D Isometric Monolith emblem matching the launcher icon.
  */
 @Composable
 fun HollowDynamicEmblem(
-    iconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
+    @Suppress("UNUSED_PARAMETER") iconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
     size: Dp = 36.dp,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
-    val palette = when (iconTheme) {
-        HollowIconTheme.DYNAMIC_MATERIAL_YOU -> EmblemPalette(
-            bgColors = listOf(scheme.primaryContainer, scheme.secondaryContainer),
-            rimColors = listOf(scheme.primary, scheme.tertiary),
-            ringColors = listOf(scheme.primary, scheme.tertiary),
-            coreColor = scheme.onPrimaryContainer
-        )
-        HollowIconTheme.CYBER_ECLIPSE -> EmblemPalette(
-            bgColors = listOf(Color(0xFF060B18), Color(0xFF111C38)),
-            rimColors = listOf(Color(0xFF00F0FF), Color(0xFF6366F1)),
-            ringColors = listOf(Color(0xFF00F5D4), Color(0xFF00BBF9)),
-            coreColor = Color(0xFF00F5D4)
-        )
-        HollowIconTheme.CRIMSON_VOID -> EmblemPalette(
-            bgColors = listOf(Color(0xFF0B0508), Color(0xFF2A0D18)),
-            rimColors = listOf(Color(0xFFFF2E63), Color(0xFFFB923C)),
-            ringColors = listOf(Color(0xFFFF2E63), Color(0xFFE11D48)),
-            coreColor = Color(0xFFFFE4E6)
-        )
-        HollowIconTheme.OBSIDIAN_MINIMAL -> EmblemPalette(
-            bgColors = listOf(Color(0xFF0A0A0C), Color(0xFF18181C)),
-            rimColors = listOf(Color(0xFFE2E8F0), Color(0xFF94A3B8)),
-            ringColors = listOf(Color(0xFFF8FAFC), Color(0xFFCBD5E1)),
-            coreColor = Color(0xFF38BDF8)
-        )
-    }
-    val (bgColors, rimColors, ringColors, coreColor) = palette
-
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.30f))
-            .background(Brush.linearGradient(bgColors))
+            .clip(RoundedCornerShape(size * 0.24f))
+            .background(Color(0xFF111828))
+            .border(0.75.dp, Color(0xFF324154).copy(alpha = 0.65f), RoundedCornerShape(size * 0.24f))
     ) {
         Canvas(modifier = Modifier.fillMaxSize()) {
             val w = this.size.width
             val h = this.size.height
-            val cx = w / 2f
-            val cy = h / 2f
 
-            val hexRadius = w * 0.38f
-            val hexPath = Path().apply {
-                moveTo(cx, cy - hexRadius)
-                lineTo(cx + hexRadius * 0.866f, cy - hexRadius * 0.5f)
-                lineTo(cx + hexRadius * 0.866f, cy + hexRadius * 0.5f)
-                lineTo(cx, cy + hexRadius)
-                lineTo(cx - hexRadius * 0.866f, cy + hexRadius * 0.5f)
-                lineTo(cx - hexRadius * 0.866f, cy - hexRadius * 0.5f)
+            // Left Pillar — Upper Facet (#1E293B)
+            val leftUpper = Path().apply {
+                moveTo(w * 0.080f, h * 0.000f)
+                lineTo(w * 0.440f, h * 0.144f)
+                lineTo(w * 0.440f, h * 0.587f)
+                lineTo(w * 0.080f, h * 0.443f)
                 close()
             }
+            drawPath(path = leftUpper, color = Color(0xFF1E293B))
 
-            drawPath(
-                path = hexPath,
-                color = bgColors.first().copy(alpha = 0.75f)
-            )
-            drawPath(
-                path = hexPath,
-                brush = Brush.linearGradient(rimColors),
-                style = Stroke(
-                    width = w * 0.055f,
-                    cap = StrokeCap.Round,
-                    join = StrokeJoin.Round
-                )
-            )
+            // Left Pillar — Lower Facet (#0F172A)
+            val leftLower = Path().apply {
+                moveTo(w * 0.080f, h * 0.443f)
+                lineTo(w * 0.440f, h * 0.587f)
+                lineTo(w * 0.440f, h * 1.000f)
+                lineTo(w * 0.080f, h * 0.864f)
+                close()
+            }
+            drawPath(path = leftLower, color = Color(0xFF0F172A))
 
-            drawCircle(
-                brush = Brush.linearGradient(ringColors),
-                radius = w * 0.24f,
-                center = Offset(cx, cy)
-            )
-            drawCircle(
-                color = bgColors.first(),
-                radius = w * 0.17f,
-                center = Offset(cx + w * 0.038f, cy - h * 0.01f)
-            )
+            // Central Slanted Bridge Facet (#465568)
+            val bridge = Path().apply {
+                moveTo(w * 0.440f, h * 0.324f)
+                lineTo(w * 0.560f, h * 0.428f)
+                lineTo(w * 0.560f, h * 0.691f)
+                lineTo(w * 0.440f, h * 0.587f)
+                close()
+            }
+            drawPath(path = bridge, color = Color(0xFF465568))
 
-            drawCircle(
-                color = coreColor,
-                radius = w * 0.055f,
-                center = Offset(cx - w * 0.06f, cy - h * 0.015f)
-            )
+            // Right Pillar — Upper Facet (#324154)
+            val rightUpper = Path().apply {
+                moveTo(w * 0.560f, h * 0.144f)
+                lineTo(w * 0.920f, h * 0.000f)
+                lineTo(w * 0.920f, h * 0.443f)
+                lineTo(w * 0.560f, h * 0.587f)
+                close()
+            }
+            drawPath(path = rightUpper, color = Color(0xFF324154))
+
+            // Right Pillar — Lower Facet (#1E293B)
+            val rightLower = Path().apply {
+                moveTo(w * 0.560f, h * 0.587f)
+                lineTo(w * 0.920f, h * 0.443f)
+                lineTo(w * 0.920f, h * 0.864f)
+                lineTo(w * 0.560f, h * 1.000f)
+                close()
+            }
+            drawPath(path = rightLower, color = Color(0xFF1E293B))
         }
     }
 }

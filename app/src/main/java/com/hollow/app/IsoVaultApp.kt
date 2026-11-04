@@ -10,6 +10,7 @@ import com.hollow.app.isolation.service.RootDeadmanWatchdog
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.SupervisorJob
+import kotlinx.coroutines.launch
 
 class IsoVaultApp : Application() {
 
@@ -39,7 +40,9 @@ class IsoVaultApp : Application() {
         super.onCreate()
         instance = this
 
-        RootDeadmanWatchdog.init(this)
+        applicationScope.launch {
+            RootDeadmanWatchdog.init(this@IsoVaultApp)
+        }
     }
 
     companion object {

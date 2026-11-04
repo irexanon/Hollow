@@ -106,17 +106,12 @@ class MainActivity : ComponentActivity() {
         setContent {
             val viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory)
             val settings by viewModel.settings.collectAsState()
-            var isSplashActive by remember { mutableStateOf(true) }
 
             IsoVaultTheme(
                 darkTheme = settings.darkTheme,
                 dynamicColor = settings.dynamicColor
             ) {
-                if (isSplashActive) {
-                    HollowSplashScreen(onSplashFinished = { isSplashActive = false })
-                } else {
-                    MainAppContainer(viewModel = viewModel)
-                }
+                MainAppContainer(viewModel = viewModel)
             }
         }
     }

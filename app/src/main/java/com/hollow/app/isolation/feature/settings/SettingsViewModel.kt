@@ -16,11 +16,23 @@ import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountEntry
 import com.hollow.app.isolation.mount.MountManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
+import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
+import com.hollow.app.isolation.v2ray.PublicFetchState
+import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
+import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
+import com.hollow.app.isolation.v2ray.XrayConfigGenerator
 import com.hollow.app.isolation.v2ray.XrayIptablesManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.async
+import kotlinx.coroutines.awaitAll
+import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
+import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Semaphore
+import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
 
 class SettingsViewModel(
@@ -38,8 +50,155 @@ class SettingsViewModel(
     val statusMessage: StateFlow<String?> = settingsRepository.statusMessage
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps
 
+    val liveLatencyMs: StateFlow<Int> = HollowV2RayCore.liveLatencyMs
+    val isV2RayRunning: StateFlow<Boolean> = HollowV2RayCore.isRunningFlow
+    val xrayVersion: StateFlow<String> = HollowV2RayCore.xrayVersionFlow
+    val isBinaryReady: StateFlow<Boolean> = HollowV2RayCore.isBinaryReadyFlow
+    val binaryDownloadState: StateFlow<BinaryDownloadState> = XrayBinaryDownloader.downloadState
+    val publicFetchState: StateFlow<PublicFetchState> = PublicV2RayFetcher.fetchState
+
+    private val _showBinaryDownloadDialog = MutableStateFlow(false)
+    val showBinaryDownloadDialog: StateFlow<Boolean> = _showBinaryDownloadDialog.asStateFlow()
+
+    private val _pendingConnectAfterDownload = MutableStateFlow(false)
+
+    private val _vpnConnectionError = MutableStateFlow<String?>(null)
+    val vpnConnectionError: StateFlow<String?> = _vpnConnectionError.asStateFlow()
+
+    private val _isConnectingVpn = MutableStateFlow(false)
+    val isConnectingVpn: StateFlow<Boolean> = _isConnectingVpn.asStateFlow()
+
+    private val _isPingingServers = MutableStateFlow(false)
+    val isPingingServers: StateFlow<Boolean> = _isPingingServers.asStateFlow()
+
+    private val _isNetProxyModuleDetected = MutableStateFlow(false)
+    val isNetProxyModuleDetectedFlow: StateFlow<Boolean> = _isNetProxyModuleDetected.asStateFlow()
+
+    private val _isTproxySupported = MutableStateFlow(false)
+    val isTproxySupportedFlow: StateFlow<Boolean> = _isTproxySupported.asStateFlow()
+
+    init {
+        viewModelScope.launch(Dispatchers.IO) {
+            HollowV2RayCore.checkBundledBinary(app)
+            // Safety recovery: if VPN state was saved as enabled or previous broken rules exist while Xray is not running,
+            // flush iptables immediately so device internet is never left blackholed.
+            if (!HollowV2RayCore.isRunningFlow.value) {
+                if (settings.value.vpnTunnelEnabled) {
+                    settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+                }
+                if (MountManager.isRootAvailable()) {
+                    XrayIptablesManager.flushRules()
+                }
+            }
+            _isNetProxyModuleDetected.value = XrayIptablesManager.isNetProxyModuleDetected()
+            _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
+        }
+    }
+
     fun clearStatusMessage() {
         settingsRepository.clearStatusMessage()
+    }
+
+    fun dismissVpnConnectionError() {
+        _vpnConnectionError.value = null
+    }
+
+    fun openBinaryDownloadDialog(connectAfter: Boolean = false) {
+        _pendingConnectAfterDownload.value = connectAfter
+        XrayBinaryDownloader.resetState()
+        _showBinaryDownloadDialog.value = true
+    }
+
+    fun closeBinaryDownloadDialog() {
+        _showBinaryDownloadDialog.value = false
+        _pendingConnectAfterDownload.value = false
+    }
+
+    fun startBinaryDownload() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val success = XrayBinaryDownloader.downloadAndInstall(app)
+            if (success) {
+                HollowV2RayCore.checkBundledBinary(app)
+                settingsRepository.postStatusMessage("Xray engine installed and verified")
+                if (_pendingConnectAfterDownload.value) {
+                    _pendingConnectAfterDownload.value = false
+                    _showBinaryDownloadDialog.value = false
+                    setVpnTunnelEnabled(true)
+                }
+            }
+        }
+    }
+
+    fun fetchPublicServersAndTestPings(
+        url: String = PublicV2RayFetcher.DEFAULT_EBRASHA_URL,
+        onFinished: (Int) -> Unit = {}
+    ) {
+        viewModelScope.launch(Dispatchers.IO) {
+            val fetched = PublicV2RayFetcher.fetchAndPingServers(url)
+            if (fetched.isNotEmpty()) {
+                val existing = settings.value.customProxyServers
+                val existingKeys = existing.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" }.toSet()
+                val newOnes = fetched.filterNot { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" in existingKeys }
+                val merged = (fetched + existing.filterNot { old ->
+                    fetched.any { f -> f.host.equals(old.host, true) && f.port == old.port && f.protocol == old.protocol }
+                }).sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+
+                val fastestId = merged.firstOrNull()?.id ?: settings.value.activeProxyServerId
+                settingsRepository.updateSettings {
+                    it.copy(
+                        customProxyServers = merged,
+                        activeProxyServerId = fastestId
+                    )
+                }
+                configRepository.syncStealthRulesToHooks()
+                val best = merged.firstOrNull()
+                val pingLabel = if (best != null && best.latencyMs > 0) " (Fastest: ${best.latencyMs} ms)" else ""
+                settingsRepository.postStatusMessage("Loaded ${fetched.size} working servers$pingLabel")
+                withContext(Dispatchers.Main) {
+                    onFinished(fetched.size)
+                }
+            } else {
+                withContext(Dispatchers.Main) {
+                    onFinished(0)
+                }
+            }
+        }
+    }
+
+    fun retestAllServerPings() {
+        val currentServers = settings.value.customProxyServers
+        if (currentServers.isEmpty() || _isPingingServers.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isPingingServers.value = true
+            try {
+                val semaphore = Semaphore(20)
+                val updated = coroutineScope {
+                    currentServers.map { srv ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
+                                srv.copy(latencyMs = if (rtt > 0) rtt else 0)
+                            }
+                        }
+                    }.awaitAll()
+                }.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+
+                val fastest = updated.firstOrNull { it.latencyMs > 0 }
+                settingsRepository.updateSettings { cur ->
+                    cur.copy(
+                        customProxyServers = updated,
+                        activeProxyServerId = fastest?.id ?: cur.activeProxyServerId
+                    )
+                }
+                val workingCount = updated.count { it.latencyMs > 0 }
+                settingsRepository.postStatusMessage(
+                    if (workingCount > 0) "Ping test complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
+                    else "Ping test finished: No servers responded in time"
+                )
+            } finally {
+                _isPingingServers.value = false
+            }
+        }
     }
 
     fun setDarkTheme(dark: Boolean) {
@@ -125,39 +284,54 @@ class SettingsViewModel(
         }
     }
 
-    val liveLatencyMs: StateFlow<Int> = HollowV2RayCore.liveLatencyMs
-    val isV2RayRunning: StateFlow<Boolean> = HollowV2RayCore.isRunningFlow
-    val xrayVersion: StateFlow<String> = HollowV2RayCore.xrayVersionFlow
-
-    private val _isNetProxyModuleDetected = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val isNetProxyModuleDetectedFlow: StateFlow<Boolean> = _isNetProxyModuleDetected
-
-    private val _isTproxySupported = kotlinx.coroutines.flow.MutableStateFlow(false)
-    val isTproxySupportedFlow: StateFlow<Boolean> = _isTproxySupported
-
-    init {
-        viewModelScope.launch(Dispatchers.IO) {
-            HollowV2RayCore.checkBundledBinary(app)
-            _isNetProxyModuleDetected.value = XrayIptablesManager.isNetProxyModuleDetected()
-            _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
-        }
-    }
-
     fun setVpnTunnelEnabled(enabled: Boolean = !settings.value.vpnTunnelEnabled) {
-        val next = settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = enabled) }
-        configRepository.syncStealthRulesToHooks()
-        val srv = next.activeServer
-
-        if (enabled) {
-            if (srv == null) {
-                settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
-                settingsRepository.postStatusMessage("No proxy node configured. Please import a node first.")
-                return
-            }
-
+        if (!enabled) {
+            _isConnectingVpn.value = false
+            settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+            configRepository.syncStealthRulesToHooks()
             viewModelScope.launch(Dispatchers.IO) {
+                HollowV2RayCore.stop()
+                XrayIptablesManager.flushRules()
+                settingsRepository.postStatusMessage("Disconnected & restored normal internet routing")
+            }
+            return
+        }
+
+        val currentSettings = settings.value
+        val srv = currentSettings.activeServer
+        if (srv == null) {
+            settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+            settingsRepository.postStatusMessage("No server selected. Tap 'Auto-Fetch Free Servers' or '+' to add one.")
+            return
+        }
+
+        if (_isConnectingVpn.value) return
+
+        viewModelScope.launch(Dispatchers.IO) {
+            _isConnectingVpn.value = true
+            _vpnConnectionError.value = null
+            try {
+                // Step 1: Confirm Root Access first if device-level routing is used
+                val rootOk = MountManager.isRootAvailable(forceRefresh = true)
+                if (!rootOk && currentSettings.connectWholeDevice) {
+                    settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+                    _vpnConnectionError.value =
+                        "Root access (Magisk / KernelSU / APatch) is required for Whole-Device transparent proxy routing.\n\nPlease grant Root permission to Hollow and try again."
+                    return@launch
+                }
+
+                // Step 2: Confirm Xray Binary exists BEFORE touching any iptables or state!
+                val binPath = XrayConfigGenerator.resolveXrayBinaryPath(app)
+                if (binPath.isNullOrBlank()) {
+                    settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+                    _pendingConnectAfterDownload.value = true
+                    XrayBinaryDownloader.resetState()
+                    _showBinaryDownloadDialog.value = true
+                    return@launch
+                }
+
                 val pMode = try {
-                    XrayIptablesManager.ProxyMode.valueOf(next.proxyMode)
+                    XrayIptablesManager.ProxyMode.valueOf(currentSettings.proxyMode)
                 } catch (_: Exception) {
                     XrayIptablesManager.ProxyMode.AUTO
                 }
@@ -168,13 +342,27 @@ class SettingsViewModel(
                 }
                 _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
 
-                // 1. Start native libxray.so core process
-                HollowV2RayCore.start(app, srv, viewModelScope, useTproxy = useTproxy)
+                // Step 3: Start Xray daemon and strictly verify port 10808/10810 is listening
+                val startRes = HollowV2RayCore.start(app, srv, viewModelScope, useTproxy = useTproxy)
+                if (!startRes.isSuccess) {
+                    HollowV2RayCore.stop()
+                    XrayIptablesManager.flushRules()
+                    settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+                    configRepository.syncStealthRulesToHooks()
+                    if (startRes.isBinaryMissing) {
+                        _pendingConnectAfterDownload.value = true
+                        XrayBinaryDownloader.resetState()
+                        _showBinaryDownloadDialog.value = true
+                    } else {
+                        _vpnConnectionError.value = startRes.errorMessage
+                    }
+                    return@launch
+                }
 
-                // 2. If root available, apply iptables transparent proxy & bypass rules
+                // Step 4: Only NOW that Xray is confirmed listening on port 10810, apply Root iptables rules
                 val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
                 val afMode = try {
-                    XrayIptablesManager.AppFilterMode.valueOf(next.appFilterMode)
+                    XrayIptablesManager.AppFilterMode.valueOf(currentSettings.appFilterMode)
                 } catch (_: Exception) {
                     XrayIptablesManager.AppFilterMode.WHITELIST
                 }
@@ -182,36 +370,41 @@ class SettingsViewModel(
                 val iptablesRes = XrayIptablesManager.applyRoutingRules(
                     context = app,
                     serverHost = srv.host,
-                    connectWholeDevice = next.connectWholeDevice,
+                    connectWholeDevice = currentSettings.connectWholeDevice,
                     targetPackageNames = routedPkgs,
-                    enableKillSwitch = next.vpnKillSwitchEnabled,
-                    dnsLeakProtection = next.rootDnsLeakProtection,
-                    bypassLan = next.rootBypassLan,
-                    enableTcpBbr = next.rootTcpBbr,
+                    enableKillSwitch = currentSettings.vpnKillSwitchEnabled,
+                    dnsLeakProtection = currentSettings.rootDnsLeakProtection,
+                    bypassLan = currentSettings.rootBypassLan,
+                    enableTcpBbr = currentSettings.rootTcpBbr,
                     proxyMode = pMode,
                     appFilterMode = afMode,
-                    blockQuic = next.blockQuic,
-                    proxyTethering = next.proxyTethering,
-                    disableIpv6 = next.disableIpv6OnVpn,
-                    applyOemFix = next.onePlusA16FixEnabled
+                    blockQuic = currentSettings.blockQuic,
+                    proxyTethering = currentSettings.proxyTethering,
+                    disableIpv6 = currentSettings.disableIpv6OnVpn,
+                    applyOemFix = currentSettings.onePlusA16FixEnabled
                 )
+
+                if (rootOk && !iptablesRes.isSuccess) {
+                    // Rollback if iptables failed so phone internet is never broken
+                    HollowV2RayCore.stop()
+                    XrayIptablesManager.flushRules()
+                    settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
+                    _vpnConnectionError.value = "Failed to apply routing rules:\n${iptablesRes.output}"
+                    return@launch
+                }
+
+                // Mark Connected only after both Xray and routing rules succeeded!
+                settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = true) }
+                configRepository.syncStealthRulesToHooks()
 
                 val modeNote = if (iptablesRes.isRootActive && iptablesRes.isSuccess) {
                     " • ${iptablesRes.effectiveMode} Active"
-                } else if (iptablesRes.isRootActive) {
-                    " • Root rules updated"
                 } else {
-                    " • Native Xray Core (10808/10809)"
+                    " • Local SOCKS5/HTTP (10808/10809)"
                 }
-
-                settingsRepository.postStatusMessage("Connected to ${srv.name} (${srv.protocol.label}$modeNote)")
-            }
-        } else {
-            viewModelScope.launch(Dispatchers.IO) {
-                // Stop core engine & flush root iptables rules
-                HollowV2RayCore.stop()
-                XrayIptablesManager.flushRules()
-                settingsRepository.postStatusMessage("Xray Core & Root iptables stopped")
+                settingsRepository.postStatusMessage("Connected to ${srv.name} (${srv.protocol.badge}$modeNote)")
+            } finally {
+                _isConnectingVpn.value = false
             }
         }
     }
@@ -231,36 +424,45 @@ class SettingsViewModel(
                     )
                 }
             }
+            if (next.vpnTunnelEnabled) {
+                // Reconnect seamlessly to the newly selected server
+                setVpnTunnelEnabled(true)
+            }
         }
-        settingsRepository.postStatusMessage("Selected endpoint: ${srv.name} (${srv.protocol.label})")
+        settingsRepository.postStatusMessage("Selected server: ${srv.name}")
     }
 
     fun importProxyServerFromUri(rawInput: String): Boolean {
-        val parsed = VpnProxyPresets.parseUri(rawInput)
+        val parsedList = PublicV2RayFetcher.parseAnyFormat(rawInput)
+        val parsed = parsedList.firstOrNull() ?: VpnProxyPresets.parseUri(rawInput)
         if (parsed == null) {
-            settingsRepository.postStatusMessage("Invalid proxy URI or host:port format")
+            settingsRepository.postStatusMessage("Could not parse server config or link")
             return false
         }
+        val toAdd = if (parsedList.size > 1) parsedList else listOf(parsed)
         settingsRepository.updateSettings {
             it.copy(
-                customProxyServers = it.customProxyServers + parsed,
-                activeProxyServerId = parsed.id
+                customProxyServers = toAdd + it.customProxyServers,
+                activeProxyServerId = toAdd.first().id
             )
         }
         configRepository.syncStealthRulesToHooks()
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = HollowV2RayCore.probeLatency(parsed)
+            val rtt = HollowV2RayCore.probeLatency(toAdd.first())
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
                         customProxyServers = cur.customProxyServers.map {
-                            if (it.id == parsed.id) it.copy(latencyMs = rtt) else it
+                            if (it.id == toAdd.first().id) it.copy(latencyMs = rtt) else it
                         }
                     )
                 }
             }
         }
-        settingsRepository.postStatusMessage("Imported ${parsed.protocol.label} node: ${parsed.name}")
+        settingsRepository.postStatusMessage(
+            if (toAdd.size > 1) "Imported ${toAdd.size} servers"
+            else "Imported ${parsed.protocol.badge} server: ${parsed.name}"
+        )
         return true
     }
 
@@ -299,7 +501,25 @@ class SettingsViewModel(
             )
         }
         configRepository.syncStealthRulesToHooks()
-        settingsRepository.postStatusMessage("Removed custom proxy endpoint")
+        settingsRepository.postStatusMessage("Removed server")
+    }
+
+    fun clearAllCustomServers() {
+        if (settings.value.vpnTunnelEnabled) {
+            viewModelScope.launch(Dispatchers.IO) {
+                HollowV2RayCore.stop()
+                XrayIptablesManager.flushRules()
+            }
+        }
+        settingsRepository.updateSettings {
+            it.copy(
+                customProxyServers = emptyList(),
+                activeProxyServerId = "",
+                vpnTunnelEnabled = false
+            )
+        }
+        configRepository.syncStealthRulesToHooks()
+        settingsRepository.postStatusMessage("Cleared all saved servers")
     }
 
     fun updateProxyingSuiteOptions(
@@ -325,7 +545,7 @@ class SettingsViewModel(
             )
         }
         configRepository.syncStealthRulesToHooks()
-        settingsRepository.postStatusMessage("Updated VPN & Proxying Suite security policy")
+        settingsRepository.postStatusMessage("Updated VPN & Proxy settings")
     }
 
     fun toggleConnectWholeDevice(enabled: Boolean = !settings.value.connectWholeDevice) {
@@ -333,7 +553,7 @@ class SettingsViewModel(
         configRepository.syncStealthRulesToHooks()
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "Whole device VPN routing enabled" else "Whole device VPN routing disabled"
+            if (enabled) "Whole Phone mode enabled (all apps use proxy)" else "Per-App mode enabled"
         )
     }
 
@@ -342,7 +562,7 @@ class SettingsViewModel(
         configRepository.syncStealthRulesToHooks()
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "Global VPN Kill-Switch Armed" else "Global VPN Kill-Switch Disarmed"
+            if (enabled) "Internet Kill Switch turned ON" else "Internet Kill Switch turned OFF"
         )
     }
 
@@ -350,7 +570,7 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(rootDnsLeakProtection = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "Root DNS Leak Protection Enabled (Port 53 redirect)" else "DNS Leak Protection Disabled"
+            if (enabled) "Private DNS Protection turned ON" else "Private DNS Protection turned OFF"
         )
     }
 
@@ -358,7 +578,7 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(rootBypassLan = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "Local Subnets Bypassed (192.168.x / 10.x)" else "Bypass LAN Disabled (All Traffic Tunneled)"
+            if (enabled) "Local Wi-Fi devices (LAN) kept direct" else "All local network traffic routed through proxy"
         )
     }
 
@@ -373,7 +593,7 @@ class SettingsViewModel(
         }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "TCP BBR Congestion Control Enabled" else "TCP Congestion Control Reset to Cubic"
+            if (enabled) "High-Speed TCP Booster (BBR) turned ON" else "High-Speed TCP Booster turned OFF"
         )
     }
 
@@ -390,22 +610,27 @@ class SettingsViewModel(
     fun setProxyMode(mode: String) {
         val next = settingsRepository.updateSettings { it.copy(proxyMode = mode) }
         reapplyRoutingIfActive(next)
-        settingsRepository.postStatusMessage("Proxy Mode set to $mode")
+        val friendly = when (mode) {
+            "TPROXY" -> "Full Traffic (TCP + UDP)"
+            "REDIRECT" -> "Standard Mode (TCP)"
+            else -> "Automatic"
+        }
+        settingsRepository.postStatusMessage("Connection Mode: $friendly")
     }
 
     fun setAppFilterMode(mode: String) {
         val next = settingsRepository.updateSettings { it.copy(appFilterMode = mode) }
         reapplyRoutingIfActive(next)
-        val label = if (mode == "WHITELIST") "Whitelist (Only selected apps)" else "Blacklist (All apps except selected)"
-        settingsRepository.postStatusMessage("Routing Filter: $label")
+        val label = if (mode == "WHITELIST") "Only Selected Apps use proxy" else "All Apps Except Selected use proxy"
+        settingsRepository.postStatusMessage(label)
     }
 
     fun toggleBlockQuic(enabled: Boolean = !settings.value.blockQuic) {
         val next = settingsRepository.updateSettings { it.copy(blockQuic = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "QUIC (UDP 443) Blocked (HTTP/3 falls back to TCP TLS)"
-            else "QUIC (UDP 443) Allowed"
+            if (enabled) "QUIC blocked (Chrome & YouTube forced through proxy)"
+            else "QUIC allowed"
         )
     }
 
@@ -413,8 +638,8 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(proxyTethering = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "Hotspot / Tethering Proxy Enabled"
-            else "Hotspot / Tethering Proxy Disabled"
+            if (enabled) "Wi-Fi Hotspot proxy sharing turned ON"
+            else "Wi-Fi Hotspot proxy sharing turned OFF"
         )
     }
 
@@ -422,8 +647,8 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(disableIpv6OnVpn = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "IPv6 Leak Shield Enabled (sysctl disable_ipv6=1)"
-            else "IPv6 Leak Shield Disabled"
+            if (enabled) "IPv6 Leak Protection turned ON"
+            else "IPv6 Leak Protection turned OFF"
         )
     }
 
@@ -431,19 +656,19 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(onePlusA16FixEnabled = enabled) }
         reapplyRoutingIfActive(next)
         settingsRepository.postStatusMessage(
-            if (enabled) "OnePlus/REDMAGIC OEM Firewall Auto-Fix Enabled"
-            else "OnePlus/REDMAGIC OEM Firewall Auto-Fix Disabled"
+            if (enabled) "OnePlus / OxygenOS Firewall Fix turned ON"
+            else "OnePlus / OxygenOS Firewall Fix turned OFF"
         )
     }
 
     suspend fun runOemFirewallFix(): String = withContext(Dispatchers.IO) {
         val output = XrayIptablesManager.runOemFirewallFix()
-        settingsRepository.postStatusMessage("Executed OEM Firewall cleanup")
+        settingsRepository.postStatusMessage("Cleaned up OEM firewall blocks")
         output
     }
 
     private fun reapplyRoutingIfActive(next: AppSettings) {
-        if (next.vpnTunnelEnabled) {
+        if (next.vpnTunnelEnabled && HollowV2RayCore.isRunningFlow.value) {
             val srv = next.activeServer ?: return
             viewModelScope.launch(Dispatchers.IO) {
                 val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
@@ -503,10 +728,10 @@ class SettingsViewModel(
             configRepository.syncStealthRulesToHooksNow()
 
             val srv = VpnProxyPresets.findById(serverId, settings.value.customProxyServers)
-            val srvLabel = srv?.name ?: "Proxy Node"
+            val srvLabel = srv?.name ?: "Proxy"
             settingsRepository.postStatusMessage(
-                if (enabled) "${appInfo.appName}: routed through $srvLabel"
-                else "${appInfo.appName}: direct connection restored"
+                if (enabled) "${appInfo.appName} added to $srvLabel"
+                else "${appInfo.appName} removed from proxy"
             )
         }
     }
@@ -530,8 +755,8 @@ class SettingsViewModel(
             }
             configRepository.syncStealthRulesToHooksNow()
             settingsRepository.postStatusMessage(
-                if (enabled) "Routed ${targets.size} apps through Proxy Tunnel"
-                else "Cleared per-app proxy routing"
+                if (enabled) "Selected ${targets.size} apps for proxy"
+                else "Cleared app selection"
             )
         }
     }

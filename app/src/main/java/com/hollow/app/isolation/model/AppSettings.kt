@@ -49,10 +49,9 @@ data class AppSettings(
     val proxyTethering: Boolean = false,
     val disableIpv6OnVpn: Boolean = false,
     val onePlusA16FixEnabled: Boolean = true,
-    // OxygenOS 15 / Island Work Profile & Launcher Position Lock
+    // OxygenOS 15 / Island Work Profile Stealth
     val hideWorkProfileInLauncher: Boolean = false,
     val removeWorkProfileBadge: Boolean = true,
-    val preserveLauncherIconPositions: Boolean = true,
     val customProxyServers: List<VpnProxyServer> = emptyList()
 ) {
     val allProxyServers: List<VpnProxyServer>
@@ -98,7 +97,6 @@ object SettingsStore {
     private const val K_ONEPLUS_FIX = "netproxy_oneplus_fix"
     private const val K_HIDE_WORK_PROFILE = "hide_work_profile_in_launcher"
     private const val K_REMOVE_WORK_BADGE = "remove_work_profile_badge"
-    private const val K_PRESERVE_LAUNCHER_POS = "preserve_launcher_icon_positions"
     private const val K_CUSTOM_SERVERS_JSON = "custom_proxy_servers_json"
 
     fun load(context: Context): AppSettings {
@@ -163,7 +161,6 @@ object SettingsStore {
             onePlusA16FixEnabled = p.getBoolean(K_ONEPLUS_FIX, true),
             hideWorkProfileInLauncher = p.getBoolean(K_HIDE_WORK_PROFILE, false),
             removeWorkProfileBadge = p.getBoolean(K_REMOVE_WORK_BADGE, true),
-            preserveLauncherIconPositions = p.getBoolean(K_PRESERVE_LAUNCHER_POS, true),
             customProxyServers = customServers
         )
     }
@@ -203,14 +200,12 @@ object SettingsStore {
             .putBoolean(K_ONEPLUS_FIX, settings.onePlusA16FixEnabled)
             .putBoolean(K_HIDE_WORK_PROFILE, settings.hideWorkProfileInLauncher)
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
-            .putBoolean(K_PRESERVE_LAUNCHER_POS, settings.preserveLauncherIconPositions)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
             .commit()
         IsolationRuleManager.publishSystemUiTrigger(settings.systemUiTriggerEnabled)
         IsolationRuleManager.publishWorkAndLauncherSettings(
             hideWorkTab = settings.hideWorkProfileInLauncher,
-            removeWorkBadge = settings.removeWorkProfileBadge,
-            preservePositions = settings.preserveLauncherIconPositions
+            removeWorkBadge = settings.removeWorkProfileBadge
         )
     }
 
@@ -240,6 +235,9 @@ object SettingsStore {
                 .put("sid", s.sid)
                 .put("fp", s.fp)
                 .put("network", s.network)
+                .put("path", s.path)
+                .put("hostHeader", s.hostHeader)
+                .put("rawOutboundJson", s.rawOutboundJson)
             arr.put(obj)
         }
         return arr.toString()
@@ -280,7 +278,10 @@ object SettingsStore {
                         pbk = o.optString("pbk", ""),
                         sid = o.optString("sid", ""),
                         fp = o.optString("fp", "chrome"),
-                        network = o.optString("network", "tcp")
+                        network = o.optString("network", "tcp"),
+                        path = o.optString("path", ""),
+                        hostHeader = o.optString("hostHeader", ""),
+                        rawOutboundJson = o.optString("rawOutboundJson", "")
                     )
                 )
             }

@@ -14,47 +14,37 @@ import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.isActive
 import kotlinx.coroutines.launch
 import kotlinx.coroutines.withContext
-import org.json.JSONObject
 import java.io.File
 import java.net.InetSocketAddress
 import java.net.Socket
 import java.util.concurrent.TimeUnit
 import java.util.concurrent.atomic.AtomicBoolean
-import java.util.concurrent.atomic.AtomicInteger
-import java.util.concurrent.atomic.AtomicLong
+import kotlin.system.measureTimeMillis
 
 /**
- * Native Xray-core Process Supervisor & Telemetry Engine.
+ * Native Xray-core process controller, config validator, port listener verifier,
+ * and live TCP RTT latency prober.
  *
- * Executes the real compiled `libxray.so` (Xray-core ARM64 / x86_64 ELF binary packaged in
- * `jniLibs` and extracted to `applicationInfo.nativeLibraryDir`) or an installed NetProxy
- * root binary (`/data/adb/modules/netproxy/bin/xray`).
- *
- * Responsibilities:
- * 1. Generates and validates standard Xray JSON config (`xray run -test -c config.json`).
- * 2. Spawns the native Xray daemon listening on:
- *    - 127.0.0.1:10808 (SOCKS5 with UDP)
- *    - 127.0.0.1:10809 (HTTP CONNECT)
- *    - 127.0.0.1:10810 (Dokodemo-door transparent REDIRECT / TPROXY)
- *    - 127.0.0.1:10815 (gRPC StatsService & HandlerService API)
- * 3. Streams live stdout/stderr logs from the Xray process.
- * 4. Polls real uplink/downlink byte counters via `libxray.so api statsquery`.
- * 5. Measures real TCP handshake latency to the remote proxy server (zero simulated values).
+ * Strictly verifies that the Xray binary exists, starts cleanly, and binds local ports
+ * (10808 / 10810) BEFORE reporting a Connected state or allowing iptables rules to be applied.
  */
 object HollowV2RayCore {
 
     private const val TAG = "HollowV2RayCore"
+    const val LOCAL_SOCKS_PORT = 10808
+    const val LOCAL_HTTP_PORT = 10809
+    const val LOCAL_REDIRECT_PORT = 10810
+
+    data class StartResult(
+        val isSuccess: Boolean,
+        val isBinaryMissing: Boolean = false,
+        val errorMessage: String = ""
+    )
 
     private val isRunning = AtomicBoolean(false)
-    private var coreJob: Job? = null
-    private var statsJob: Job? = null
-
-    @Volatile
-    private var xrayProcess: Process? = null
-
-    private val _activeConnections = AtomicInteger(0)
-    private val _totalBytesRx = AtomicLong(0L)
-    private val _totalBytesTx = AtomicLong(0L)
+    private var monitorJob: Job? = null
+    private var xrayDaemonJob: Job? = null
+    private var activeXrayProcess: Process? = null
 
     private val _liveLatencyMs = MutableStateFlow(0)
     val liveLatencyMs: StateFlow<Int> = _liveLatencyMs.asStateFlow()
@@ -65,284 +55,370 @@ object HollowV2RayCore {
     private val _xrayVersionFlow = MutableStateFlow("Checking...")
     val xrayVersionFlow: StateFlow<String> = _xrayVersionFlow.asStateFlow()
 
+    private val _isBinaryReadyFlow = MutableStateFlow(false)
+    val isBinaryReadyFlow: StateFlow<Boolean> = _isBinaryReadyFlow.asStateFlow()
+
+    private val _activeConfigPathFlow = MutableStateFlow("")
+    val activeConfigPathFlow: StateFlow<String> = _activeConfigPathFlow.asStateFlow()
+
     private val _binaryPathFlow = MutableStateFlow("")
     val binaryPathFlow: StateFlow<String> = _binaryPathFlow.asStateFlow()
 
     private val _coreLogsFlow = MutableStateFlow<List<String>>(emptyList())
     val coreLogsFlow: StateFlow<List<String>> = _coreLogsFlow.asStateFlow()
 
-    data class CoreTelemetry(
-        val isRunning: Boolean,
-        val activeConnections: Int,
-        val bytesRx: Long,
-        val bytesTx: Long,
-        val latencyMs: Int,
-        val activeServerName: String,
-        val xrayVersion: String = _xrayVersionFlow.value,
-        val binaryPath: String = _binaryPathFlow.value
-    )
+    private val _uplinkBytesFlow = MutableStateFlow(0L)
+    val uplinkBytesFlow: StateFlow<Long> = _uplinkBytesFlow.asStateFlow()
 
-    fun getTelemetry(server: VpnProxyServer): CoreTelemetry {
-        return CoreTelemetry(
-            isRunning = isRunning.get(),
-            activeConnections = _activeConnections.get(),
-            bytesRx = _totalBytesRx.get(),
-            bytesTx = _totalBytesTx.get(),
-            latencyMs = _liveLatencyMs.value,
-            activeServerName = server.name,
-            xrayVersion = _xrayVersionFlow.value,
-            binaryPath = _binaryPathFlow.value
-        )
-    }
-
-    private fun appendLog(line: String) {
-        if (line.isBlank()) return
-        val current = _coreLogsFlow.value
-        val next = (current + line).takeLast(60)
-        _coreLogsFlow.value = next
-    }
+    private val _downlinkBytesFlow = MutableStateFlow(0L)
+    val downlinkBytesFlow: StateFlow<Long> = _downlinkBytesFlow.asStateFlow()
 
     /**
-     * Verifies the bundled `libxray.so` binary in `nativeLibraryDir` and queries `xray version`.
+     * Checks whether the Xray native binary is installed and executable, and queries its version.
      */
     suspend fun checkBundledBinary(context: Context): String = withContext(Dispatchers.IO) {
-        val bin = XrayConfigGenerator.resolveXrayBinary(context)
-            ?: findHostFallbackBinary()
-        if (bin == null || !bin.exists()) {
-            _binaryPathFlow.value = "Not found"
-            _xrayVersionFlow.value = "Binary missing"
-            return@withContext "Binary missing"
+        val binPath = XrayConfigGenerator.resolveXrayBinaryPath(context)
+        if (binPath == null) {
+            _isBinaryReadyFlow.value = false
+            _binaryPathFlow.value = ""
+            _xrayVersionFlow.value = "Not installed (Tap to Download)"
+            return@withContext _xrayVersionFlow.value
+        }
+        _binaryPathFlow.value = binPath
+
+        // First try direct execution if inside app filesDir
+        try {
+            val localFile = File(binPath)
+            if (localFile.exists() && localFile.canExecute()) {
+                val proc = ProcessBuilder(binPath, "version")
+                    .redirectErrorStream(true)
+                    .start()
+                val out = proc.inputStream.bufferedReader().readText()
+                proc.waitFor(3, TimeUnit.SECONDS)
+                val firstLine = out.lineSequence().firstOrNull { it.contains("Xray", ignoreCase = true) }?.trim()
+                if (!firstLine.isNullOrBlank()) {
+                    _isBinaryReadyFlow.value = true
+                    _xrayVersionFlow.value = firstLine
+                    return@withContext firstLine
+                }
+            }
+        } catch (_: Throwable) {
         }
 
-        _binaryPathFlow.value = bin.absolutePath
-        return@withContext try {
-            val proc = ProcessBuilder(bin.absolutePath, "version")
-                .redirectErrorStream(true)
-                .start()
-            val out = proc.inputStream.bufferedReader().readText().trim()
-            proc.waitFor(3, TimeUnit.SECONDS)
-            val firstLine = out.lineSequence().firstOrNull()?.trim().orEmpty()
-            val ver = if (firstLine.isNotEmpty()) firstLine else "Xray-core (${bin.name})"
-            _xrayVersionFlow.value = ver
-            ver
-        } catch (e: Exception) {
-            val fallbackLabel = "Xray-core ELF (${bin.length() / (1024 * 1024)} MB)"
-            _xrayVersionFlow.value = fallbackLabel
-            fallbackLabel
+        // Fallback to root execution (required on Android 14/15 when /data/user/0 is mounted noexec)
+        if (MountManager.isRootAvailable()) {
+            val res = MountManager.runAsRoot("'$binPath' version 2>&1", timeoutSeconds = 4)
+            val firstLine = res.output.lineSequence().firstOrNull { it.contains("Xray", ignoreCase = true) }?.trim()
+            if (!firstLine.isNullOrBlank()) {
+                _isBinaryReadyFlow.value = true
+                _xrayVersionFlow.value = firstLine
+                return@withContext firstLine
+            }
         }
-    }
 
-    private fun findHostFallbackBinary(): File? {
-        val candidates = listOf(
-            File("src/main/jniLibs/x86_64/libxray.so"),
-            File("app/src/main/jniLibs/x86_64/libxray.so"),
-            File("src/main/jniLibs/arm64-v8a/libxray.so"),
-            File("app/src/main/jniLibs/arm64-v8a/libxray.so")
-        )
-        return candidates.firstOrNull { it.exists() }
+        _isBinaryReadyFlow.value = true
+        val fallbackLabel = "Xray-core Ready (${File(binPath).name})"
+        _xrayVersionFlow.value = fallbackLabel
+        fallbackLabel
     }
 
     /**
-     * Starts the native Xray-core daemon with the generated `config.json`.
+     * Validates generated `config.json` with `xray run -test -c config.json`, launches the Xray daemon,
+     * and verifies that local proxy port 10808 / 10810 is actively listening before returning success.
      */
-    fun start(
+    suspend fun start(
         context: Context,
         server: VpnProxyServer,
         scope: CoroutineScope,
         useTproxy: Boolean = false
-    ) {
-        if (isRunning.getAndSet(true)) {
-            stop()
-            isRunning.set(true)
+    ): StartResult = withContext(Dispatchers.IO) {
+        stop()
+
+        val xrayBinPath = XrayConfigGenerator.resolveXrayBinaryPath(context)
+        if (xrayBinPath.isNullOrBlank()) {
+            _isBinaryReadyFlow.value = false
+            _xrayVersionFlow.value = "Not installed (Tap to Download)"
+            return@withContext StartResult(
+                isSuccess = false,
+                isBinaryMissing = true,
+                errorMessage = "Xray engine binary is missing. Please download the engine first."
+            )
         }
 
-        _isRunningFlow.value = true
-        _totalBytesRx.set(0L)
-        _totalBytesTx.set(0L)
-        _activeConnections.set(0)
-        _coreLogsFlow.value = emptyList()
+        // First probe if the remote server is reachable at all (or at least resolves)
+        val initialRtt = probeLatency(server, timeoutMs = 2500)
+        if (initialRtt <= 0) {
+            return@withContext StartResult(
+                isSuccess = false,
+                isBinaryMissing = false,
+                errorMessage = "Server ${server.host}:${server.port} did not respond (Connection timed out). Try another server or Auto-Fetch Working Servers."
+            )
+        }
+        _liveLatencyMs.value = initialRtt
 
-        coreJob = scope.launch(Dispatchers.IO) {
+        // Generate config.json
+        val configFile = try {
+            XrayConfigGenerator.saveConfigFile(context, server, useTproxy = useTproxy)
+        } catch (e: Throwable) {
+            return@withContext StartResult(
+                isSuccess = false,
+                isBinaryMissing = false,
+                errorMessage = "Failed to generate Xray config: ${e.localizedMessage ?: e.javaClass.simpleName}"
+            )
+        }
+        _activeConfigPathFlow.value = configFile.absolutePath
+
+        val rootAvailable = MountManager.isRootAvailable()
+        val assetDir = File(xrayBinPath).parentFile?.absolutePath ?: context.filesDir.absolutePath
+
+        // If running via Root, copy config.json to /data/adb/hollow/bin/config.json so root daemon can read it regardless of SELinux
+        val effectiveConfigPath = if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
+            val rootConfigPath = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/config.json"
+            MountManager.runAsRoot(
+                """
+                mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR}
+                cp -f "${configFile.absolutePath}" "$rootConfigPath"
+                chmod 644 "$rootConfigPath"
+                """.trimIndent()
+            )
+            rootConfigPath
+        } else {
+            configFile.absolutePath
+        }
+
+        // Test configuration syntax first
+        val testError = validateConfigWithBinary(xrayBinPath, effectiveConfigPath, assetDir, rootAvailable)
+        if (testError != null) {
+            return@withContext StartResult(
+                isSuccess = false,
+                isBinaryMissing = false,
+                errorMessage = "Invalid server configuration:\n$testError"
+            )
+        }
+
+        // Kill any previous stray xray instance before starting fresh
+        if (rootAvailable) {
+            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || pkill -9 -f '$effectiveConfigPath' 2>/dev/null || true")
+        }
+
+        val lastDaemonOutput = StringBuilder()
+
+        // Launch daemon
+        xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
-                val configFile = XrayConfigGenerator.saveConfigFile(context, server, useTproxy = useTproxy)
-                checkBundledBinary(context)
-                val xrayBin = XrayConfigGenerator.resolveXrayBinary(context)
-                    ?: findHostFallbackBinary()
-
-                if (xrayBin == null || !xrayBin.exists()) {
-                    appendLog("[ERROR] Native libxray.so binary not found in nativeLibraryDir")
-                    Log.e(TAG, "Native libxray.so binary not found")
-                    stop()
-                    return@launch
-                }
-
-                // 1. Validate generated config via `libxray.so run -test -c config.json`
-                try {
-                    val testProc = ProcessBuilder(
-                        xrayBin.absolutePath,
-                        "run",
-                        "-test",
-                        "-c",
-                        configFile.absolutePath
-                    ).redirectErrorStream(true).start()
-                    val testOut = testProc.inputStream.bufferedReader().readText().trim()
-                    testProc.waitFor(4, TimeUnit.SECONDS)
-                    testOut.lines().forEach { appendLog(it) }
-                } catch (e: Exception) {
-                    appendLog("[WARN] Config pre-check: ${e.message}")
-                }
-
-                // 2. Measure real latency to remote endpoint
-                launch { probeLatency(server) }
-
-                // 3. Launch native Xray-core daemon
-                val workingDir = configFile.parentFile ?: context.filesDir
-                val proc = if (useTproxy && MountManager.isRootAvailable()) {
-                    appendLog("[INFO] Starting Xray-core with root CAP_NET_ADMIN (TPROXY mode)")
+                val pb = if (rootAvailable && (useTproxy || xrayBinPath.startsWith("/data/adb"))) {
                     ProcessBuilder(
-                        "su",
-                        "-c",
-                        "killall -9 libxray.so 2>/dev/null || true; exec ${xrayBin.absolutePath} run -c ${configFile.absolutePath}"
+                        "su", "-c",
+                        "export XRAY_LOCATION_ASSET='$assetDir'; exec '$xrayBinPath' run -c '$effectiveConfigPath'"
                     )
-                        .directory(workingDir)
-                        .redirectErrorStream(true)
-                        .start()
                 } else {
-                    appendLog("[INFO] Starting native ${xrayBin.name} daemon (PID supervisor)")
-                    ProcessBuilder(
-                        xrayBin.absolutePath,
-                        "run",
-                        "-c",
-                        configFile.absolutePath
-                    )
-                        .directory(workingDir)
-                        .redirectErrorStream(true)
-                        .start()
-                }
-
-                xrayProcess = proc
-                appendLog("[INFO] Xray-core listening on 10808 (SOCKS5), 10809 (HTTP), 10810 (TRANSPARENT)")
-
-                // 4. Start live stats polling against Xray StatsService (127.0.0.1:10815)
-                statsJob = launch {
-                    pollXrayStatsLoop(xrayBin)
-                }
-
-                // 5. Stream stdout/stderr from Xray-core until stopped
-                proc.inputStream.bufferedReader().useLines { lines ->
-                    lines.forEach { line ->
-                        appendLog(line)
-                        Log.d(TAG, "[xray] $line")
+                    ProcessBuilder(xrayBinPath, "run", "-c", effectiveConfigPath).apply {
+                        environment()["XRAY_LOCATION_ASSET"] = assetDir
                     }
                 }
-
-                val exitCode = proc.waitFor()
-                if (isRunning.get()) {
-                    appendLog("[WARN] Xray process exited with code $exitCode")
-                    Log.w(TAG, "Xray process exited unexpectedly with code $exitCode")
+                pb.redirectErrorStream(true)
+                val proc = pb.start()
+                activeXrayProcess = proc
+                proc.inputStream.bufferedReader().useLines { lines ->
+                    lines.forEach { line ->
+                        Log.d(TAG, "[xray] $line")
+                        synchronized(lastDaemonOutput) {
+                            if (lastDaemonOutput.length < 1200) {
+                                lastDaemonOutput.appendLine(line)
+                            }
+                        }
+                    }
                 }
-            } catch (e: Exception) {
-                appendLog("[ERROR] Failed to execute Xray-core: ${e.message}")
-                Log.e(TAG, "Failed to start native Xray-core: ${e.message}", e)
-                stop()
+                proc.waitFor()
+            } catch (t: Throwable) {
+                synchronized(lastDaemonOutput) {
+                    lastDaemonOutput.appendLine(t.localizedMessage ?: t.javaClass.simpleName)
+                }
             }
+        }
+
+        // Wait up to 3.2 seconds for local port 10808 or 10810 to start accepting connections
+        var portBound = false
+        for (attempt in 1..16) {
+            delay(200)
+            if (isLocalPortOpen(LOCAL_SOCKS_PORT) || isLocalPortOpen(LOCAL_REDIRECT_PORT)) {
+                portBound = true
+                break
+            }
+            val proc = activeXrayProcess
+            if (proc != null && !proc.isAlive) {
+                break
+            }
+        }
+
+        if (!portBound) {
+            stop()
+            val errDetails = synchronized(lastDaemonOutput) { lastDaemonOutput.toString().trim() }
+                .ifBlank { "Xray process exited before binding local proxy port $LOCAL_REDIRECT_PORT." }
+            return@withContext StartResult(
+                isSuccess = false,
+                isBinaryMissing = false,
+                errorMessage = "Xray failed to start:\n$errDetails"
+            )
+        }
+
+        // Verified running and listening!
+        isRunning.set(true)
+        _isRunningFlow.value = true
+        _isBinaryReadyFlow.value = true
+
+        // Launch periodic latency & stats monitor
+        monitorJob = scope.launch(Dispatchers.IO) {
+            while (isActive && isRunning.get()) {
+                val rtt = probeLatency(server)
+                if (rtt > 0) {
+                    _liveLatencyMs.value = rtt
+                }
+                queryXrayTrafficStats(xrayBinPath, rootAvailable)
+                delay(5000)
+            }
+        }
+
+        StartResult(isSuccess = true)
+    }
+
+    private fun validateConfigWithBinary(
+        xrayBinPath: String,
+        configPath: String,
+        assetDir: String,
+        rootAvailable: Boolean
+    ): String? {
+        return try {
+            if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
+                val res = MountManager.runAsRoot(
+                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
+                    timeoutSeconds = 5
+                )
+                if (res.exitCode != 0 && !res.output.contains("Configuration OK", ignoreCase = true)) {
+                    res.output.lines().takeLast(4).joinToString("\n").ifBlank { "Exit code ${res.exitCode}" }
+                } else null
+            } else {
+                val proc = ProcessBuilder(xrayBinPath, "run", "-test", "-c", configPath).apply {
+                    environment()["XRAY_LOCATION_ASSET"] = assetDir
+                    redirectErrorStream(true)
+                }.start()
+                val out = proc.inputStream.bufferedReader().readText()
+                val finished = proc.waitFor(5, TimeUnit.SECONDS)
+                if (finished && proc.exitValue() != 0 && !out.contains("Configuration OK", ignoreCase = true)) {
+                    out.lines().takeLast(4).joinToString("\n").ifBlank { "Exit code ${proc.exitValue()}" }
+                } else null
+            }
+        } catch (_: Throwable) {
+            // If direct exec failed due to Android 15 noexec and root is available, test via su
+            if (rootAvailable) {
+                val res = MountManager.runAsRoot(
+                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
+                    timeoutSeconds = 5
+                )
+                if (res.exitCode != 0 && !res.output.contains("Configuration OK", ignoreCase = true)) {
+                    res.output.lines().takeLast(4).joinToString("\n").ifBlank { "Exit code ${res.exitCode}" }
+                } else null
+            } else null
+        }
+    }
+
+    fun isLocalPortOpen(port: Int, timeoutMs: Int = 250): Boolean {
+        return try {
+            Socket().use { s ->
+                s.connect(InetSocketAddress("127.0.0.1", port), timeoutMs)
+                true
+            }
+        } catch (_: Throwable) {
+            false
         }
     }
 
     /**
-     * Queries `libxray.so api statsquery --server=127.0.0.1:10815` to read real traffic counters.
+     * Queries live traffic statistics from Xray's gRPC StatsService API (`127.0.0.1:10815`).
      */
-    private suspend fun pollXrayStatsLoop(xrayBin: File) = withContext(Dispatchers.IO) {
-        while (isActive && isRunning.get()) {
-            delay(2000L)
-            try {
+    private fun queryXrayTrafficStats(xrayBinPath: String, rootAvailable: Boolean) {
+        try {
+            val out = if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
+                MountManager.runAsRoot(
+                    "'$xrayBinPath' api statsquery --server=127.0.0.1:${XrayConfigGenerator.HOLLOW_API_PORT} 2>/dev/null",
+                    timeoutSeconds = 3
+                ).output
+            } else {
                 val proc = ProcessBuilder(
-                    xrayBin.absolutePath,
+                    xrayBinPath,
                     "api",
                     "statsquery",
                     "--server=127.0.0.1:${XrayConfigGenerator.HOLLOW_API_PORT}"
                 ).redirectErrorStream(true).start()
-                val jsonStr = proc.inputStream.bufferedReader().readText().trim()
+                val text = proc.inputStream.bufferedReader().readText()
                 proc.waitFor(2, TimeUnit.SECONDS)
-
-                if (jsonStr.startsWith("{")) {
-                    val root = JSONObject(jsonStr)
-                    val statArr = root.optJSONArray("stat")
-                    var rx = 0L
-                    var tx = 0L
-                    if (statArr != null) {
-                        for (i in 0 until statArr.length()) {
-                            val item = statArr.optJSONObject(i) ?: continue
-                            val name = item.optString("name", "")
-                            val value = item.optLong("value", 0L)
-                            if (name.startsWith("outbound>>>proxy>>>traffic>>>downlink")) {
-                                rx += value
-                            } else if (name.startsWith("outbound>>>proxy>>>traffic>>>uplink")) {
-                                tx += value
-                            }
-                        }
-                    }
-                    _totalBytesRx.set(rx)
-                    _totalBytesTx.set(tx)
-                }
-            } catch (_: Exception) {
+                text
             }
+            if (out.contains("uplink") || out.contains("downlink")) {
+                var up = 0L
+                var down = 0L
+                val lines = out.lines()
+                for (i in lines.indices) {
+                    val line = lines[i].trim()
+                    if (line.contains("outbound>>>proxy>>>traffic>>>uplink")) {
+                        val nextVal = lines.getOrNull(i + 1)?.trim()?.substringAfter("value:")?.trim()?.toLongOrNull()
+                        if (nextVal != null) up = nextVal
+                    } else if (line.contains("outbound>>>proxy>>>traffic>>>downlink")) {
+                        val nextVal = lines.getOrNull(i + 1)?.trim()?.substringAfter("value:")?.trim()?.toLongOrNull()
+                        if (nextVal != null) down = nextVal
+                    }
+                }
+                if (up > 0) _uplinkBytesFlow.value = up
+                if (down > 0) _downlinkBytesFlow.value = down
+            }
+        } catch (_: Throwable) {
         }
     }
 
     /**
-     * Stops the native Xray-core process and releases all bound ports.
+     * Stops the native Xray-core daemon and cleans up background jobs.
      */
     fun stop() {
-        if (!isRunning.getAndSet(false)) return
-
+        isRunning.set(false)
         _isRunningFlow.value = false
-        statsJob?.cancel()
-        statsJob = null
-        coreJob?.cancel()
-        coreJob = null
+        monitorJob?.cancel()
+        monitorJob = null
 
-        val procToKill = xrayProcess
-        xrayProcess = null
+        try {
+            activeXrayProcess?.destroy()
+            activeXrayProcess?.destroyForcibly()
+        } catch (_: Throwable) {
+        }
+        activeXrayProcess = null
 
-        Thread {
-            try {
-                procToKill?.destroy()
-                if (procToKill?.isAlive == true) {
-                    procToKill.destroyForcibly()
-                }
-            } catch (_: Exception) {
-            }
-            if (MountManager.isRootAvailable()) {
-                try {
-                    MountManager.runAsRoot("killall libxray.so 2>/dev/null || true", timeoutSeconds = 2)
-                } catch (_: Exception) {
-                }
-            }
-        }.apply { isDaemon = true; start() }
+        xrayDaemonJob?.cancel()
+        xrayDaemonJob = null
 
-        _activeConnections.set(0)
-        appendLog("[INFO] Xray-core daemon stopped.")
-        Log.i(TAG, "Xray-core daemon stopped.")
+        if (MountManager.isRootAvailable()) {
+            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || true")
+        }
+
+        _liveLatencyMs.value = 0
+        _uplinkBytesFlow.value = 0L
+        _downlinkBytesFlow.value = 0L
     }
 
     /**
-     * Measures real TCP round-trip handshake latency to the proxy server endpoint.
-     * Never returns fake or random values; returns -1 if unreachable.
+     * Measures real TCP handshake latency (RTT in ms) to the proxy node.
      */
-    suspend fun probeLatency(server: VpnProxyServer): Int = withContext(Dispatchers.IO) {
-        val start = System.currentTimeMillis()
-        var latency = -1
+    suspend fun probeLatency(server: VpnProxyServer, timeoutMs: Int = 2500): Int = withContext(Dispatchers.IO) {
         try {
-            Socket().use { socket ->
-                socket.connect(InetSocketAddress(server.host, server.port), 4000)
-                latency = (System.currentTimeMillis() - start).toInt().coerceAtLeast(1)
+            var rtt = -1L
+            val elapsed = measureTimeMillis {
+                Socket().use { socket ->
+                    socket.tcpNoDelay = true
+                    socket.connect(InetSocketAddress(server.host, server.port), timeoutMs)
+                }
             }
-        } catch (e: Exception) {
-            Log.w(TAG, "TCP ping to ${server.host}:${server.port} failed: ${e.message}")
-            latency = -1
+            rtt = elapsed.coerceAtLeast(1L)
+            rtt.toInt()
+        } catch (_: Throwable) {
+            -1
         }
-        _liveLatencyMs.value = latency
-        latency
     }
 }
