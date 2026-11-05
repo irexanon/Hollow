@@ -50,24 +50,47 @@
             android:name="xposedscope"
             android:resource="@array/xposed_scope" />
 
+        <!--
+            Core MainActivity: Always enabled so LSPosed Manager (MODULE_SETTINGS),
+            Secret Dialer (*#*#465569#*#*), and SystemUI triggers can always open Hollow
+            even when the launcher icon is completely hidden or disguised.
+        -->
         <activity
             android:name=".MainActivity"
+            android:enabled="true"
             android:exported="true"
             android:label="@string/app_name"
             android:theme="@style/Theme.MyApplication">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />
-                <category android:name="android.intent.category.LAUNCHER" />
+                <category android:name="de.robv.android.xposed.category.MODULE_SETTINGS" />
+                <category android:name="android.intent.category.DEFAULT" />
+                <category android:name="com.hollow.app.LAUNCH_HOLLOW" />
             </intent-filter>
         </activity>
 
-        <!-- Selectable Hollow Launcher Icon Theme Aliases -->
+        <!-- Primary Visible Launcher Entry (Disabled when Disguised or Hidden Completely) -->
+        <activity-alias
+            android:name=".MainActivityLauncherAlias"
+            android:enabled="true"
+            android:exported="true"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
+            android:label="@string/app_name"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <!-- Legacy Theme Aliases (Kept disabled for upgrade compatibility) -->
         <activity-alias
             android:name=".MainActivityCyberAlias"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_cyber"
-            android:roundIcon="@mipmap/ic_launcher_cyber"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -80,8 +103,8 @@
             android:name=".MainActivityCrimsonAlias"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_crimson"
-            android:roundIcon="@mipmap/ic_launcher_crimson"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -94,8 +117,8 @@
             android:name=".MainActivityMinimalAlias"
             android:enabled="false"
             android:exported="true"
-            android:icon="@mipmap/ic_launcher_minimal"
-            android:roundIcon="@mipmap/ic_launcher_minimal"
+            android:icon="@mipmap/ic_launcher"
+            android:roundIcon="@mipmap/ic_launcher_round"
             android:label="@string/app_name"
             android:targetActivity=".MainActivity">
             <intent-filter>
@@ -126,6 +149,62 @@
             android:icon="@drawable/ic_disguise_notes"
             android:roundIcon="@drawable/ic_disguise_notes"
             android:label="Notes"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityCalendarAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_disguise_calendar"
+            android:roundIcon="@drawable/ic_disguise_calendar"
+            android:label="Calendar"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityClockAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_disguise_clock"
+            android:roundIcon="@drawable/ic_disguise_clock"
+            android:label="Clock"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivityWeatherAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_disguise_weather"
+            android:roundIcon="@drawable/ic_disguise_weather"
+            android:label="Weather"
+            android:targetActivity=".MainActivity">
+            <intent-filter>
+                <action android:name="android.intent.action.MAIN" />
+                <category android:name="android.intent.category.LAUNCHER" />
+            </intent-filter>
+        </activity-alias>
+
+        <activity-alias
+            android:name=".MainActivitySystemAlias"
+            android:enabled="false"
+            android:exported="true"
+            android:icon="@drawable/ic_disguise_system"
+            android:roundIcon="@drawable/ic_disguise_system"
+            android:label="System Service"
             android:targetActivity=".MainActivity">
             <intent-filter>
                 <action android:name="android.intent.action.MAIN" />

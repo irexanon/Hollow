@@ -31,8 +31,8 @@ enum class LauncherVisibilityMode(
         badge = "Disguised"
     ),
     HIDDEN(
-        title = "Hide Completely",
-        description = "Removes the app from every launcher drawer system-wide. Launch it from inside Hollow.",
+        title = "Hide Completely (LSPosed Access)",
+        description = "Removes the app from every launcher drawer system-wide. Open Hollow directly from LSPosed Manager or dial *#*#465569#*#*.",
         badge = "Hidden"
     )
 }

@@ -644,6 +644,11 @@ object SystemStealthHook {
 
                         val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
                         val categories = intent.categories
+                        if (categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
+                            categories?.contains(CATEGORY_LAUNCH_HOLLOW) == true
+                        ) {
+                            return
+                        }
                         val isLauncherQuery = categories?.contains(Intent.CATEGORY_LAUNCHER) == true ||
                                 categories?.contains(Intent.CATEGORY_INFO) == true ||
                                 categories?.contains(Intent.CATEGORY_HOME) == true ||
@@ -1586,6 +1591,11 @@ object SystemStealthHook {
                                 resolveSpecialAppIdsIfNeeded()
                                 val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
                                 val categories = intent.categories
+                                if (categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
+                                    categories?.contains(CATEGORY_LAUNCH_HOLLOW) == true
+                                ) {
+                                    return
+                                }
                                 val isLauncherQuery = categories?.contains(Intent.CATEGORY_LAUNCHER) == true ||
                                         categories?.contains(Intent.CATEGORY_INFO) == true ||
                                         intent.action == Intent.ACTION_MAIN
@@ -1698,8 +1708,9 @@ object SystemStealthHook {
                                         }
                                         val rule = rules[pkg]
                                         if (rule != null) {
-                                            // Hide HIDDEN apps from any 3rd-party launcher / app scanner calling getInstalledApplications
+                                            // Hide HIDDEN apps from 3rd-party launchers/scanners, but keep MODULE_PKG visible to LSPosed Manager
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
+                                                pkg != MODULE_PKG &&
                                                 callingAppId >= Process.FIRST_APPLICATION_UID &&
                                                 callingAppId != cachedSystemUiAppId
                                             ) {
@@ -1736,6 +1747,7 @@ object SystemStealthHook {
                                         val rule = rules[pkg]
                                         if (rule != null) {
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
+                                                pkg != MODULE_PKG &&
                                                 callingAppId >= Process.FIRST_APPLICATION_UID &&
                                                 callingAppId != cachedSystemUiAppId
                                             ) {
