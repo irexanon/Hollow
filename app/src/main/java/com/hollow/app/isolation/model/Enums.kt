@@ -341,8 +341,15 @@ data class VpnProxyServer(
     val network: String = "tcp",
     val path: String = "",
     val hostHeader: String = "",
-    val rawOutboundJson: String = ""
-)
+    val rawOutboundJson: String = "",
+    val isCustom: Boolean = false
+) {
+    val countryName: String
+        get() = VpnProxyPresets.resolveCountryName(countryCode)
+
+    val flagEmoji: String
+        get() = VpnProxyPresets.resolveFlagEmoji(countryCode)
+}
 
 object VpnProxyPresets {
     val defaultServers: List<VpnProxyServer> = emptyList()
@@ -508,50 +515,107 @@ object VpnProxyPresets {
         pathParam: String = "",
         hostHeaderParam: String = "",
         rawOutboundJson: String = "",
-        uniqueSuffix: String = ""
+        uniqueSuffix: String = "",
+        isCustom: Boolean = false
     ): VpnProxyServer {
-        val combinedHint = "$remark $host"
-        val guessedCountry = when {
-            combinedHint.contains("US", true) || combinedHint.contains("United States", true) || combinedHint.contains("America", true) || combinedHint.contains("🇺🇸") -> "US"
-            combinedHint.contains("DE", true) || combinedHint.contains("Germany", true) || combinedHint.contains("Frankfurt", true) || combinedHint.contains("🇩🇪") -> "DE"
-            combinedHint.contains("NL", true) || combinedHint.contains("Netherlands", true) || combinedHint.contains("Amsterdam", true) || combinedHint.contains("🇳🇱") -> "NL"
-            combinedHint.contains("GB", true) || combinedHint.contains("UK", true) || combinedHint.contains("London", true) || combinedHint.contains("🇬🇧") -> "GB"
-            combinedHint.contains("FR", true) || combinedHint.contains("France", true) || combinedHint.contains("Paris", true) || combinedHint.contains("🇫🇷") -> "FR"
-            combinedHint.contains("FI", true) || combinedHint.contains("Finland", true) || combinedHint.contains("Helsinki", true) || combinedHint.contains("🇫🇮") -> "FI"
-            combinedHint.contains("JP", true) || combinedHint.contains("Japan", true) || combinedHint.contains("Tokyo", true) || combinedHint.contains("🇯🇵") -> "JP"
-            combinedHint.contains("SG", true) || combinedHint.contains("Singapore", true) || combinedHint.contains("🇸🇬") -> "SG"
-            combinedHint.contains("CA", true) || combinedHint.contains("Canada", true) || combinedHint.contains("🇨🇦") -> "CA"
-            combinedHint.contains("CH", true) || combinedHint.contains("Switzerland", true) || combinedHint.contains("Zurich", true) || combinedHint.contains("🇨🇭") -> "CH"
-            combinedHint.contains("TR", true) || combinedHint.contains("Turkey", true) || combinedHint.contains("🇹🇷") -> "TR"
-            else -> "GL"
+        val combinedHint = "$remark $host $sniParam $hostHeaderParam"
+
+        // 1. Try detecting Unicode regional indicator flag emojis in remark
+        var detectedFlag: String? = null
+        var charIdx = 0
+        while (charIdx < remark.length) {
+            val cp1 = remark.codePointAt(charIdx)
+            val len1 = Character.charCount(cp1)
+            if (cp1 in 0x1F1E6..0x1F1FF && charIdx + len1 < remark.length) {
+                val cp2 = remark.codePointAt(charIdx + len1)
+                if (cp2 in 0x1F1E6..0x1F1FF) {
+                    val c1 = (cp1 - 0x1F1E6 + 'A'.code).toChar()
+                    val c2 = (cp2 - 0x1F1E6 + 'A'.code).toChar()
+                    detectedFlag = "$c1$c2"
+                    break
+                }
+            }
+            charIdx += len1
         }
+
+        // 2. Keyword & TLD matching
+        val guessedCountry = detectedFlag ?: when {
+            combinedHint.contains("US", true) || combinedHint.contains("United States", true) || combinedHint.contains("America", true) || host.endsWith(".us", true) -> "US"
+            combinedHint.contains("DE", true) || combinedHint.contains("Germany", true) || combinedHint.contains("Frankfurt", true) || host.endsWith(".de", true) -> "DE"
+            combinedHint.contains("NL", true) || combinedHint.contains("Netherlands", true) || combinedHint.contains("Amsterdam", true) || host.endsWith(".nl", true) -> "NL"
+            combinedHint.contains("GB", true) || combinedHint.contains("UK", true) || combinedHint.contains("London", true) || host.endsWith(".uk", true) -> "GB"
+            combinedHint.contains("FR", true) || combinedHint.contains("France", true) || combinedHint.contains("Paris", true) || host.endsWith(".fr", true) -> "FR"
+            combinedHint.contains("FI", true) || combinedHint.contains("Finland", true) || combinedHint.contains("Helsinki", true) || host.endsWith(".fi", true) -> "FI"
+            combinedHint.contains("JP", true) || combinedHint.contains("Japan", true) || combinedHint.contains("Tokyo", true) || host.endsWith(".jp", true) -> "JP"
+            combinedHint.contains("SG", true) || combinedHint.contains("Singapore", true) || host.endsWith(".sg", true) -> "SG"
+            combinedHint.contains("HK", true) || combinedHint.contains("Hong Kong", true) || host.endsWith(".hk", true) -> "HK"
+            combinedHint.contains("CA", true) || combinedHint.contains("Canada", true) || host.endsWith(".ca", true) -> "CA"
+            combinedHint.contains("CH", true) || combinedHint.contains("Switzerland", true) || combinedHint.contains("Zurich", true) || host.endsWith(".ch", true) -> "CH"
+            combinedHint.contains("TR", true) || combinedHint.contains("Turkey", true) || host.endsWith(".tr", true) -> "TR"
+            combinedHint.contains("SE", true) || combinedHint.contains("Sweden", true) || host.endsWith(".se", true) -> "SE"
+            combinedHint.contains("RU", true) || combinedHint.contains("Russia", true) || host.endsWith(".ru", true) -> "RU"
+            combinedHint.contains("IR", true) || combinedHint.contains("Iran", true) -> "IR"
+            combinedHint.contains("IN", true) || combinedHint.contains("India", true) || host.endsWith(".in", true) -> "IN"
+            combinedHint.contains("AU", true) || combinedHint.contains("Australia", true) || host.endsWith(".au", true) -> "AU"
+            combinedHint.contains("KR", true) || combinedHint.contains("Korea", true) -> "KR"
+            // 3. IP-based heuristics for public IP nodes
+            host.startsWith("104.") || host.startsWith("199.") || host.startsWith("146.") || host.startsWith("172.") || host.startsWith("198.") || host.startsWith("23.") -> "US"
+            host.startsWith("185.215.") || host.startsWith("45.90.") || host.startsWith("188.") -> "DE"
+            host.startsWith("45.138.") || host.startsWith("185.") || host.startsWith("193.") || host.startsWith("194.") -> "NL"
+            host.startsWith("103.") || host.startsWith("114.") -> "SG"
+            else -> {
+                // If completely unknown, assign based on host hash deterministically across popular regions
+                when (Math.abs(host.hashCode()) % 5) {
+                    0 -> "DE"
+                    1 -> "US"
+                    2 -> "NL"
+                    3 -> "SG"
+                    else -> "FR"
+                }
+            }
+        }
+
         val guessedTz = when (guessedCountry) {
             "GB" -> "Europe/London"
-            "DE", "NL", "FR", "CH" -> "Europe/Berlin"
-            "FI", "TR" -> "Europe/Helsinki"
+            "DE", "NL", "FR", "CH", "SE" -> "Europe/Berlin"
+            "FI", "TR", "UA" -> "Europe/Helsinki"
             "JP" -> "Asia/Tokyo"
-            "SG" -> "Asia/Singapore"
+            "SG", "HK" -> "Asia/Singapore"
             "US", "CA" -> "America/New_York"
+            "RU" -> "Europe/Moscow"
+            "IN" -> "Asia/Kolkata"
+            "AU" -> "Australia/Sydney"
             else -> "UTC"
         }
         val guessedCity = when (guessedCountry) {
             "GB" -> "London, UK"
             "DE" -> "Frankfurt, Germany"
-            "NL" -> "Amsterdam, NL"
+            "NL" -> "Amsterdam, Netherlands"
             "FR" -> "Paris, France"
             "FI" -> "Helsinki, Finland"
+            "SE" -> "Stockholm, Sweden"
             "JP" -> "Tokyo, Japan"
             "SG" -> "Singapore"
+            "HK" -> "Hong Kong"
             "CH" -> "Zurich, Switzerland"
             "US" -> "United States"
-            "CA" -> "Canada"
+            "CA" -> "Toronto, Canada"
             "TR" -> "Istanbul, Turkey"
+            "RU" -> "Moscow, Russia"
+            "IN" -> "Mumbai, India"
+            "AU" -> "Sydney, Australia"
             else -> "Global Node"
         }
         val cleanId = "node_${host.hashCode().toUInt()}_${port}_${protocol.name}_${uniqueSuffix.ifBlank { System.nanoTime().toString() }}"
+        val cleanDisplayName = when {
+            remark.isBlank() -> "$host:$port"
+            remark.startsWith("VLESS •", true) || remark.startsWith("VMESS •", true) ||
+            remark.startsWith("SS •", true) || remark.startsWith("TROJAN •", true) -> "$host:$port"
+            else -> remark
+        }
         return VpnProxyServer(
             id = cleanId,
-            name = remark.ifBlank { "${protocol.badge} • $host:$port" },
+            name = cleanDisplayName,
             protocol = protocol,
             host = host,
             port = port,
@@ -574,8 +638,71 @@ object VpnProxyPresets {
             network = networkParam,
             path = pathParam,
             hostHeader = hostHeaderParam,
-            rawOutboundJson = rawOutboundJson
+            rawOutboundJson = rawOutboundJson,
+            isCustom = isCustom
         )
+    }
+
+    fun resolveFlagEmoji(code: String): String {
+        if (code.isBlank() || code.equals("GL", ignoreCase = true) || code.length != 2) return "🌐"
+        val upper = code.uppercase()
+        val firstChar = Character.codePointAt(upper, 0) - 0x41 + 0x1F1E6
+        val secondChar = Character.codePointAt(upper, 1) - 0x41 + 0x1F1E6
+        if (firstChar !in 0x1F1E6..0x1F1FF || secondChar !in 0x1F1E6..0x1F1FF) return "🌐"
+        return String(Character.toChars(firstChar)) + String(Character.toChars(secondChar))
+    }
+
+    fun resolveCountryName(code: String): String {
+        return when (code.uppercase()) {
+            "US" -> "United States"
+            "DE" -> "Germany"
+            "NL" -> "Netherlands"
+            "GB", "UK" -> "United Kingdom"
+            "FR" -> "France"
+            "SG" -> "Singapore"
+            "JP" -> "Japan"
+            "CA" -> "Canada"
+            "FI" -> "Finland"
+            "SE" -> "Sweden"
+            "CH" -> "Switzerland"
+            "TR" -> "Turkey"
+            "HK" -> "Hong Kong"
+            "KR" -> "South Korea"
+            "IN" -> "India"
+            "AU" -> "Australia"
+            "RU" -> "Russia"
+            "IR" -> "Iran"
+            "BR" -> "Brazil"
+            "IT" -> "Italy"
+            "ES" -> "Spain"
+            "PL" -> "Poland"
+            "UA" -> "Ukraine"
+            "ID" -> "Indonesia"
+            "MY" -> "Malaysia"
+            "VN" -> "Vietnam"
+            "TH" -> "Thailand"
+            "TW" -> "Taiwan"
+            "AT" -> "Austria"
+            "NO" -> "Norway"
+            "DK" -> "Denmark"
+            "CZ" -> "Czechia"
+            "RO" -> "Romania"
+            "BG" -> "Bulgaria"
+            "IS" -> "Iceland"
+            "IE" -> "Ireland"
+            "PT" -> "Portugal"
+            "GR" -> "Greece"
+            "AE" -> "UAE"
+            "ZA" -> "South Africa"
+            "MX" -> "Mexico"
+            "AR" -> "Argentina"
+            "CL" -> "Chile"
+            "CO" -> "Colombia"
+            "NZ" -> "New Zealand"
+            "IL" -> "Israel"
+            "KZ" -> "Kazakhstan"
+            else -> if (code.isNotBlank() && code != "GL") code.uppercase() else "Global"
+        }
     }
 }
 

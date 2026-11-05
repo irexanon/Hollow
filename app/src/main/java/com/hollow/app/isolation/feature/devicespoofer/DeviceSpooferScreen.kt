@@ -152,7 +152,7 @@ fun DeviceSpooferScreen(
                 Spacer(modifier = Modifier.width(4.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = if (showAllAppsMode) "Select Apps" else "Privacy & Identity",
+                        text = if (showAllAppsMode) "Select Apps" else "Identity",
                         fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         color = scheme.onBackground,

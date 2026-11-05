@@ -248,6 +248,7 @@ object SettingsStore {
                 .put("path", s.path)
                 .put("hostHeader", s.hostHeader)
                 .put("rawOutboundJson", s.rawOutboundJson)
+                .put("isCustom", s.isCustom)
             arr.put(obj)
         }
         return arr.toString()
@@ -291,7 +292,8 @@ object SettingsStore {
                         network = o.optString("network", "tcp"),
                         path = o.optString("path", ""),
                         hostHeader = o.optString("hostHeader", ""),
-                        rawOutboundJson = o.optString("rawOutboundJson", "")
+                        rawOutboundJson = o.optString("rawOutboundJson", ""),
+                        isCustom = o.optBoolean("isCustom", o.optString("id", "").startsWith("custom_"))
                     )
                 )
             }

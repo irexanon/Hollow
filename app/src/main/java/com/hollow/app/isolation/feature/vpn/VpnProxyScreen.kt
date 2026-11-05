@@ -204,24 +204,9 @@ fun VpnProxyScreen(
                     )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(30.dp)
-                        .clip(RoundedCornerShape(8.dp))
-                        .background(Color(0xFF111827))
-                ) {
-                    Icon(
-                        painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
-                        contentDescription = "Hollow Logo",
-                        tint = Color.Unspecified,
-                        modifier = Modifier.size(18.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(10.dp))
                 Column {
                     Text(
-                        text = "Hollow VPN & Proxy",
+                        text = "VPN & Proxy",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
                         color = scheme.onBackground,
@@ -446,8 +431,8 @@ fun VpnProxyScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = when {
-                                isConnected && activeServer != null -> "${activeServer.name} • ${activeServer.protocol.badge}"
-                                activeServer != null -> "${activeServer.name} • Tap power button to connect"
+                                isConnected && activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.protocol.badge} (${activeServer.network.uppercase()})"
+                                activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • Tap power button to connect"
                                 else -> "Tap + above to import a server or fetch via URL"
                             },
                             fontSize = 12.sp,
@@ -558,11 +543,9 @@ fun VpnProxyScreen(
                         ) {
                             if (activeServer != null) {
                                 Text(
-                                    text = activeServer.countryCode,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    color = scheme.onSecondaryContainer,
-                                    fontFamily = FontFamily.Monospace
+                                    text = activeServer.flagEmoji,
+                                    fontSize = 20.sp,
+                                    textAlign = TextAlign.Center
                                 )
                             } else {
                                 Icon(
@@ -576,7 +559,8 @@ fun VpnProxyScreen(
                         Spacer(modifier = Modifier.width(14.dp))
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = activeServer?.name ?: "Select or Import Server (${allServers.size} saved)",
+                                text = if (activeServer != null) "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.host}:${activeServer.port}"
+                                else "Select or Import Server (${allServers.size} saved)",
                                 fontSize = 14.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
@@ -586,7 +570,7 @@ fun VpnProxyScreen(
                             )
                             Text(
                                 text = if (activeServer != null) {
-                                    "${activeServer.protocol.badge} (${activeServer.network.uppercase()}) • ${activeServer.host}:${activeServer.port} • ${allServers.size} servers"
+                                    "${activeServer.protocol.badge} (${activeServer.network.uppercase()}) • ${allServers.size} servers available"
                                 } else {
                                     "Tap to browse fetched servers or paste a vless:// / vmess:// link"
                                 },
@@ -838,7 +822,7 @@ fun VpnProxyScreen(
                                     Text(
                                         text = when {
                                             isNetProxyDetected -> "NetProxy Active"
-                                            isBinaryReady -> "Xray Installed"
+                                            isBinaryReady -> "Ready"
                                             else -> "Download Engine"
                                         },
                                         fontSize = 10.5.sp,
@@ -848,43 +832,6 @@ fun VpnProxyScreen(
                                         maxLines = 1
                                     )
                                 }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(10.dp))
-
-                        // Engine & Kernel Status Strip
-                        Surface(
-                            color = scheme.surfaceContainerHighest.copy(alpha = 0.5f),
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clickable {
-                                    if (!isBinaryReady) {
-                                        viewModel.openBinaryDownloadDialog(connectAfter = false)
-                                    }
-                                }
-                        ) {
-                            Column(
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 12.dp, vertical = 10.dp),
-                                verticalArrangement = Arrangement.spacedBy(4.dp)
-                            ) {
-                                Text(
-                                    text = if (isTproxySupported) "Phone Kernel Support: Full TCP + UDP Ready"
-                                    else "Phone Kernel Support: Standard TCP Mode",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = if (isTproxySupported) scheme.primary else scheme.onSurfaceVariant,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = "Xray Engine: $xrayVersion",
-                                    fontSize = 11.sp,
-                                    color = if (isBinaryReady) scheme.onSurface else Color(0xFFF59E0B),
-                                    fontFamily = FontFamily.Monospace
-                                )
                             }
                         }
 
@@ -1722,9 +1669,14 @@ fun VpnProxyScreen(
             shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
         ) {
             var selectedProtoFilter by remember { mutableStateOf<VpnProtocol?>(null) }
-            val filteredNodes = remember(allServers, selectedProtoFilter) {
-                if (selectedProtoFilter == null) allServers
-                else allServers.filter { it.protocol == selectedProtoFilter }
+            var filterCustomOnly by remember { mutableStateOf(false) }
+
+            val filteredNodes = remember(allServers, selectedProtoFilter, filterCustomOnly) {
+                when {
+                    filterCustomOnly -> allServers.filter { it.isCustom }
+                    selectedProtoFilter != null -> allServers.filter { it.protocol == selectedProtoFilter }
+                    else -> allServers
+                }
             }
 
             Column(
@@ -1798,7 +1750,7 @@ fun VpnProxyScreen(
 
                 Spacer(modifier = Modifier.height(8.dp))
 
-                // Protocol Filter Pills
+                // Protocol & Custom Filter Pills
                 Row(
                     modifier = Modifier
                         .fillMaxWidth()
@@ -1806,11 +1758,26 @@ fun VpnProxyScreen(
                     horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     FilterChip(
-                        selected = selectedProtoFilter == null,
-                        onClick = { selectedProtoFilter = null },
+                        selected = selectedProtoFilter == null && !filterCustomOnly,
+                        onClick = {
+                            selectedProtoFilter = null
+                            filterCustomOnly = false
+                        },
                         label = { Text("All (${allServers.size})", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
                         shape = RoundedCornerShape(50)
                     )
+
+                    val customCount = allServers.count { it.isCustom }
+                    FilterChip(
+                        selected = filterCustomOnly,
+                        onClick = {
+                            filterCustomOnly = true
+                            selectedProtoFilter = null
+                        },
+                        label = { Text("Custom ($customCount)", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
+                        shape = RoundedCornerShape(50)
+                    )
+
                     listOf(
                         VpnProtocol.VLESS,
                         VpnProtocol.VMESS,
@@ -1821,8 +1788,11 @@ fun VpnProxyScreen(
                         val count = allServers.count { it.protocol == proto }
                         if (count > 0 || selectedProtoFilter == proto) {
                             FilterChip(
-                                selected = selectedProtoFilter == proto,
-                                onClick = { selectedProtoFilter = proto },
+                                selected = selectedProtoFilter == proto && !filterCustomOnly,
+                                onClick = {
+                                    selectedProtoFilter = proto
+                                    filterCustomOnly = false
+                                },
                                 label = { Text("${proto.badge} ($count)", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
                                 shape = RoundedCornerShape(50)
                             )
@@ -1941,29 +1911,27 @@ fun VpnProxyScreen(
                                         .background(scheme.primaryContainer)
                                 ) {
                                     Text(
-                                        text = server.countryCode,
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        color = scheme.onPrimaryContainer,
-                                        fontFamily = FontFamily.Monospace
+                                        text = server.flagEmoji,
+                                        fontSize = 18.sp,
+                                        textAlign = TextAlign.Center
                                     )
                                 }
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = server.name,
-                                        fontSize = 13.sp,
+                                        text = "${server.host}:${server.port}",
+                                        fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily,
+                                        fontFamily = FontFamily.Monospace,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${server.protocol.badge} (${server.network.uppercase()}) • ${server.host}:${server.port}",
-                                        fontSize = 10.5.sp,
+                                        text = "${server.protocol.badge} (${server.network.uppercase()}) • ${server.countryName}",
+                                        fontSize = 11.sp,
                                         color = scheme.onSurfaceVariant,
-                                        fontFamily = FontFamily.Monospace,
+                                        fontFamily = JakartaFontFamily,
                                         maxLines = 1,
                                         overflow = TextOverflow.Ellipsis
                                     )

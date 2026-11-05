@@ -493,7 +493,7 @@ class SettingsViewModel(
             settingsRepository.postStatusMessage("Could not parse server config or link")
             return false
         }
-        val toAdd = if (parsedList.size > 1) parsedList else listOf(parsed)
+        val toAdd = (if (parsedList.size > 1) parsedList else listOf(parsed)).map { it.copy(isCustom = true) }
         settingsRepository.updateSettings {
             it.copy(
                 customProxyServers = toAdd + it.customProxyServers,
@@ -514,21 +514,22 @@ class SettingsViewModel(
             }
         }
         settingsRepository.postStatusMessage(
-            if (toAdd.size > 1) "Imported ${toAdd.size} servers"
+            if (toAdd.size > 1) "Imported ${toAdd.size} custom servers"
             else "Imported ${parsed.protocol.badge} server: ${parsed.name}"
         )
         return true
     }
 
     fun addCustomProxyServer(server: VpnProxyServer) {
+        val serverToAdd = server.copy(isCustom = true)
         settingsRepository.updateSettings {
             it.copy(
-                customProxyServers = it.customProxyServers + server,
-                activeProxyServerId = server.id
+                customProxyServers = it.customProxyServers + serverToAdd,
+                activeProxyServerId = serverToAdd.id
             )
         }
         configRepository.syncStealthRulesToHooks()
-        settingsRepository.postStatusMessage("Added ${server.name} (${server.protocol.label})")
+        settingsRepository.postStatusMessage("Added ${serverToAdd.name} (${serverToAdd.protocol.label})")
     }
 
     fun deleteCustomProxyServer(proxyId: String) {

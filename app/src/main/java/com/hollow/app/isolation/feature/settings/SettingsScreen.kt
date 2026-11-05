@@ -581,7 +581,7 @@ private fun SolidSettingsToggleCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 17.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     fontFamily = JakartaFontFamily
@@ -589,8 +589,8 @@ private fun SolidSettingsToggleCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     color = Color(0xFF8A8A8A),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
@@ -660,7 +660,7 @@ private fun SolidSettingsActionCard(
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 17.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     fontFamily = JakartaFontFamily
@@ -668,8 +668,8 @@ private fun SolidSettingsActionCard(
                 Spacer(modifier = Modifier.height(3.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 13.sp,
-                    lineHeight = 18.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 16.sp,
                     color = Color(0xFF8A8A8A),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
