@@ -41,12 +41,14 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.AssistChip
@@ -54,6 +56,7 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
@@ -61,13 +64,18 @@ import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
+import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.rememberModalBottomSheetState
+import androidx.compose.ui.graphics.Color
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -743,6 +751,7 @@ private fun StealthAppCard(
     }
 }
 
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 private fun AppStealthConfigDialog(
     appInfo: InstalledAppInfo,
@@ -760,7 +769,7 @@ private fun AppStealthConfigDialog(
         String
     ) -> Unit
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember {
         mutableStateOf(
             if (appInfo.launcherVisibilityMode == LauncherVisibilityMode.VISIBLE && !appInfo.hideFromPlayStore) {
@@ -799,447 +808,646 @@ private fun AppStealthConfigDialog(
 
     val quickSuggestions = listOf("Calculator", "Notes", "Calendar", "Clock", "Weather", "System Service")
 
-    AlertDialog(
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = appInfo.appName,
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    fontFamily = JakartaFontFamily
-                )
-                Text(
-                    text = "Launcher, Play Store & System Settings Stealth",
-                    fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily
-                )
-            }
-        },
-        text = {
-            Column(
+        sheetState = sheetState,
+        containerColor = Color(0xFF090909),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .size(width = 38.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B2B2B))
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header: App icon, Title "Hide & Disguise", Subtitle appName, and Close button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
-                LauncherVisibilityMode.entries.forEach { option ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (mode == option) scheme.primaryContainer.copy(alpha = 0.35f)
-                            else scheme.surfaceContainerLow
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (mode == option) scheme.primary else scheme.outlineVariant
-                        ),
+                val iconBitmap = remember(appInfo.packageName, appInfo.icon) {
+                    try {
+                        appInfo.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap()
+                    } catch (_: Exception) {
+                        null
+                    }
+                }
+                if (iconBitmap != null) {
+                    Image(
+                        bitmap = iconBitmap,
+                        contentDescription = appInfo.appName,
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { mode = option }
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                    )
+                } else {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(44.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(Color(0xFF212121))
                     ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(10.dp)
+                        Icon(
+                            imageVector = Icons.Default.VisibilityOff,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(22.dp)
+                        )
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hide & Disguise",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontFamily = JakartaFontFamily
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "${appInfo.appName}${if (appInfo.isWorkProfileApp) " • Work Profile" else ""}",
+                        fontSize = 12.sp,
+                        color = Color(0xFF8A8A8A),
+                        fontFamily = JakartaFontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E1E1E))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = "Close",
+                        tint = Color(0xFF8A8A8A),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // Section 1: Visibility Modes (Solid Bento Cards)
+            Text(
+                text = "VISIBILITY MODE",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = Color(0xFF8A8A8A),
+                fontFamily = JakartaFontFamily
+            )
+
+            LauncherVisibilityMode.entries.forEach { option ->
+                val isSelected = mode == option
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) Color.White else Color(0xFF212121)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { mode = option }
+                ) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+                    ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) Color.White else Color(0xFF212121))
                         ) {
-                            RadioButton(
-                                selected = mode == option,
-                                onClick = { mode = option }
+                            Icon(
+                                imageVector = when (option) {
+                                    LauncherVisibilityMode.VISIBLE -> Icons.Default.Visibility
+                                    LauncherVisibilityMode.DISGUISED -> Icons.Default.Calculate
+                                    LauncherVisibilityMode.HIDDEN -> Icons.Default.VisibilityOff
+                                },
+                                contentDescription = null,
+                                tint = if (isSelected) Color(0xFF090909) else Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = option.title,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 13.sp,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = option.description,
-                                    fontSize = 11.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    fontFamily = JakartaFontFamily
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
+                        Column(modifier = Modifier.weight(1f)) {
+                            Text(
+                                text = option.title,
+                                fontWeight = FontWeight.Bold,
+                                fontSize = 14.5.sp,
+                                color = Color.White,
+                                fontFamily = JakartaFontFamily
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = option.description,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                color = Color(0xFF8A8A8A),
+                                fontFamily = JakartaFontFamily
+                            )
+                        }
+
+                        if (isSelected) {
+                            Spacer(modifier = Modifier.width(8.dp))
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF090909),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                // Play Store Hiding Toggle (Always available)
-                HorizontalDivider(color = scheme.outlineVariant)
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
+            // Section 2: Disguise Options (Name & Icon)
+            if (mode == LauncherVisibilityMode.DISGUISED) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, Color(0xFF212121)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column(modifier = Modifier.weight(1f)) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
+                    ) {
                         Text(
-                            text = "Hide from Google Play Store",
-                            fontWeight = FontWeight.SemiBold,
-                            fontSize = 13.sp,
+                            text = "CUSTOM APP NAME",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF8A8A8A),
                             fontFamily = JakartaFontFamily
                         )
-                        Text(
-                            text = "Hides app from Play Store's installed apps list, updates & Play Protect.",
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
+
+                        OutlinedTextField(
+                            value = customName,
+                            onValueChange = { customName = it },
+                            placeholder = { Text("e.g. Calculator, Notes", color = Color(0xFF555555), fontSize = 13.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color(0xFF2B2B2B),
+                                focusedContainerColor = Color(0xFF1A1A1A),
+                                unfocusedContainerColor = Color(0xFF1A1A1A),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .testTag("input_custom_launcher_name")
                         )
-                    }
-                    Switch(
-                        checked = hideFromPlayStore,
-                        onCheckedChange = { hideFromPlayStore = it },
-                        modifier = Modifier.testTag("switch_hide_play_store")
-                    )
-                }
 
-                if (mode == LauncherVisibilityMode.DISGUISED) {
-                    HorizontalDivider(color = scheme.outlineVariant)
-                    Text(
-                        text = "Custom App Name",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        fontFamily = JakartaFontFamily
-                    )
-                    OutlinedTextField(
-                        value = customName,
-                        onValueChange = { customName = it },
-                        label = { Text("Spoofed Name in Launcher & Settings") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .testTag("input_custom_launcher_name")
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        quickSuggestions.forEach { presetName ->
-                            AssistChip(
-                                onClick = { customName = presetName },
-                                label = { Text(presetName, fontSize = 11.sp, fontFamily = JakartaFontFamily) }
-                            )
-                        }
-                    }
-
-                    Text(
-                        text = "Custom Icon Source",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 13.sp,
-                        fontFamily = JakartaFontFamily
-                    )
-
-                    // Custom Image & Clone App Icon buttons
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        FilledTonalButton(
-                            onClick = { imagePickerLauncher.launch("image/*") },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
                             modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_pick_custom_icon_image")
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
                         ) {
-                            Icon(
-                                imageVector = Icons.Default.Image,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Custom Image",
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-
-                        FilledTonalButton(
-                            onClick = { showDonorAppPicker = !showDonorAppPicker },
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 8.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_clone_app_icon")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Apps,
-                                contentDescription = null,
-                                modifier = Modifier.size(16.dp)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text(
-                                text = "Clone App Icon",
-                                fontSize = 12.sp,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                    }
-
-                    // Show preview if Custom Image or Cloned App is active
-                    val customPreview = remember(customIconBase64) {
-                        decodeBase64ToImageBitmap(customIconBase64)
-                    }
-                    if ((iconPreset == DisguiseIconPreset.CUSTOM_IMAGE || iconPreset == DisguiseIconPreset.CLONED_APP) &&
-                        (customPreview != null || customIconDonorPkg.isNotBlank())
-                    ) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = scheme.primaryContainer.copy(alpha = 0.25f)),
-                            shape = RoundedCornerShape(12.dp),
-                            border = BorderStroke(1.dp, scheme.primary),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.padding(10.dp)
-                            ) {
-                                if (customPreview != null) {
-                                    Image(
-                                        bitmap = customPreview,
-                                        contentDescription = "Selected Custom Icon",
-                                        modifier = Modifier
-                                            .size(38.dp)
-                                            .clip(RoundedCornerShape(8.dp))
-                                    )
-                                    Spacer(modifier = Modifier.width(10.dp))
-                                }
-                                Column(modifier = Modifier.weight(1f)) {
+                            quickSuggestions.forEach { presetName ->
+                                val isChosen = customName.equals(presetName, ignoreCase = true)
+                                Surface(
+                                    color = if (isChosen) Color.White else Color(0xFF212121),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { customName = presetName }
+                                ) {
                                     Text(
-                                        text = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) {
-                                            "Custom Gallery Icon Selected"
-                                        } else {
-                                            "Cloned Icon: ${customIconDonorPkg.substringAfterLast('.')}"
-                                        },
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 12.sp,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                    Text(
-                                        text = "Applied to Launcher, System Settings & Recents",
-                                        fontSize = 11.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontFamily = JakartaFontFamily
+                                        text = presetName,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isChosen) Color(0xFF090909) else Color(0xFFCCCCCC),
+                                        fontFamily = JakartaFontFamily,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                     )
                                 }
                             }
                         }
-                    }
 
-                    // Expandable Donor App Picker
-                    if (showDonorAppPicker) {
-                        Card(
-                            colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                            shape = RoundedCornerShape(14.dp),
-                            border = BorderStroke(1.dp, scheme.outlineVariant),
+                        HorizontalDivider(color = Color(0xFF212121))
+
+                        Text(
+                            text = "ICON DISGUISE",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF8A8A8A),
+                            fontFamily = JakartaFontFamily
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
                             modifier = Modifier.fillMaxWidth()
                         ) {
-                            Column(modifier = Modifier.padding(10.dp)) {
-                                OutlinedTextField(
-                                    value = donorSearch,
-                                    onValueChange = { donorSearch = it },
-                                    placeholder = { Text("Search installed app to copy icon...", fontSize = 12.sp) },
-                                    singleLine = true,
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier.fillMaxWidth()
-                                )
-                                Spacer(modifier = Modifier.height(6.dp))
-                                val donorCandidates = remember(allInstalledApps, donorSearch) {
-                                    allInstalledApps.filter {
-                                        it.packageName != appInfo.packageName &&
-                                                (donorSearch.isBlank() ||
-                                                        it.appName.contains(donorSearch, ignoreCase = true) ||
-                                                        it.packageName.contains(donorSearch, ignoreCase = true))
-                                    }.take(25)
-                                }
-                                LazyColumn(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .heightIn(max = 160.dp),
-                                    verticalArrangement = Arrangement.spacedBy(4.dp)
+                            Button(
+                                onClick = { imagePickerLauncher.launch("image/*") },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color.White else Color(0xFF212121),
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color(0xFF090909) else Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_pick_custom_icon_image")
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Custom Image", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                            }
+
+                            Button(
+                                onClick = { showDonorAppPicker = !showDonorAppPicker },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) Color.White else Color(0xFF212121),
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) Color(0xFF090909) else Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .weight(1f)
+                                    .testTag("btn_clone_app_icon")
+                            ) {
+                                Icon(Icons.Default.Apps, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Clone App Icon", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                            }
+                        }
+
+                        val customPreview = remember(customIconBase64) {
+                            decodeBase64ToImageBitmap(customIconBase64)
+                        }
+                        if ((iconPreset == DisguiseIconPreset.CUSTOM_IMAGE || iconPreset == DisguiseIconPreset.CLONED_APP) &&
+                            (customPreview != null || customIconDonorPkg.isNotBlank())
+                        ) {
+                            Surface(
+                                color = Color(0xFF1A1A1A),
+                                shape = RoundedCornerShape(12.dp),
+                                border = BorderStroke(1.dp, Color(0xFF333333)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier.padding(10.dp)
                                 ) {
-                                    items(donorCandidates, key = { it.packageName }) { candidate ->
+                                    if (customPreview != null) {
+                                        Image(
+                                            bitmap = customPreview,
+                                            contentDescription = null,
+                                            modifier = Modifier.size(36.dp).clip(RoundedCornerShape(8.dp))
+                                        )
+                                        Spacer(modifier = Modifier.width(10.dp))
+                                    }
+                                    Column(modifier = Modifier.weight(1f)) {
+                                        Text(
+                                            text = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) "Custom Image Active"
+                                            else "Cloned: ${customIconDonorPkg.substringAfterLast('.')}",
+                                            fontSize = 12.sp,
+                                            fontWeight = FontWeight.Bold,
+                                            color = Color.White,
+                                            fontFamily = JakartaFontFamily
+                                        )
+                                        Text(
+                                            text = "Applied to Launcher, Settings & Recents",
+                                            fontSize = 11.sp,
+                                            color = Color(0xFF8A8A8A),
+                                            fontFamily = JakartaFontFamily
+                                        )
+                                    }
+                                }
+                            }
+                        }
+
+                        if (showDonorAppPicker) {
+                            Card(
+                                colors = CardDefaults.cardColors(containerColor = Color(0xFF1A1A1A)),
+                                shape = RoundedCornerShape(14.dp),
+                                border = BorderStroke(1.dp, Color(0xFF2B2B2B)),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Column(modifier = Modifier.padding(10.dp)) {
+                                    OutlinedTextField(
+                                        value = donorSearch,
+                                        onValueChange = { donorSearch = it },
+                                        placeholder = { Text("Search installed app to copy icon...", fontSize = 12.sp, color = Color(0xFF666666)) },
+                                        singleLine = true,
+                                        shape = RoundedCornerShape(50),
+                                        colors = OutlinedTextFieldDefaults.colors(
+                                            focusedBorderColor = Color.White,
+                                            unfocusedBorderColor = Color(0xFF333333),
+                                            focusedContainerColor = Color(0xFF111111),
+                                            unfocusedContainerColor = Color(0xFF111111),
+                                            focusedTextColor = Color.White,
+                                            unfocusedTextColor = Color.White
+                                        ),
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                    Spacer(modifier = Modifier.height(6.dp))
+                                    val donorCandidates = remember(allInstalledApps, donorSearch) {
+                                        allInstalledApps.filter {
+                                            it.packageName != appInfo.packageName &&
+                                                    (donorSearch.isBlank() ||
+                                                            it.appName.contains(donorSearch, ignoreCase = true) ||
+                                                            it.packageName.contains(donorSearch, ignoreCase = true))
+                                        }.take(25)
+                                    }
+                                    LazyColumn(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .heightIn(max = 160.dp),
+                                        verticalArrangement = Arrangement.spacedBy(4.dp)
+                                    ) {
+                                        items(donorCandidates, key = { it.packageName }) { candidate ->
+                                            Row(
+                                                verticalAlignment = Alignment.CenterVertically,
+                                                modifier = Modifier
+                                                    .fillMaxWidth()
+                                                    .clip(RoundedCornerShape(8.dp))
+                                                    .clickable {
+                                                        customIconDonorPkg = candidate.packageName
+                                                        iconPreset = DisguiseIconPreset.CLONED_APP
+                                                        customName = candidate.appName
+                                                        customIconBase64 = com.hollow.app.isolation.model.IsolationRuleManager
+                                                            .drawableToBase64Png(candidate.icon, 144)
+                                                        showDonorAppPicker = false
+                                                    }
+                                                    .padding(6.dp)
+                                            ) {
+                                                val bmp = remember(candidate.packageName, candidate.icon) {
+                                                    try {
+                                                        candidate.icon?.toBitmap(64, 64)?.asImageBitmap()
+                                                    } catch (_: Exception) {
+                                                        null
+                                                    }
+                                                }
+                                                if (bmp != null) {
+                                                    Image(
+                                                        bitmap = bmp,
+                                                        contentDescription = candidate.appName,
+                                                        modifier = Modifier.size(28.dp).clip(RoundedCornerShape(6.dp))
+                                                    )
+                                                    Spacer(modifier = Modifier.width(8.dp))
+                                                }
+                                                Text(
+                                                    text = candidate.appName,
+                                                    fontSize = 12.sp,
+                                                    fontWeight = FontWeight.Medium,
+                                                    maxLines = 1,
+                                                    overflow = TextOverflow.Ellipsis,
+                                                    color = Color.White,
+                                                    fontFamily = JakartaFontFamily,
+                                                    modifier = Modifier.weight(1f)
+                                                )
+                                            }
+                                        }
+                                    }
+                                }
+                            }
+                        }
+
+                        Text(
+                            text = "BUILT-IN PRESETS",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF8A8A8A),
+                            fontFamily = JakartaFontFamily
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        ) {
+                            DisguiseIconPreset.entries
+                                .filter { it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
+                                .forEach { preset ->
+                                    val isPresetSelected = iconPreset == preset
+                                    Surface(
+                                        color = if (isPresetSelected) Color.White else Color(0xFF212121),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                iconPreset = preset
+                                                if (preset.suggestedName.isNotBlank()) {
+                                                    customName = preset.suggestedName
+                                                }
+                                            }
+                                    ) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier
-                                                .fillMaxWidth()
-                                                .clip(RoundedCornerShape(8.dp))
-                                                .clickable {
-                                                    customIconDonorPkg = candidate.packageName
-                                                    iconPreset = DisguiseIconPreset.CLONED_APP
-                                                    customName = candidate.appName
-                                                    customIconBase64 = com.hollow.app.isolation.model.IsolationRuleManager
-                                                        .drawableToBase64Png(candidate.icon, 144)
-                                                    showDonorAppPicker = false
-                                                }
-                                                .padding(6.dp)
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                                         ) {
-                                            val bmp = remember(candidate.packageName, candidate.icon) {
-                                                try {
-                                                    candidate.icon?.toBitmap(64, 64)?.asImageBitmap()
-                                                } catch (_: Exception) {
-                                                    null
-                                                }
-                                            }
-                                            if (bmp != null) {
-                                                Image(
-                                                    bitmap = bmp,
-                                                    contentDescription = candidate.appName,
-                                                    modifier = Modifier
-                                                        .size(28.dp)
-                                                        .clip(RoundedCornerShape(6.dp))
-                                                )
-                                                Spacer(modifier = Modifier.width(8.dp))
-                                            }
+                                            Icon(
+                                                imageVector = presetIconVector(preset),
+                                                contentDescription = null,
+                                                tint = if (isPresetSelected) Color(0xFF090909) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
                                             Text(
-                                                text = candidate.appName,
+                                                text = preset.label,
                                                 fontSize = 12.sp,
-                                                fontWeight = FontWeight.Medium,
-                                                maxLines = 1,
-                                                overflow = TextOverflow.Ellipsis,
-                                                fontFamily = JakartaFontFamily,
-                                                modifier = Modifier.weight(1f)
+                                                fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPresetSelected) Color(0xFF090909) else Color.White,
+                                                fontFamily = JakartaFontFamily
                                             )
                                         }
                                     }
                                 }
-                            }
                         }
-                    }
-
-                    Text(
-                        text = "Or Built-in Icon Presets",
-                        fontWeight = FontWeight.SemiBold,
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
-                    )
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
-                    ) {
-                        DisguiseIconPreset.entries
-                            .filter { it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
-                            .forEach { preset ->
-                                FilterChip(
-                                    selected = iconPreset == preset,
-                                    onClick = {
-                                        iconPreset = preset
-                                        if (preset.suggestedName.isNotBlank()) {
-                                            customName = preset.suggestedName
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = presetIconVector(preset),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(preset.label, fontSize = 12.sp, fontFamily = JakartaFontFamily)
-                                    }
-                                )
-                            }
-                    }
-
-                    HorizontalDivider(color = scheme.outlineVariant)
-
-                    // Spoof in System Settings / App Management List
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Spoof in System Settings (App List)",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "Replaces name and icon inside Android Settings → Apps / App Management.",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                        Switch(
-                            checked = spoofInSettings,
-                            onCheckedChange = { spoofInSettings = it },
-                            modifier = Modifier.testTag("switch_spoof_settings")
-                        )
-                    }
-
-                    // Disguise in SystemUI Recents
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Disguise in SystemUI Recents",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "Shows the spoofed name and icon in the Recents switcher.",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                        Switch(
-                            checked = hideInRecents,
-                            onCheckedChange = { hideInRecents = it }
-                        )
                     }
                 }
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = {
-                    onSave(
-                        mode,
-                        customName,
-                        iconPreset,
-                        hideInRecents,
-                        hideFromPlayStore,
-                        spoofInSettings,
-                        customIconBase64,
-                        customIconDonorPkg
-                    )
-                },
-                colors = ButtonDefaults.buttonColors(containerColor = scheme.primary)
-            ) {
-                Text("Apply Stealth", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+
+            // Section 3: System Stealth & Protection (Solid Cards with Icon & Switch)
+            Text(
+                text = "SYSTEM STEALTH & PROTECTION",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = Color(0xFF8A8A8A),
+                fontFamily = JakartaFontFamily
+            )
+
+            // 1. Hide from Google Play Store
+            SolidStealthToggleCard(
+                icon = Icons.Default.Shield,
+                title = "Hide from Google Play Store",
+                subtitle = "Hides app from Play Store's installed apps list, updates & Play Protect.",
+                checked = hideFromPlayStore,
+                onCheckedChange = { hideFromPlayStore = it }
+            )
+
+            if (mode == LauncherVisibilityMode.DISGUISED) {
+                // 2. Spoof in System Settings (App List)
+                SolidStealthToggleCard(
+                    icon = Icons.Default.Settings,
+                    title = "Spoof in System Settings (App List)",
+                    subtitle = "Replaces name and icon inside Android Settings → Apps / App Management.",
+                    checked = spoofInSettings,
+                    onCheckedChange = { spoofInSettings = it }
+                )
+
+                // 3. Disguise in SystemUI Recents
+                SolidStealthToggleCard(
+                    icon = Icons.Filled.PhoneAndroid,
+                    title = "Disguise in SystemUI Recents",
+                    subtitle = "Shows the spoofed name and icon in the multitasking Recents switcher.",
+                    checked = hideInRecents,
+                    onCheckedChange = { hideInRecents = it }
+                )
             }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", fontFamily = JakartaFontFamily)
+
+            // Action Buttons (Full width, solid styling)
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
+            ) {
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Color(0xFF2B2B2B)),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = {
+                        onSave(
+                            mode,
+                            customName,
+                            iconPreset,
+                            hideInRecents,
+                            hideFromPlayStore,
+                            spoofInSettings,
+                            customIconBase64,
+                            customIconDonorPkg
+                        )
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF090909)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Apply Stealth", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
         }
-    )
+    }
 }
 
+@Composable
+private fun SolidStealthToggleCard(
+    icon: ImageVector,
+    title: String,
+    subtitle: String,
+    checked: Boolean,
+    onCheckedChange: (Boolean) -> Unit
+) {
+    Card(
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, Color(0xFF212121)),
+        modifier = Modifier
+            .fillMaxWidth()
+            .clip(RoundedCornerShape(20.dp))
+            .clickable { onCheckedChange(!checked) }
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+        ) {
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(12.dp))
+                    .background(Color(0xFF212121))
+            ) {
+                Icon(
+                    imageVector = icon,
+                    contentDescription = null,
+                    tint = Color.White,
+                    modifier = Modifier.size(22.dp)
+                )
+            }
+            Spacer(modifier = Modifier.width(14.dp))
+            Column(modifier = Modifier.weight(1f)) {
+                Text(
+                    text = title,
+                    fontSize = 14.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    fontFamily = JakartaFontFamily
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 11.5.sp,
+                    lineHeight = 15.sp,
+                    color = Color(0xFF8A8A8A),
+                    fontFamily = JakartaFontFamily
+                )
+            }
+            Spacer(modifier = Modifier.width(8.dp))
+            Switch(
+                checked = checked,
+                onCheckedChange = onCheckedChange,
+                colors = SwitchDefaults.colors(
+                    checkedThumbColor = Color(0xFF090909),
+                    checkedTrackColor = Color.White,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0xFF212121),
+                    uncheckedBorderColor = Color(0xFF333333)
+                )
+            )
+        }
+    }
+}
+
+@OptIn(ExperimentalMaterial3Api::class)
 @Composable
 internal fun HollowSelfStealthDialog(
     currentMode: LauncherVisibilityMode,
@@ -1253,7 +1461,7 @@ internal fun HollowSelfStealthDialog(
     onDismiss: () -> Unit,
     onSave: (LauncherVisibilityMode, String, DisguiseIconPreset, Boolean, String, String, Boolean) -> Unit
 ) {
-    val scheme = MaterialTheme.colorScheme
+    val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember { mutableStateOf(currentMode) }
     var customName by remember { mutableStateOf(currentCustomName) }
     var iconPreset by remember { mutableStateOf(currentIconPreset) }
@@ -1275,198 +1483,371 @@ internal fun HollowSelfStealthDialog(
         }
     }
 
-    AlertDialog(
+    val quickSuggestions = listOf("Calculator", "Notes", "Calendar", "Clock", "Weather", "System Service")
+
+    ModalBottomSheet(
         onDismissRequest = onDismiss,
-        title = {
-            Column {
-                Text(
-                    text = "Hollow Stealth & SystemUI Entry",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    fontFamily = JakartaFontFamily
-                )
-                Text(
-                    text = "Hide or disguise Hollow itself and open it directly from SystemUI",
-                    fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily
-                )
-            }
-        },
-        text = {
-            Column(
+        sheetState = sheetState,
+        containerColor = Color(0xFF090909),
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        dragHandle = {
+            Box(
                 modifier = Modifier
-                    .fillMaxWidth()
-                    .verticalScroll(rememberScrollState()),
-                verticalArrangement = Arrangement.spacedBy(10.dp)
+                    .padding(top = 12.dp, bottom = 8.dp)
+                    .size(width = 38.dp, height = 4.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF2B2B2B))
+            )
+        }
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 18.dp)
+                .verticalScroll(rememberScrollState()),
+            verticalArrangement = Arrangement.spacedBy(14.dp)
+        ) {
+            // Header: Icon, Title "Hollow Stealth", and Close Button
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.fillMaxWidth()
             ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(44.dp)
+                        .clip(RoundedCornerShape(12.dp))
+                        .background(Color(0xFF212121))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = Color.White,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Column(modifier = Modifier.weight(1f)) {
+                    Text(
+                        text = "Hollow Stealth",
+                        fontSize = 18.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        fontFamily = JakartaFontFamily
+                    )
+                    Spacer(modifier = Modifier.height(2.dp))
+                    Text(
+                        text = "Hide or disguise Hollow and unlock via SystemUI",
+                        fontSize = 12.sp,
+                        color = Color(0xFF8A8A8A),
+                        fontFamily = JakartaFontFamily,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+
+                IconButton(
+                    onClick = onDismiss,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1E1E1E))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Clear,
+                        contentDescription = "Close",
+                        tint = Color(0xFF8A8A8A),
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+            }
+
+            // SystemUI Emergency Trigger Card
+            SolidStealthToggleCard(
+                icon = Icons.Default.Tune,
+                title = "Direct SystemUI Trigger",
+                subtitle = "Long-press the Date in SystemUI Quick Settings, tap 'Quick Calc' tile, or dial *#*#465569#*#* to open Hollow when hidden.",
+                checked = sysUiTrigger,
+                onCheckedChange = { sysUiTrigger = it }
+            )
+
+            // Section 1: Visibility Modes (Solid Bento Cards)
+            Text(
+                text = "VISIBILITY MODE",
+                fontSize = 10.5.sp,
+                fontWeight = FontWeight.Bold,
+                letterSpacing = 0.8.sp,
+                color = Color(0xFF8A8A8A),
+                fontFamily = JakartaFontFamily
+            )
+
+            LauncherVisibilityMode.entries.forEach { option ->
+                val isSelected = mode == option
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(14.dp),
-                    modifier = Modifier.fillMaxWidth()
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(
+                        width = if (isSelected) 1.5.dp else 1.dp,
+                        color = if (isSelected) Color.White else Color(0xFF212121)
+                    ),
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .clip(RoundedCornerShape(20.dp))
+                        .clickable { mode = option }
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.padding(12.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
                     ) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(12.dp))
+                                .background(if (isSelected) Color.White else Color(0xFF212121))
+                        ) {
+                            Icon(
+                                imageVector = when (option) {
+                                    LauncherVisibilityMode.VISIBLE -> Icons.Default.Visibility
+                                    LauncherVisibilityMode.DISGUISED -> Icons.Default.Calculate
+                                    LauncherVisibilityMode.HIDDEN -> Icons.Default.VisibilityOff
+                                },
+                                contentDescription = null,
+                                tint = if (isSelected) Color(0xFF090909) else Color.White,
+                                modifier = Modifier.size(22.dp)
+                            )
+                        }
+
+                        Spacer(modifier = Modifier.width(14.dp))
+
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
-                                text = "Direct SystemUI Trigger",
+                                text = option.title,
                                 fontWeight = FontWeight.Bold,
-                                fontSize = 13.sp,
+                                fontSize = 14.5.sp,
+                                color = Color.White,
                                 fontFamily = JakartaFontFamily
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = "Long-press the Date in SystemUI Quick Settings, tap 'Quick Calc' tile, or dial *#*#465569#*#* to open Hollow when hidden.",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
+                                text = option.description,
+                                fontSize = 11.5.sp,
+                                lineHeight = 15.sp,
+                                color = Color(0xFF8A8A8A),
                                 fontFamily = JakartaFontFamily
                             )
                         }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = sysUiTrigger,
-                            onCheckedChange = { sysUiTrigger = it }
-                        )
-                    }
-                }
 
-                LauncherVisibilityMode.entries.forEach { option ->
-                    Card(
-                        colors = CardDefaults.cardColors(
-                            containerColor = if (mode == option) scheme.primaryContainer.copy(alpha = 0.35f)
-                            else scheme.surfaceContainerLow
-                        ),
-                        shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(
-                            1.dp,
-                            if (mode == option) scheme.primary else scheme.outlineVariant
-                        ),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .clickable { mode = option }
-                    ) {
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(12.dp)
-                        ) {
-                            RadioButton(
-                                selected = mode == option,
-                                onClick = { mode = option }
-                            )
+                        if (isSelected) {
                             Spacer(modifier = Modifier.width(8.dp))
-                            Column(modifier = Modifier.weight(1f)) {
-                                Text(
-                                    text = option.title,
-                                    fontWeight = FontWeight.Bold,
-                                    fontSize = 14.sp,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = option.description,
-                                    fontSize = 11.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    fontFamily = JakartaFontFamily
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(24.dp)
+                                    .clip(CircleShape)
+                                    .background(Color.White)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Check,
+                                    contentDescription = null,
+                                    tint = Color(0xFF090909),
+                                    modifier = Modifier.size(16.dp)
                                 )
                             }
                         }
                     }
                 }
+            }
 
-                if (mode == LauncherVisibilityMode.DISGUISED) {
-                    OutlinedTextField(
-                        value = customName,
-                        onValueChange = { customName = it },
-                        label = { Text("Custom Name for Hollow in Launchers & Settings") },
-                        singleLine = true,
-                        shape = RoundedCornerShape(12.dp),
-                        modifier = Modifier.fillMaxWidth()
-                    )
-
-                    if (onDecodeImageUri != null) {
-                        FilledTonalButton(
-                            onClick = { imagePickerLauncher.launch("image/*") },
-                            shape = RoundedCornerShape(12.dp),
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
-                            Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Pick Custom Icon Image from Gallery", fontSize = 12.sp, fontFamily = JakartaFontFamily)
-                        }
-                    }
-
-                    Row(
-                        horizontalArrangement = Arrangement.spacedBy(8.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState())
+            // Section 2: Disguise Options (when DISGUISED)
+            if (mode == LauncherVisibilityMode.DISGUISED) {
+                Card(
+                    colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                    shape = RoundedCornerShape(20.dp),
+                    border = BorderStroke(1.dp, Color(0xFF212121)),
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Column(
+                        modifier = Modifier.padding(16.dp),
+                        verticalArrangement = Arrangement.spacedBy(12.dp)
                     ) {
-                        DisguiseIconPreset.entries
-                            .filter { it != DisguiseIconPreset.DEFAULT && it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
-                            .forEach { preset ->
-                                FilterChip(
-                                    selected = iconPreset == preset,
-                                    onClick = {
-                                        iconPreset = preset
-                                        if (preset.suggestedName.isNotBlank()) {
-                                            customName = preset.suggestedName
-                                        }
-                                    },
-                                    leadingIcon = {
-                                        Icon(
-                                            imageVector = presetIconVector(preset),
-                                            contentDescription = null,
-                                            modifier = Modifier.size(16.dp)
-                                        )
-                                    },
-                                    label = {
-                                        Text(preset.label, fontSize = 12.sp, fontFamily = JakartaFontFamily)
-                                    }
-                                )
-                            }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Spoof Hollow in System Settings",
-                                fontWeight = FontWeight.SemiBold,
-                                fontSize = 13.sp,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "Also disguises Hollow inside Settings → Apps.",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                        Switch(
-                            checked = spoofSettings,
-                            onCheckedChange = { spoofSettings = it }
+                        Text(
+                            text = "CUSTOM APP NAME",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF8A8A8A),
+                            fontFamily = JakartaFontFamily
                         )
+
+                        OutlinedTextField(
+                            value = customName,
+                            onValueChange = { customName = it },
+                            placeholder = { Text("e.g. Calculator, Notes", color = Color(0xFF555555), fontSize = 13.sp) },
+                            singleLine = true,
+                            shape = RoundedCornerShape(14.dp),
+                            colors = OutlinedTextFieldDefaults.colors(
+                                focusedBorderColor = Color.White,
+                                unfocusedBorderColor = Color(0xFF2B2B2B),
+                                focusedContainerColor = Color(0xFF1A1A1A),
+                                unfocusedContainerColor = Color(0xFF1A1A1A),
+                                focusedTextColor = Color.White,
+                                unfocusedTextColor = Color.White
+                            ),
+                            modifier = Modifier.fillMaxWidth()
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(6.dp),
+                            modifier = Modifier
+                                .fillMaxWidth()
+                                .horizontalScroll(rememberScrollState())
+                        ) {
+                            quickSuggestions.forEach { presetName ->
+                                val isChosen = customName.equals(presetName, ignoreCase = true)
+                                Surface(
+                                    color = if (isChosen) Color.White else Color(0xFF212121),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable { customName = presetName }
+                                ) {
+                                    Text(
+                                        text = presetName,
+                                        fontSize = 11.5.sp,
+                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
+                                        color = if (isChosen) Color(0xFF090909) else Color(0xFFCCCCCC),
+                                        fontFamily = JakartaFontFamily,
+                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+
+                        if (onDecodeImageUri != null) {
+                            HorizontalDivider(color = Color(0xFF212121))
+
+                            Text(
+                                text = "CUSTOM ICON",
+                                fontSize = 10.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                letterSpacing = 0.8.sp,
+                                color = Color(0xFF8A8A8A),
+                                fontFamily = JakartaFontFamily
+                            )
+
+                            Button(
+                                onClick = { imagePickerLauncher.launch("image/*") },
+                                shape = RoundedCornerShape(12.dp),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color.White else Color(0xFF212121),
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color(0xFF090909) else Color.White
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Icon(Icons.Default.Image, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Pick Custom Icon from Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                            }
+                        }
+
+                        Text(
+                            text = "BUILT-IN PRESETS",
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 0.8.sp,
+                            color = Color(0xFF8A8A8A),
+                            fontFamily = JakartaFontFamily
+                        )
+
+                        Row(
+                            horizontalArrangement = Arrangement.spacedBy(8.dp),
+                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
+                        ) {
+                            DisguiseIconPreset.entries
+                                .filter { it != DisguiseIconPreset.DEFAULT && it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
+                                .forEach { preset ->
+                                    val isPresetSelected = iconPreset == preset
+                                    Surface(
+                                        color = if (isPresetSelected) Color.White else Color(0xFF212121),
+                                        shape = RoundedCornerShape(50),
+                                        modifier = Modifier
+                                            .clip(RoundedCornerShape(50))
+                                            .clickable {
+                                                iconPreset = preset
+                                                if (preset.suggestedName.isNotBlank()) {
+                                                    customName = preset.suggestedName
+                                                }
+                                            }
+                                    ) {
+                                        Row(
+                                            verticalAlignment = Alignment.CenterVertically,
+                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
+                                        ) {
+                                            Icon(
+                                                imageVector = presetIconVector(preset),
+                                                contentDescription = null,
+                                                tint = if (isPresetSelected) Color(0xFF090909) else Color.White,
+                                                modifier = Modifier.size(14.dp)
+                                            )
+                                            Spacer(modifier = Modifier.width(6.dp))
+                                            Text(
+                                                text = preset.label,
+                                                fontSize = 12.sp,
+                                                fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
+                                                color = if (isPresetSelected) Color(0xFF090909) else Color.White,
+                                                fontFamily = JakartaFontFamily
+                                            )
+                                        }
+                                    }
+                                }
+                        }
                     }
                 }
+
+                SolidStealthToggleCard(
+                    icon = Icons.Default.Settings,
+                    title = "Spoof in System Settings",
+                    subtitle = "Also disguises Hollow inside Settings → Apps.",
+                    checked = spoofSettings,
+                    onCheckedChange = { spoofSettings = it }
+                )
             }
-        },
-        confirmButton = {
-            Button(
-                onClick = { onSave(mode, customName, iconPreset, sysUiTrigger, customIconB64, donorPkg, spoofSettings) }
+
+            // Action Buttons
+            Row(
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(top = 6.dp, bottom = 28.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                Text("Save", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-            }
-        },
-        dismissButton = {
-            TextButton(onClick = onDismiss) {
-                Text("Cancel", fontFamily = JakartaFontFamily)
+                OutlinedButton(
+                    onClick = onDismiss,
+                    shape = RoundedCornerShape(50),
+                    border = BorderStroke(1.dp, Color(0xFF2B2B2B)),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                ) {
+                    Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
+                }
+
+                Button(
+                    onClick = { onSave(mode, customName, iconPreset, sysUiTrigger, customIconB64, donorPkg, spoofSettings) },
+                    shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = Color.White,
+                        contentColor = Color(0xFF090909)
+                    ),
+                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text("Save Stealth", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold, fontSize = 14.sp)
+                }
             }
         }
-    )
+    }
 }
 
 private fun decodeBase64ToImageBitmap(b64: String): ImageBitmap? {
