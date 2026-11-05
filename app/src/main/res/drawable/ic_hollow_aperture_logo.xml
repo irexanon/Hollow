@@ -1,0 +1,62 @@
+<?xml version="1.0" encoding="utf-8"?>
+<vector xmlns:android="http://schemas.android.com/apk/res/android"
+    android:width="28dp"
+    android:height="28dp"
+    android:viewportWidth="100"
+    android:viewportHeight="100">
+
+    <!-- Solid White Outer Circle -->
+    <path
+        android:fillColor="#FFFFFF"
+        android:pathData="M50,50m-48,0a48,48 0,1,1 96,0a48,48 0,1,1 -96,0" />
+
+    <!-- Inner Dashed Ring (8 crisp segments in #09090B, radius 24, strokeWidth 5.5) -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M74,50 A24,24 0 0,1 70.78,62" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M66.97,66.97 A24,24 0 0,1 56.21,73.18" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M50,74 A24,24 0 0,1 38,70.78" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M33.03,66.97 A24,24 0 0,1 26.82,56.21" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M26,50 A24,24 0 0,1 29.22,38" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M33.03,33.03 A24,24 0 0,1 43.79,26.82" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M50,26 A24,24 0 0,1 62,29.22" />
+
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="5.5"
+        android:strokeLineCap="round"
+        android:pathData="M66.97,33.03 A24,24 0 0,1 73.18,43.79" />
+
+</vector>

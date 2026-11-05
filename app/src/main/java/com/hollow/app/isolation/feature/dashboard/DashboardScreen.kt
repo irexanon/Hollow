@@ -113,16 +113,16 @@ fun DashboardScreen(
             )
         }
 
-        // Section Label: Core Protection Modules (v1 Beta)
+        // Section Label: Core Protection Modules
         item(key = "section_core_modules") {
             Text(
                 text = "CORE MODULES",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                color = scheme.onSurfaceVariant,
+                letterSpacing = 0.88.sp,
+                color = Color(0xFF888888),
                 fontFamily = JakartaFontFamily,
-                modifier = Modifier.padding(top = 2.dp, start = 2.dp)
+                modifier = Modifier.padding(top = 12.dp, start = 2.dp, bottom = 2.dp)
             )
         }
 
@@ -190,7 +190,7 @@ fun DashboardScreen(
                         isVpnOn && activeServer != null ->
                             "[${activeServer.countryCode}] $routedAppsCount Routed"
                         activeServer != null ->
-                            "${activeServer.name} ready"
+                            "${activeServer.protocol.name} • ${activeServer.host}"
                         else ->
                             "Import VLESS / VMess"
                     },
@@ -209,22 +209,22 @@ fun DashboardScreen(
                 text = "AUDIT & SECURITY LOGS",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
-                letterSpacing = 0.8.sp,
-                color = scheme.onSurfaceVariant,
+                letterSpacing = 0.88.sp,
+                color = Color(0xFF888888),
                 fontFamily = JakartaFontFamily,
-                modifier = Modifier.padding(top = 4.dp, start = 2.dp)
+                modifier = Modifier.padding(top = 12.dp, start = 2.dp, bottom = 2.dp)
             )
         }
 
-        // Horizontal Activity Log Action Card (Solid surface)
+        // Horizontal Activity Log Action Card (bg-cardBg #131313, rounded-[1.75rem] 28.dp)
         item(key = "card_activity_log") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(22.dp),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                shape = RoundedCornerShape(28.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .clip(RoundedCornerShape(22.dp))
+                    .clip(RoundedCornerShape(28.dp))
                     .clickable { onNavigateToAudit() }
                     .testTag("dashboard_activity_log_card")
             ) {
@@ -232,44 +232,44 @@ fun DashboardScreen(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 16.dp)
+                        .padding(16.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(scheme.surfaceContainerHigh)
+                            .background(Color(0xFF212121))
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
                             contentDescription = "Activity Log",
-                            tint = scheme.onSurface,
+                            tint = Color.White,
                             modifier = Modifier.size(24.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(16.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "Activity Log",
-                                fontSize = 15.sp,
+                                fontSize = 17.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
+                                color = Color.White,
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
-                                    .clip(RoundedCornerShape(50))
-                                    .background(scheme.surfaceContainerHigh)
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(Color(0xFF212121))
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "${recentLogs.size} events",
                                     fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.onSurfaceVariant,
+                                    fontWeight = FontWeight.Medium,
+                                    color = Color(0xFF8A8A8A),
                                     fontFamily = JakartaFontFamily
                                 )
                             }
@@ -277,8 +277,8 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (recentLogs.isEmpty()) "Live security audit trail is clear" else "Tap to inspect intercepted events & timestamps",
-                            fontSize = 12.sp,
-                            color = scheme.onSurfaceVariant,
+                            fontSize = 13.sp,
+                            color = Color(0xFF8A8A8A),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontFamily = JakartaFontFamily
@@ -288,8 +288,8 @@ fun DashboardScreen(
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = "Open Activity Log",
-                        tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
+                        tint = Color(0xFF8A8A8A),
+                        modifier = Modifier.size(16.dp)
                     )
                 }
             }
@@ -518,37 +518,38 @@ private fun BentoModuleTile(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(22.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        shape = RoundedCornerShape(28.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(22.dp))
+            .height(140.dp)
+            .clip(RoundedCornerShape(28.dp))
             .clickable { onClick() }
             .testTag(testTag)
     ) {
         Column(
+            verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
-                .fillMaxWidth()
+                .fillMaxSize()
                 .padding(16.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.CenterVertically,
+                verticalAlignment = Alignment.Top,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(42.dp)
-                        .clip(RoundedCornerShape(13.dp))
-                        .background(scheme.surfaceContainerHigh)
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(16.dp))
+                        .background(Color(0xFF212121))
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = scheme.onSurface,
+                        tint = Color.White,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -557,48 +558,48 @@ private fun BentoModuleTile(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(scheme.surfaceContainerHigh)
+                        .background(Color(0xFF212121))
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = badgeText,
-                            fontSize = 11.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurfaceVariant,
+                            color = Color(0xFF8A8A8A),
                             fontFamily = JakartaFontFamily
                         )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        Spacer(modifier = Modifier.width(4.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(15.dp)
+                            tint = Color(0xFF8A8A8A),
+                            modifier = Modifier.size(12.dp)
                         )
                     }
                 }
             }
 
-            Spacer(modifier = Modifier.height(18.dp))
-
-            Text(
-                text = title,
-                fontSize = 16.sp,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontFamily = JakartaFontFamily
-            )
-            Spacer(modifier = Modifier.height(3.dp))
-            Text(
-                text = subtitle,
-                fontSize = 12.sp,
-                color = scheme.onSurfaceVariant,
-                maxLines = 1,
-                overflow = TextOverflow.Ellipsis,
-                fontFamily = JakartaFontFamily
-            )
+            Column {
+                Text(
+                    text = title,
+                    fontSize = 17.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = Color.White,
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontFamily = JakartaFontFamily
+                )
+                Spacer(modifier = Modifier.height(2.dp))
+                Text(
+                    text = subtitle,
+                    fontSize = 13.sp,
+                    color = Color(0xFF8A8A8A),
+                    maxLines = 1,
+                    overflow = TextOverflow.Ellipsis,
+                    fontFamily = JakartaFontFamily
+                )
+            }
         }
     }
 }
