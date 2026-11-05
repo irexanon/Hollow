@@ -21,6 +21,7 @@ class DashboardViewModel(
 
     val isLsposedActive: StateFlow<Boolean> = settingsRepository.isLsposedActive
     val isRootActive: StateFlow<Boolean> = settingsRepository.isRootActive
+    val isCheckingDiagnostics: StateFlow<Boolean> = settingsRepository.isCheckingDiagnostics
     val settings: StateFlow<AppSettings> = settingsRepository.settings
     val statusMessage: StateFlow<String?> = settingsRepository.statusMessage
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps

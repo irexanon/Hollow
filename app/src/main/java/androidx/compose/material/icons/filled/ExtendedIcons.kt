@@ -417,3 +417,17 @@ val Icons.Filled.VisibilityOff: ImageVector
         }
     }.also { _visibilityOff = it }
 private var _visibilityOff: ImageVector? = null
+
+val Icons.Filled.ErrorOutline: ImageVector
+    get() = _errorOutline ?: materialIcon(name = "Filled.ErrorOutline") {
+        materialPath {
+            moveTo(11f, 15f); horizontalLineToRelative(2f); verticalLineToRelative(2f); horizontalLineToRelative(-2f); close()
+            moveTo(11f, 7f); horizontalLineToRelative(2f); verticalLineToRelative(6f); horizontalLineToRelative(-2f); close()
+            moveTo(11.99f, 2f); curveTo(6.47f, 2f, 2f, 6.48f, 2f, 12f); reflectiveCurveToRelative(4.47f, 10f, 9.99f, 10f)
+            curveTo(17.52f, 22f, 22f, 17.52f, 22f, 12f); reflectiveCurveTo(17.52f, 2f, 11.99f, 2f); close()
+            moveTo(12f, 20f); curveToRelative(-4.42f, 0f, -8f, -3.58f, -8f, -8f); reflectiveCurveToRelative(3.58f, -8f, 8f, -8f)
+            reflectiveCurveToRelative(8f, 3.58f, 8f, 8f); reflectiveCurveToRelative(-3.58f, 8f, -8f, 8f); close()
+        }
+    }.also { _errorOutline = it }
+private var _errorOutline: ImageVector? = null
+

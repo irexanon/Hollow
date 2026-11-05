@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GpsFixed
 import androidx.compose.material.icons.filled.History
@@ -31,6 +32,7 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Terminal
 import androidx.compose.material.icons.filled.VisibilityOff
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.Button
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
@@ -68,6 +70,13 @@ import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.util.friendlyPathSummary
 import com.hollow.app.ui.theme.JakartaFontFamily
 
+import androidx.compose.runtime.DisposableEffect
+import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalLifecycleOwner
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import kotlinx.coroutines.delay
+
 @Composable
 fun DashboardScreen(
     viewModel: DashboardViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -81,6 +90,7 @@ fun DashboardScreen(
     val scheme = MaterialTheme.colorScheme
     val isLsposedActive by viewModel.isLsposedActive.collectAsState()
     val isRootActive by viewModel.isRootActive.collectAsState()
+    val isCheckingDiagnostics by viewModel.isCheckingDiagnostics.collectAsState()
     val hiddenOrDisguisedCount by viewModel.hiddenOrDisguisedCount.collectAsState()
     val identitySpoofedCount by viewModel.identitySpoofedCount.collectAsState()
     val locationSpoofedCount by viewModel.locationSpoofedCount.collectAsState()
@@ -97,6 +107,28 @@ fun DashboardScreen(
 
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
 
+    // Live Detection 1: Immediately re-check Root & LSPosed whenever the user returns to the app (ON_RESUME)
+    val lifecycleOwner = LocalLifecycleOwner.current
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_RESUME) {
+                viewModel.refreshDiagnostics()
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    // Live Detection 2: Periodic background heartbeat every 6 seconds while Dashboard is visible
+    LaunchedEffect(Unit) {
+        while (true) {
+            delay(6000L)
+            viewModel.refreshDiagnostics()
+        }
+    }
+
     LazyColumn(
         modifier = Modifier
             .fillMaxSize()
@@ -109,24 +141,26 @@ fun DashboardScreen(
             LsposedStatusBanner(
                 isLsposedActive = isLsposedActive,
                 isRootActive = isRootActive,
-                onToggle = { showDiagnosticsSheet = true }
+                isChecking = isCheckingDiagnostics,
+                onToggle = { showDiagnosticsSheet = true },
+                onRefresh = { viewModel.refreshDiagnostics() }
             )
         }
 
-        // Section Label: Core Protection Modules
+        // Section Label: Modules
         item(key = "section_core_modules") {
             Text(
-                text = "CORE MODULES",
+                text = "MODULES",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.88.sp,
                 color = Color(0xFF888888),
                 fontFamily = JakartaFontFamily,
-                modifier = Modifier.padding(top = 12.dp, start = 2.dp, bottom = 2.dp)
+                modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp)
             )
         }
 
-        // Bento Row 1: Hide App & Privacy/Identity (2 cards side-by-side)
+        // Bento Row 1: Hide App & Identity (2 cards side-by-side)
         item(key = "bento_row_1") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -147,7 +181,7 @@ fun DashboardScreen(
                 )
 
                 BentoModuleTile(
-                    title = "Privacy & Identity",
+                    title = "Identity",
                     subtitle = if (identitySpoofedCount == 0) {
                         "IMEI, Android ID & Build spoof"
                     } else {
@@ -162,7 +196,7 @@ fun DashboardScreen(
             }
         }
 
-        // Bento Row 2: Virtual GPS & V2Ray/Proxy Core (2 cards side-by-side)
+        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 cards side-by-side)
         item(key = "bento_row_2") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
@@ -183,7 +217,7 @@ fun DashboardScreen(
                 )
 
                 BentoModuleTile(
-                    title = "V2Ray & Proxy",
+                    title = "VPN & Proxy",
                     subtitle = when {
                         isVpnOn && activeServer != null && settings.connectWholeDevice ->
                             "[${activeServer.countryCode}] Whole Device"
@@ -203,20 +237,20 @@ fun DashboardScreen(
             }
         }
 
-        // Section Label: Audit & Activity
+        // Section Label: Logs
         item(key = "section_audit_logs") {
             Text(
-                text = "AUDIT & SECURITY LOGS",
+                text = "LOGS",
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.88.sp,
                 color = Color(0xFF888888),
                 fontFamily = JakartaFontFamily,
-                modifier = Modifier.padding(top = 12.dp, start = 2.dp, bottom = 2.dp)
+                modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp)
             )
         }
 
-        // Horizontal Activity Log Action Card (bg-cardBg #131313, rounded-[1.75rem] 28.dp)
+        // Horizontal Logs Action Card (bg-cardBg #131313, rounded-[1.75rem] 28.dp)
         item(key = "card_activity_log") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
@@ -237,23 +271,23 @@ fun DashboardScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(48.dp)
+                            .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
                             .background(Color(0xFF212121))
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
-                            contentDescription = "Activity Log",
+                            contentDescription = "Logs",
                             tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                            modifier = Modifier.size(22.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(16.dp))
+                    Spacer(modifier = Modifier.width(14.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
-                                text = "Activity Log",
-                                fontSize = 17.sp,
+                                text = "Logs",
+                                fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = Color.White,
                                 fontFamily = JakartaFontFamily
@@ -277,7 +311,7 @@ fun DashboardScreen(
                         Spacer(modifier = Modifier.height(2.dp))
                         Text(
                             text = if (recentLogs.isEmpty()) "Live security audit trail is clear" else "Tap to inspect intercepted events & timestamps",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             color = Color(0xFF8A8A8A),
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
@@ -287,7 +321,7 @@ fun DashboardScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
-                        contentDescription = "Open Activity Log",
+                        contentDescription = "Open Logs",
                         tint = Color(0xFF8A8A8A),
                         modifier = Modifier.size(16.dp)
                     )
@@ -303,6 +337,7 @@ fun DashboardScreen(
     if (showDiagnosticsSheet) {
         LsposedDiagnosticsBottomSheet(
             isLsposedActive = isLsposedActive,
+            isRootActive = isRootActive,
             rootStatus = rootStatus,
             hookStatusSummary = hookStatus.summary,
             hookVersion = hookStatus.hookVersion,
@@ -320,6 +355,7 @@ fun DashboardScreen(
 @Composable
 private fun LsposedDiagnosticsBottomSheet(
     isLsposedActive: Boolean,
+    isRootActive: Boolean,
     rootStatus: String,
     hookStatusSummary: String,
     hookVersion: Int,
@@ -331,10 +367,29 @@ private fun LsposedDiagnosticsBottomSheet(
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isFullyActive = isLsposedActive && isRootActive
+    val isPartialActive = isLsposedActive || isRootActive
+
+    val headerIcon = when {
+        isFullyActive -> Icons.Default.CheckCircle
+        isPartialActive -> Icons.Default.Warning
+        else -> Icons.Default.ErrorOutline
+    }
+    val headerIconTint = when {
+        isFullyActive -> Color(0xFF26AF6D)
+        isPartialActive -> Color(0xFFFBBF24)
+        else -> Color(0xFFF87171)
+    }
+    val headerIconBg = when {
+        isFullyActive -> Color(0xFF0E1E16)
+        isPartialActive -> Color(0xFF281F11)
+        else -> Color(0xFF2A1414)
+    }
+
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = scheme.surface,
+        containerColor = Color(0xFF131313),
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -351,30 +406,40 @@ private fun LsposedDiagnosticsBottomSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(46.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(if (isLsposedActive) scheme.primary.copy(alpha = 0.14f) else scheme.surfaceContainerHigh)
+                        .background(headerIconBg)
                 ) {
                     Icon(
-                        imageVector = if (isLsposedActive) Icons.Default.CheckCircle else Icons.Default.Shield,
+                        imageVector = headerIcon,
                         contentDescription = null,
-                        tint = if (isLsposedActive) scheme.primary else scheme.onSurfaceVariant,
+                        tint = headerIconTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(14.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
-                        text = "Framework & Root Security",
+                        text = when {
+                            isFullyActive -> "Root & LSPosed Active"
+                            isRootActive && !isLsposedActive -> "LSPosed Module Inactive"
+                            !isRootActive && isLsposedActive -> "Root Access Missing"
+                            else -> "Root & LSPosed Inactive"
+                        },
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily,
-                        color = scheme.onSurface
+                        color = Color.White
                     )
                     Text(
-                        text = if (isLsposedActive) "Root & hooks active • Full protection" else "Standard mode • Ready to isolate apps",
+                        text = when {
+                            isFullyActive -> "All hooks & root privileges verified"
+                            isRootActive && !isLsposedActive -> "Enable Hollow in LSPosed Manager & reboot"
+                            !isRootActive && isLsposedActive -> "Grant Superuser access in Magisk / KernelSU"
+                            else -> "Activate Root & enable Hollow in LSPosed"
+                        },
                         fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
+                        color = headerIconTint,
                         fontFamily = JakartaFontFamily
                     )
                 }
@@ -382,16 +447,20 @@ private fun LsposedDiagnosticsBottomSheet(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Refresh Diagnostics",
-                        tint = scheme.onSurfaceVariant
+                        tint = Color(0xFF8A8A8A)
                     )
                 }
             }
 
             // Diagnostic Card 1: Root & SU
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+                border = BorderStroke(
+                    1.dp,
+                    if (isRootActive) Color(0xFF26AF6D).copy(alpha = 0.35f)
+                    else Color(0xFFEF4444).copy(alpha = 0.40f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -400,61 +469,96 @@ private fun LsposedDiagnosticsBottomSheet(
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "ROOT PRIVILEGES",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
+                        Row(verticalAlignment = Alignment.CenterVertically) {
+                            Icon(
+                                imageVector = if (isRootActive) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                                contentDescription = null,
+                                tint = if (isRootActive) Color(0xFF26AF6D) else Color(0xFFF87171),
+                                modifier = Modifier.size(16.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isRootActive) "ROOT ACTIVE" else "ROOT NOT ACTIVE",
+                                fontSize = 11.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = if (isRootActive) Color(0xFF26AF6D) else Color(0xFFF87171),
+                                fontFamily = JakartaFontFamily
+                            )
+                        }
                         Button(
                             onClick = onTestRoot,
                             shape = RoundedCornerShape(50),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier.height(30.dp)
                         ) {
-                            Text("Test Root", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                            Text("Request Root", fontSize = 11.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
                         }
                     }
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = rootStatus,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                        color = Color.White,
                         fontFamily = JakartaFontFamily
                     )
+                    if (!isRootActive) {
+                        Spacer(modifier = Modifier.height(2.dp))
+                        Text(
+                            text = "Tap 'Request Root' or enable Superuser for Hollow in Magisk / KernelSU / APatch.",
+                            fontSize = 11.5.sp,
+                            color = Color(0xFF8A8A8A),
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
                 }
             }
 
             // Diagnostic Card 2: LSPosed Module Status
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
                 shape = RoundedCornerShape(18.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
+                border = BorderStroke(
+                    1.dp,
+                    if (isLsposedActive) Color(0xFF26AF6D).copy(alpha = 0.35f)
+                    else Color(0xFFEF4444).copy(alpha = 0.40f)
+                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
-                    Text(
-                        text = "LSPOSED / VECTOR HOOKS",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Spacer(modifier = Modifier.height(4.dp))
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        Icon(
+                            imageVector = if (isLsposedActive) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
+                            contentDescription = null,
+                            tint = if (isLsposedActive) Color(0xFF26AF6D) else Color(0xFFF87171),
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = if (isLsposedActive) "LSPOSED MODULE ACTIVE" else "LSPOSED MODULE NOT ACTIVE",
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.Bold,
+                            color = if (isLsposedActive) Color(0xFF26AF6D) else Color(0xFFF87171),
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
+                    Spacer(modifier = Modifier.height(6.dp))
                     Text(
                         text = hookStatusSummary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
+                        color = Color.White,
                         fontFamily = JakartaFontFamily
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(3.dp))
                     Text(
-                        text = "Module Spec v$hookVersion • IPC & SharedPreferences Bridge",
-                        fontSize = 11.sp,
-                        color = scheme.onSurfaceVariant,
+                        text = if (isLsposedActive) {
+                            "Module Spec v$hookVersion • IPC & SharedPreferences Bridge Active"
+                        } else {
+                            "How to activate: Open LSPosed Manager → Modules → Enable 'Hollow' → Select System Framework & target apps → Reboot."
+                        },
+                        fontSize = 11.5.sp,
+                        color = Color(0xFF8A8A8A),
                         fontFamily = JakartaFontFamily
                     )
                 }
@@ -462,7 +566,7 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 3: SELinux & Mounts
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
+                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth()
@@ -478,7 +582,7 @@ private fun LsposedDiagnosticsBottomSheet(
                                 text = "SYSTEM NAMESPACES",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = scheme.onSurfaceVariant,
+                                color = Color(0xFF8A8A8A),
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -486,7 +590,7 @@ private fun LsposedDiagnosticsBottomSheet(
                                 text = "SELinux: $selinuxStatus • $mountCount Mounts",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = scheme.onSurface,
+                                color = Color.White,
                                 fontFamily = JakartaFontFamily
                             )
                         }
@@ -564,12 +668,12 @@ private fun BentoModuleTile(
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
                             text = badgeText,
-                            fontSize = 12.sp,
+                            fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = Color(0xFF8A8A8A),
                             fontFamily = JakartaFontFamily
                         )
-                        Spacer(modifier = Modifier.width(4.dp))
+                        Spacer(modifier = Modifier.width(3.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
@@ -583,7 +687,7 @@ private fun BentoModuleTile(
             Column {
                 Text(
                     text = title,
-                    fontSize = 17.sp,
+                    fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
                     color = Color.White,
                     maxLines = 1,
@@ -593,7 +697,7 @@ private fun BentoModuleTile(
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 13.sp,
+                    fontSize = 12.sp,
                     color = Color(0xFF8A8A8A),
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,

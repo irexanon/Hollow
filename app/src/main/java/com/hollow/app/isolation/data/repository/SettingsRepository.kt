@@ -69,8 +69,11 @@ class SettingsRepository(
     private val _isRootActive = MutableStateFlow(false)
     val isRootActive: StateFlow<Boolean> = _isRootActive.asStateFlow()
 
-    private val _rootStatus = MutableStateFlow("Not checked")
+    private val _rootStatus = MutableStateFlow("Checking...")
     val rootStatus: StateFlow<String> = _rootStatus.asStateFlow()
+
+    private val _isCheckingDiagnostics = MutableStateFlow(true)
+    val isCheckingDiagnostics: StateFlow<Boolean> = _isCheckingDiagnostics.asStateFlow()
 
     private val _privacyProfiles = MutableStateFlow<List<PrivacyProfile>>(emptyList())
     val privacyProfiles: StateFlow<List<PrivacyProfile>> = _privacyProfiles.asStateFlow()
@@ -78,7 +81,7 @@ class SettingsRepository(
     val realHardware: RealHardwareSnapshot by lazy { RealDeviceHardware.read(context) }
 
     init {
-        refreshDiagnostics()
+        refreshDiagnostics(forceRefresh = true)
     }
 
     fun clearStatusMessage() {
@@ -105,8 +108,9 @@ class SettingsRepository(
         return next
     }
 
-    fun refreshDiagnostics() {
+    fun refreshDiagnostics(forceRefresh: Boolean = true) {
         appScope.launch(Dispatchers.IO) {
+            _isCheckingDiagnostics.value = true
             runHollowCatching("SettingsRepository") {
                 if (_privacyProfiles.value.isEmpty()) {
                     _privacyProfiles.value = PrivacyProfileStore.loadProfiles(context)
@@ -118,14 +122,15 @@ class SettingsRepository(
                     IsolationRuleManager.isXSharedPrefsHooked(context)
                 _systemMounts.value = MountManager.readSystemMounts()
                 _selinuxStatus.value = MountManager.getSelinuxStatus()
-                val rootOk = MountManager.isRootAvailable()
+                val rootOk = MountManager.isRootAvailable(forceRefresh = forceRefresh)
                 _isRootActive.value = rootOk
-                if (rootOk) {
-                    _rootStatus.value = "Root UID 0 verified"
-                } else if (_rootStatus.value == "Not checked") {
-                    _rootStatus.value = "No root access"
+                _rootStatus.value = if (rootOk) {
+                    "Root UID 0 verified"
+                } else {
+                    "No root access (Grant in Magisk / KernelSU)"
                 }
             }
+            _isCheckingDiagnostics.value = false
         }
     }
 

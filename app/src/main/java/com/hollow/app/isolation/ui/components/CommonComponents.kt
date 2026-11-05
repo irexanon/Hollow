@@ -32,9 +32,11 @@ import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
+import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
+import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -335,20 +337,94 @@ fun CyberStatCard(
 fun LsposedStatusBanner(
     isLsposedActive: Boolean,
     isRootActive: Boolean = false,
+    isChecking: Boolean = false,
     onToggle: () -> Unit,
+    onRefresh: () -> Unit = onToggle,
     modifier: Modifier = Modifier
 ) {
-    val statusLabel = when {
-        isLsposedActive && isRootActive -> "WORKING"
-        isLsposedActive -> "WORKING"
-        isRootActive -> "WORKING"
-        else -> "WORKING"
+    val isFullyActive = isLsposedActive && isRootActive
+    val isPartialActive = isLsposedActive || isRootActive
+
+    val infiniteTransition = rememberInfiniteTransition(label = "refresh_spin")
+    val spinDeg by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 900, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "spin_deg"
+    )
+
+    val cardBgColor = when {
+        isFullyActive -> Color(0xFF111111)
+        isPartialActive -> Color(0xFF16130E)
+        else -> Color(0xFF171010)
+    }
+
+    val cardBorderColor = when {
+        isFullyActive -> Color.White.copy(alpha = 0.10f)
+        isPartialActive -> Color(0xFFF59E0B).copy(alpha = 0.35f)
+        else -> Color(0xFFEF4444).copy(alpha = 0.35f)
+    }
+
+    val iconBoxBgColor = when {
+        isFullyActive -> Color(0xFF1A1A1A)
+        isPartialActive -> Color(0xFF281F11)
+        else -> Color(0xFF2A1414)
+    }
+
+    val iconBoxBorderColor = when {
+        isFullyActive -> Color.White.copy(alpha = 0.05f)
+        isPartialActive -> Color(0xFFF59E0B).copy(alpha = 0.25f)
+        else -> Color(0xFFEF4444).copy(alpha = 0.25f)
+    }
+
+    val statusIcon = when {
+        isFullyActive -> Icons.Default.Shield
+        isPartialActive -> Icons.Default.Warning
+        else -> Icons.Default.ErrorOutline
+    }
+
+    val statusIconTint = when {
+        isFullyActive -> Color.White
+        isPartialActive -> Color(0xFFFBBF24)
+        else -> Color(0xFFF87171)
+    }
+
+    val glowColor = when {
+        isFullyActive -> Color.White
+        isPartialActive -> Color(0xFFF59E0B)
+        else -> Color(0xFFEF4444)
+    }
+
+    val titleText = when {
+        isChecking -> "Checking Root & LSPosed..."
+        isFullyActive -> "Your Privacy, Your Rules"
+        isRootActive && !isLsposedActive -> "LSPosed Module Not Active"
+        !isRootActive && isLsposedActive -> "Root Access Not Active"
+        else -> "Root & LSPosed Not Active"
+    }
+
+    val subtitleText = when {
+        isChecking -> "LIVE DETECTION RUNNING..."
+        isFullyActive -> "WORKING • ROOT & LSPOSED ACTIVE"
+        isRootActive && !isLsposedActive -> "ENABLE HOLLOW IN LSPOSED & REBOOT"
+        !isRootActive && isLsposedActive -> "GRANT ROOT IN MAGISK / KERNELSU"
+        else -> "ACTIVATE ROOT & LSPOSED MODULE TO START"
+    }
+
+    val subtitleColor = when {
+        isChecking -> Color.White.copy(alpha = 0.60f)
+        isFullyActive -> Color.White.copy(alpha = 0.50f)
+        isPartialActive -> Color(0xFFFBBF24)
+        else -> Color(0xFFF87171)
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF111111)),
+        colors = CardDefaults.cardColors(containerColor = cardBgColor),
         shape = RoundedCornerShape(28.dp),
-        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
+        border = BorderStroke(1.dp, cardBorderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -357,11 +433,11 @@ fun LsposedStatusBanner(
             .testTag("lsposed_status_banner")
     ) {
         Box(modifier = Modifier.fillMaxWidth()) {
-            // Subtle monochromatic ambient radial glow matching HTML demo
+            // Ambient radial glow matching status state
             Canvas(modifier = Modifier.matchParentSize()) {
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.04f), Color.Transparent),
+                        colors = listOf(glowColor.copy(alpha = 0.06f), Color.Transparent),
                         center = Offset(0f, 0f),
                         radius = size.width * 0.45f
                     ),
@@ -370,7 +446,7 @@ fun LsposedStatusBanner(
                 )
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.03f), Color.Transparent),
+                        colors = listOf(glowColor.copy(alpha = 0.04f), Color.Transparent),
                         center = Offset(size.width, size.height),
                         radius = size.width * 0.5f
                     ),
@@ -388,13 +464,13 @@ fun LsposedStatusBanner(
                     modifier = Modifier
                         .size(48.dp)
                         .clip(RoundedCornerShape(14.dp))
-                        .background(Color(0xFF1A1A1A))
-                        .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+                        .background(iconBoxBgColor)
+                        .border(1.dp, iconBoxBorderColor, RoundedCornerShape(14.dp))
                 ) {
                     Icon(
-                        imageVector = Icons.Default.Shield,
+                        imageVector = statusIcon,
                         contentDescription = "Privacy Status",
-                        tint = Color.White,
+                        tint = statusIconTint,
                         modifier = Modifier.size(24.dp)
                     )
                 }
@@ -403,36 +479,61 @@ fun LsposedStatusBanner(
                     modifier = Modifier.weight(1f)
                 ) {
                     Text(
-                        text = "Your Privacy, Your Rules",
-                        fontSize = 17.sp,
+                        text = titleText,
+                        fontSize = 15.5.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily,
-                        color = Color.White
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Spacer(modifier = Modifier.height(3.dp))
-                    Text(
-                        text = statusLabel,
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        letterSpacing = 2.2.sp,
-                        fontFamily = JakartaFontFamily,
-                        color = Color.White.copy(alpha = 0.50f)
-                    )
+                    Row(verticalAlignment = Alignment.CenterVertically) {
+                        PulseConnectionDot(
+                            status = when {
+                                isFullyActive -> ConnectionDotStatus.CONNECTED
+                                isPartialActive -> ConnectionDotStatus.WORKING
+                                else -> ConnectionDotStatus.OFFLINE
+                            },
+                            customColor = when {
+                                isFullyActive -> Color(0xFF26AF6D)
+                                isPartialActive -> Color(0xFFFBBF24)
+                                else -> Color(0xFFEF4444)
+                            },
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = subtitleText,
+                            fontSize = 10.5.sp,
+                            fontWeight = FontWeight.Bold,
+                            letterSpacing = 1.1.sp,
+                            fontFamily = JakartaFontFamily,
+                            color = subtitleColor,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(32.dp)
+                        .size(34.dp)
                         .clip(CircleShape)
                         .background(Color(0xFF1A1A1A))
-                        .border(1.dp, Color.White.copy(alpha = 0.05f), CircleShape)
-                        .clickable { onToggle() }
+                        .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
+                        .clickable { onRefresh() }
                 ) {
                     Icon(
                         imageVector = Icons.Default.Refresh,
-                        contentDescription = "Diagnostics",
-                        tint = Color(0xFF8A8A8A),
-                        modifier = Modifier.size(16.dp)
+                        contentDescription = "Refresh Live Status",
+                        tint = if (isChecking) Color.White else Color(0xFF8A8A8A),
+                        modifier = Modifier
+                            .size(16.dp)
+                            .graphicsLayer {
+                                rotationZ = if (isChecking) spinDeg else 0f
+                            }
                     )
                 }
             }

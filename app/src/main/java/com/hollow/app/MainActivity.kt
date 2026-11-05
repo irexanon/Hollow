@@ -80,12 +80,12 @@ import com.hollow.app.ui.theme.JakartaFontFamily
 enum class NavDestination(val label: String) {
     DASHBOARD("Home"),
     APP_HIDER("Hide App"),
-    DEVICE_SPOOFER("Privacy"),
+    DEVICE_SPOOFER("Identity"),
     GPS_SPOOFER("Virtual GPS"),
-    AUDIT("Activity"),
+    AUDIT("Logs"),
     SETTINGS("Settings"),
     MOUNTS("System"),
-    VPN_PROXY("V2Ray & Proxy")
+    VPN_PROXY("VPN & Proxy")
 }
 
 class MainActivity : ComponentActivity() {
@@ -201,7 +201,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = "Hollow",
-                                            fontSize = 24.sp,
+                                            fontSize = 22.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = JakartaFontFamily,
                                             color = Color.White

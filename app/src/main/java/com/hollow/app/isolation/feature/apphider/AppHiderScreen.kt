@@ -223,9 +223,13 @@ fun AppHiderScreen(
             Spacer(modifier = Modifier.width(4.dp))
 
             if (!showAllAppsMode) {
-                FilledTonalButton(
+                Button(
                     onClick = { showAllAppsMode = true },
                     shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.buttonColors(
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary
+                    ),
                     contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                     modifier = Modifier.testTag("btn_add_stealth_apps")
                 ) {

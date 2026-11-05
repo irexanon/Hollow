@@ -148,7 +148,7 @@ fun AuditLogsScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Text(
-                            text = "Activity Log",
+                            text = "Logs",
                             fontWeight = FontWeight.Bold,
                             fontSize = 20.sp,
                             fontFamily = JakartaFontFamily,
