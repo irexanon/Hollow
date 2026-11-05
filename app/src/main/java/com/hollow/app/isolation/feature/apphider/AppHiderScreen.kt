@@ -41,6 +41,8 @@ import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Cloud
 import androidx.compose.material.icons.filled.Description
 import androidx.compose.material.icons.filled.Image
+import androidx.compose.material.icons.filled.KeyboardArrowDown
+import androidx.compose.material.icons.filled.KeyboardArrowUp
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Schedule
@@ -1883,6 +1885,8 @@ private fun OxygenOsWorkStealthCard(
     onToggleRemoveWorkBadge: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    var isExpanded by remember { mutableStateOf(false) }
+
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(18.dp),
@@ -1892,15 +1896,23 @@ private fun OxygenOsWorkStealthCard(
             .fillMaxWidth()
             .testTag("oxygenos_work_stealth_card")
     ) {
-        Column(modifier = Modifier.padding(14.dp)) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 4.dp)
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(38.dp)
+                        .size(36.dp)
                         .clip(RoundedCornerShape(10.dp))
                         .background(scheme.primaryContainer)
                 ) {
@@ -1908,95 +1920,81 @@ private fun OxygenOsWorkStealthCard(
                         imageVector = Icons.Default.Shield,
                         contentDescription = null,
                         tint = scheme.onPrimaryContainer,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(10.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Work Profile Stealth",
-                        fontSize = 14.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Text(
-                        text = buildString {
-                            append(if (removeWorkBadge) "Badge Stripped" else "Badge Visible")
-                            append(" • ")
-                            append(if (hideWorkTab) "Work Tab Hidden" else "Work Tab Visible")
-                        },
-                        fontSize = 11.sp,
-                        color = scheme.primary,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
+                Text(
+                    text = "Work Profile Stealth",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = scheme.onSurfaceVariant
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.height(10.dp))
-            HorizontalDivider(color = scheme.outlineVariant)
-            Spacer(modifier = Modifier.height(10.dp))
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(modifier = Modifier.height(10.dp))
 
-            // 1. Strip Work Briefcase Icon Badge
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                // 1. Strip Work Briefcase Icon Badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Remove Work Icon Badge",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Strips the briefcase icon overlay & 'Work' label prefix from Island / Work Profile apps.",
-                        fontSize = 11.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = removeWorkBadge,
+                        onCheckedChange = onToggleRemoveWorkBadge,
+                        modifier = Modifier.testTag("switch_remove_work_badge")
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = removeWorkBadge,
-                    onCheckedChange = onToggleRemoveWorkBadge,
-                    modifier = Modifier.testTag("switch_remove_work_badge")
-                )
-            }
 
-            Spacer(modifier = Modifier.height(8.dp))
+                Spacer(modifier = Modifier.height(8.dp))
 
-            // 2. Hide Work Profile Tab & Classic Work Folders
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.SpaceBetween,
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.weight(1f)) {
+                // 2. Hide Work Profile Tab & Classic Work Folders
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
                     Text(
                         text = "Hide Work Tab & Work Folders",
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.weight(1f)
                     )
-                    Text(
-                        text = "Removes the swipe-up Work tab and Classic mode Work folders in OxygenOS Launcher.",
-                        fontSize = 11.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = hideWorkTab,
+                        onCheckedChange = onToggleHideWorkTab,
+                        modifier = Modifier.testTag("switch_hide_work_tab")
                     )
                 }
-                Spacer(modifier = Modifier.width(8.dp))
-                Switch(
-                    checked = hideWorkTab,
-                    onCheckedChange = onToggleHideWorkTab,
-                    modifier = Modifier.testTag("switch_hide_work_tab")
-                )
+                Spacer(modifier = Modifier.height(4.dp))
             }
         }
     }

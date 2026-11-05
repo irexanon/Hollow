@@ -241,13 +241,15 @@ class AppPackageRepository(private val context: Context) {
                     ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
                 }
 
-                resultMap[pkg] = buildInstalledAppInfo(
+                resultMap["main_$pkg"] = buildInstalledAppInfo(
                     pkg = pkg,
                     appName = appName,
                     isSystem = isSystem,
                     targetSdk = appInfo.targetSdkVersion,
                     icon = icon,
-                    config = configMap[pkg]
+                    config = configMap[pkg],
+                    isWorkProfileApp = false,
+                    userId = 0
                 )
             }
         } catch (_: Exception) {}
@@ -257,7 +259,7 @@ class AppPackageRepository(private val context: Context) {
             for (pkgInfo in installedPackages) {
                 val appInfo = pkgInfo.applicationInfo ?: continue
                 val pkg = pkgInfo.packageName
-                if (pkg == context.packageName || resultMap.containsKey(pkg)) continue
+                if (pkg == context.packageName || resultMap.containsKey("main_$pkg")) continue
 
                 val isSystem = (appInfo.flags and ApplicationInfo.FLAG_SYSTEM) != 0
                 val isBrowser = pkg == "com.android.chrome" || pkg.contains("browser") || pkg.contains("webview")
@@ -275,18 +277,21 @@ class AppPackageRepository(private val context: Context) {
                     ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
                 }
 
-                resultMap[pkg] = buildInstalledAppInfo(
+                resultMap["main_$pkg"] = buildInstalledAppInfo(
                     pkg = pkg,
                     appName = appName,
                     isSystem = isSystem,
                     targetSdk = appInfo.targetSdkVersion,
                     icon = icon,
-                    config = configMap[pkg]
+                    config = configMap[pkg],
+                    isWorkProfileApp = false,
+                    userId = 0
                 )
             }
         } catch (_: Exception) {}
 
         // Discover Work Profile (Island / Shelter / Parallel Apps) packages across all UserHandles
+        // Main and Work profile apps are kept separate so Work apps never overwrite or hide Main apps
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
@@ -306,6 +311,7 @@ class AppPackageRepository(private val context: Context) {
                 } catch (_: Exception) {
                     10
                 }
+                val workUserId = if (profileUserId > 0) profileUserId else 10
                 val activityList = try {
                     launcherApps?.getActivityList(null, profile) ?: emptyList()
                 } catch (_: Exception) {
@@ -319,35 +325,29 @@ class AppPackageRepository(private val context: Context) {
                     val isBrowser = pkg == "com.android.chrome" || pkg.contains("browser") || pkg.contains("webview")
                     if (!includeSystemApps && isSystem && !isBrowser) continue
 
-                    val existing = resultMap[pkg]
-                    if (existing != null) {
-                        resultMap[pkg] = existing.copy(
-                            isWorkProfileApp = true,
-                            userId = if (profileUserId > 0) profileUserId else 10
-                        )
-                    } else {
-                        val label = try {
-                            info.label?.toString()?.takeIf { it.isNotBlank() }
-                                ?: packageManager.getApplicationLabel(appInfo).toString()
-                        } catch (_: Exception) {
-                            pkg
-                        }
-                        val icon = try {
-                            info.getIcon(0) ?: packageManager.getApplicationIcon(appInfo)
-                        } catch (_: Exception) {
-                            ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
-                        }
-                        resultMap[pkg] = buildInstalledAppInfo(
-                            pkg = pkg,
-                            appName = label,
-                            isSystem = isSystem,
-                            targetSdk = appInfo.targetSdkVersion,
-                            icon = icon,
-                            config = configMap[pkg],
-                            isWorkProfileApp = true,
-                            userId = if (profileUserId > 0) profileUserId else 10
-                        )
+                    val workKey = "work_${workUserId}_$pkg"
+                    val existingMain = resultMap["main_$pkg"]
+                    val label = try {
+                        info.label?.toString()?.takeIf { it.isNotBlank() }
+                            ?: packageManager.getApplicationLabel(appInfo).toString()
+                    } catch (_: Exception) {
+                        existingMain?.appName ?: pkg
                     }
+                    val icon = try {
+                        info.getIcon(0) ?: packageManager.getApplicationIcon(appInfo)
+                    } catch (_: Exception) {
+                        existingMain?.icon ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                    }
+                    resultMap[workKey] = buildInstalledAppInfo(
+                        pkg = pkg,
+                        appName = label,
+                        isSystem = isSystem,
+                        targetSdk = appInfo.targetSdkVersion,
+                        icon = icon,
+                        config = configMap[pkg],
+                        isWorkProfileApp = true,
+                        userId = workUserId
+                    )
                 }
             }
         } catch (_: Exception) {}
@@ -357,20 +357,20 @@ class AppPackageRepository(private val context: Context) {
             val rootWorkMap = MountManager.listWorkProfilePackages()
             for ((pkg, workUserId) in rootWorkMap) {
                 if (pkg == context.packageName) continue
-                val existing = resultMap[pkg]
-                if (existing != null) {
-                    if (!existing.isWorkProfileApp) {
-                        resultMap[pkg] = existing.copy(isWorkProfileApp = true, userId = workUserId)
-                    }
-                } else {
+                val workKey = "work_${workUserId}_$pkg"
+                if (!resultMap.containsKey(workKey)) {
+                    val existingMain = resultMap["main_$pkg"]
                     val fallbackName = configMap[pkg]?.appName?.takeIf { it.isNotBlank() }
+                        ?: existingMain?.appName
                         ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
-                    resultMap[pkg] = buildInstalledAppInfo(
+                    val icon = existingMain?.icon
+                        ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                    resultMap[workKey] = buildInstalledAppInfo(
                         pkg = pkg,
                         appName = fallbackName,
-                        isSystem = false,
-                        targetSdk = 35,
-                        icon = ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon),
+                        isSystem = existingMain?.isSystemApp ?: false,
+                        targetSdk = existingMain?.targetSdkVersion ?: 35,
+                        icon = icon,
                         config = configMap[pkg],
                         isWorkProfileApp = true,
                         userId = workUserId
@@ -380,14 +380,16 @@ class AppPackageRepository(private val context: Context) {
         } catch (_: Exception) {}
 
         configs.forEach { cfg ->
-            if (!resultMap.containsKey(cfg.packageName)) {
-                resultMap[cfg.packageName] = buildInstalledAppInfo(
+            if (!resultMap.containsKey("main_${cfg.packageName}") && !resultMap.values.any { it.packageName == cfg.packageName }) {
+                resultMap["main_${cfg.packageName}"] = buildInstalledAppInfo(
                     pkg = cfg.packageName,
                     appName = cfg.appName,
                     isSystem = false,
                     targetSdk = 35,
                     icon = ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon),
-                    config = cfg
+                    config = cfg,
+                    isWorkProfileApp = false,
+                    userId = 0
                 )
             }
         }
