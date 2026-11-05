@@ -21,6 +21,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -55,6 +56,7 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.geometry.Offset
+import androidx.compose.ui.geometry.Rect
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.ImageBitmap
@@ -356,69 +358,21 @@ fun LsposedStatusBanner(
         label = "spin_deg"
     )
 
-    val cardBgColor = when {
-        isFullyActive -> Color(0xFF111111)
-        isPartialActive -> Color(0xFF16130E)
-        else -> Color(0xFF171010)
+    val cardBgColor = Color(0xFF131313)
+    val cardBorderColor = Color(0xFF212121)
+
+    val (titleLine1, titleLine2) = when {
+        isChecking -> Pair("Your Privacy", "Your Rules")
+        isFullyActive -> Pair("Your Privacy", "Your Rules")
+        isRootActive && !isLsposedActive -> Pair("LSPosed Module", "Not Active")
+        !isRootActive && isLsposedActive -> Pair("Root Access", "Not Active")
+        else -> Pair("Root & LSPosed", "Not Active")
     }
 
-    val cardBorderColor = when {
-        isFullyActive -> Color.White.copy(alpha = 0.10f)
-        isPartialActive -> Color(0xFFF59E0B).copy(alpha = 0.35f)
-        else -> Color(0xFFEF4444).copy(alpha = 0.35f)
-    }
-
-    val iconBoxBgColor = when {
-        isFullyActive -> Color(0xFF1A1A1A)
-        isPartialActive -> Color(0xFF281F11)
-        else -> Color(0xFF2A1414)
-    }
-
-    val iconBoxBorderColor = when {
-        isFullyActive -> Color.White.copy(alpha = 0.05f)
-        isPartialActive -> Color(0xFFF59E0B).copy(alpha = 0.25f)
-        else -> Color(0xFFEF4444).copy(alpha = 0.25f)
-    }
-
-    val statusIcon = when {
-        isFullyActive -> Icons.Default.Shield
-        isPartialActive -> Icons.Default.Warning
-        else -> Icons.Default.ErrorOutline
-    }
-
-    val statusIconTint = when {
-        isFullyActive -> Color.White
-        isPartialActive -> Color(0xFFFBBF24)
-        else -> Color(0xFFF87171)
-    }
-
-    val glowColor = when {
-        isFullyActive -> Color.White
-        isPartialActive -> Color(0xFFF59E0B)
-        else -> Color(0xFFEF4444)
-    }
-
-    val titleText = when {
-        isChecking -> "Checking Root & LSPosed..."
-        isFullyActive -> "Your Privacy, Your Rules"
-        isRootActive && !isLsposedActive -> "LSPosed Module Not Active"
-        !isRootActive && isLsposedActive -> "Root Access Not Active"
-        else -> "Root & LSPosed Not Active"
-    }
-
-    val subtitleText = when {
-        isChecking -> "LIVE DETECTION RUNNING..."
-        isFullyActive -> "WORKING • ROOT & LSPOSED ACTIVE"
-        isRootActive && !isLsposedActive -> "ENABLE HOLLOW IN LSPOSED & REBOOT"
-        !isRootActive && isLsposedActive -> "GRANT ROOT IN MAGISK / KERNELSU"
-        else -> "ACTIVATE ROOT & LSPOSED MODULE TO START"
-    }
-
-    val subtitleColor = when {
-        isChecking -> Color.White.copy(alpha = 0.60f)
-        isFullyActive -> Color.White.copy(alpha = 0.50f)
-        isPartialActive -> Color(0xFFFBBF24)
-        else -> Color(0xFFF87171)
+    val pillText = when {
+        isChecking -> "Checking..."
+        isFullyActive -> "Working"
+        else -> "Inactive"
     }
 
     Card(
@@ -432,112 +386,204 @@ fun LsposedStatusBanner(
             .clickable { onToggle() }
             .testTag("lsposed_status_banner")
     ) {
-        Box(modifier = Modifier.fillMaxWidth()) {
-            // Ambient radial glow matching status state
+        Box(
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 138.dp)
+        ) {
+            // Clean Minimalist Ambient Glow Canvas (Zero dots)
             Canvas(modifier = Modifier.matchParentSize()) {
+                val w = size.width
+                val h = size.height
+                val shieldCenterX = w * 0.80f
+                val shieldCenterY = h * 0.50f
+
+                // Subtle monochromatic ambient glow behind the privacy shield
                 drawCircle(
                     brush = Brush.radialGradient(
-                        colors = listOf(glowColor.copy(alpha = 0.06f), Color.Transparent),
-                        center = Offset(0f, 0f),
-                        radius = size.width * 0.45f
+                        colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
+                        center = Offset(shieldCenterX, shieldCenterY),
+                        radius = w * 0.38f
                     ),
-                    radius = size.width * 0.45f,
-                    center = Offset(0f, 0f)
-                )
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(glowColor.copy(alpha = 0.04f), Color.Transparent),
-                        center = Offset(size.width, size.height),
-                        radius = size.width * 0.5f
-                    ),
-                    radius = size.width * 0.5f,
-                    center = Offset(size.width, size.height)
+                    radius = w * 0.38f,
+                    center = Offset(shieldCenterX, shieldCenterY)
                 )
             }
 
+            // Main Foreground Content
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.padding(16.dp)
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .padding(horizontal = 22.dp, vertical = 18.dp)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(48.dp)
-                        .clip(RoundedCornerShape(14.dp))
-                        .background(iconBoxBgColor)
-                        .border(1.dp, iconBoxBorderColor, RoundedCornerShape(14.dp))
-                ) {
-                    Icon(
-                        imageVector = statusIcon,
-                        contentDescription = "Privacy Status",
-                        tint = statusIconTint,
-                        modifier = Modifier.size(24.dp)
-                    )
-                }
-                Spacer(modifier = Modifier.width(16.dp))
+                // Left Column: Stacked Title and Clean Status Pill (No dots)
                 Column(
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier.weight(1f),
+                    verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = titleText,
-                        fontSize = 15.5.sp,
+                        text = titleLine1,
+                        fontSize = 20.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily,
                         color = Color.White,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
+                        lineHeight = 24.sp
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        PulseConnectionDot(
-                            status = when {
-                                isFullyActive -> ConnectionDotStatus.CONNECTED
-                                isPartialActive -> ConnectionDotStatus.WORKING
-                                else -> ConnectionDotStatus.OFFLINE
-                            },
-                            customColor = when {
-                                isFullyActive -> Color(0xFF26AF6D)
-                                isPartialActive -> Color(0xFFFBBF24)
-                                else -> Color(0xFFEF4444)
-                            },
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(6.dp))
+                    Text(
+                        text = titleLine2,
+                        fontSize = 20.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = JakartaFontFamily,
+                        color = Color.White,
+                        lineHeight = 24.sp
+                    )
+
+                    Spacer(modifier = Modifier.height(12.dp))
+
+                    // Clean Status Pill (No dots, clean text capsule)
+                    Surface(
+                        color = Color(0xFF1E1E1E),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color(0xFF2B2B2B)),
+                        modifier = Modifier
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onToggle() }
+                    ) {
                         Text(
-                            text = subtitleText,
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 1.1.sp,
+                            text = pillText,
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
                             fontFamily = JakartaFontFamily,
-                            color = subtitleColor,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                            color = if (isFullyActive) Color.White else Color(0xFF8A8A8A),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+
+                // Right Section: Faceted Metallic Privacy Shield Emblem
                 Box(
-                    contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(34.dp)
-                        .clip(CircleShape)
-                        .background(Color(0xFF1A1A1A))
-                        .border(1.dp, Color.White.copy(alpha = 0.08f), CircleShape)
-                        .clickable { onRefresh() }
+                        .size(width = 76.dp, height = 76.dp)
+                        .padding(end = 4.dp),
+                    contentAlignment = Alignment.Center
                 ) {
-                    Icon(
-                        imageVector = Icons.Default.Refresh,
-                        contentDescription = "Refresh Live Status",
-                        tint = if (isChecking) Color.White else Color(0xFF8A8A8A),
-                        modifier = Modifier
-                            .size(16.dp)
-                            .graphicsLayer {
-                                rotationZ = if (isChecking) spinDeg else 0f
-                            }
+                    HollowPrivacyHeroShield(
+                        modifier = Modifier.size(48.dp)
                     )
                 }
             }
+
+            // Top-Right Refresh Button
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .align(Alignment.TopEnd)
+                    .padding(top = 12.dp, end = 12.dp)
+                    .size(28.dp)
+                    .clip(CircleShape)
+                    .background(Color(0xFF191919))
+                    .border(1.dp, Color(0xFF2B2B2B), CircleShape)
+                    .clickable { onRefresh() }
+            ) {
+                Icon(
+                    imageVector = Icons.Default.Refresh,
+                    contentDescription = "Refresh Live Status",
+                    tint = if (isChecking) Color.White else Color(0xFF8A8A8A),
+                    modifier = Modifier
+                        .size(14.dp)
+                        .graphicsLayer {
+                            rotationZ = if (isChecking) spinDeg else 0f
+                        }
+                )
+            }
         }
+    }
+}
+
+@Composable
+fun HollowPrivacyHeroShield(
+    modifier: Modifier = Modifier
+) {
+    Canvas(modifier = modifier) {
+        val w = size.width
+        val h = size.height
+        val cx = w / 2f
+        val cy = h / 2f
+        val sw = w * 0.40f
+        val sh = h * 0.46f
+
+        val topY = cy - sh
+        val shoulderY = cy - sh * 0.45f
+        val bottomY = cy + sh
+        val midY = cy + sh * 0.40f
+
+        // 1. Left Metallic Half of Shield
+        val leftHalf = Path().apply {
+            moveTo(cx, topY)
+            lineTo(cx - sw, shoulderY)
+            cubicTo(
+                cx - sw, midY,
+                cx - sw * 0.4f, bottomY - sh * 0.15f,
+                cx, bottomY
+            )
+            lineTo(cx, topY)
+            close()
+        }
+        drawPath(
+            path = leftHalf,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFFFFFFF), Color(0xFFC0C0C0)),
+                start = Offset(cx - sw, topY),
+                end = Offset(cx, bottomY)
+            )
+        )
+
+        // 2. Right Metallic Half of Shield
+        val rightHalf = Path().apply {
+            moveTo(cx, topY)
+            lineTo(cx + sw, shoulderY)
+            cubicTo(
+                cx + sw, midY,
+                cx + sw * 0.4f, bottomY - sh * 0.15f,
+                cx, bottomY
+            )
+            lineTo(cx, topY)
+            close()
+        }
+        drawPath(
+            path = rightHalf,
+            brush = Brush.linearGradient(
+                colors = listOf(Color(0xFFA6A6A6), Color(0xFF6E6E6E)),
+                start = Offset(cx + sw, topY),
+                end = Offset(cx, bottomY)
+            )
+        )
+
+        // 3. Center Spine Highlight
+        drawLine(
+            color = Color.White.copy(alpha = 0.55f),
+            start = Offset(cx, topY),
+            end = Offset(cx, bottomY),
+            strokeWidth = 1.2f.dp.toPx(),
+            cap = StrokeCap.Round
+        )
+
+        // 4. Inner Hollow Privacy Keyhole / Core Cutout
+        val keyholePath = Path().apply {
+            val kr = 4.2f.dp.toPx()
+            val kcy = cy - 2.5f.dp.toPx()
+            addOval(Rect(cx - kr, kcy - kr, cx + kr, kcy + kr))
+            moveTo(cx - 2.5f.dp.toPx(), kcy + 1.8f.dp.toPx())
+            lineTo(cx - 4.0f.dp.toPx(), kcy + 10.5f.dp.toPx())
+            lineTo(cx + 4.0f.dp.toPx(), kcy + 10.5f.dp.toPx())
+            lineTo(cx + 2.5f.dp.toPx(), kcy + 1.8f.dp.toPx())
+            close()
+        }
+        drawPath(
+            path = keyholePath,
+            color = Color(0xFF131313)
+        )
     }
 }
 
