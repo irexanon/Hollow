@@ -77,6 +77,9 @@ class SettingsViewModel(
     private val _isTproxySupported = MutableStateFlow(false)
     val isTproxySupportedFlow: StateFlow<Boolean> = _isTproxySupported.asStateFlow()
 
+    private val _isSessionUnlocked = MutableStateFlow(false)
+    val isSessionUnlocked: StateFlow<Boolean> = _isSessionUnlocked.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             HollowV2RayCore.checkBundledBinary(app)
@@ -276,11 +279,62 @@ class SettingsViewModel(
             )
 
             val msg = when (visibilityMode) {
-                LauncherVisibilityMode.HIDDEN -> "Hollow hidden from launcher"
+                LauncherVisibilityMode.HIDDEN -> "Hollow hidden completely • Access via LSPosed or *#*#465569#*#*"
                 LauncherVisibilityMode.DISGUISED -> "Hollow disguised as ${next.hollowCustomName}"
                 LauncherVisibilityMode.VISIBLE -> "Hollow launcher visibility restored"
             }
             settingsRepository.postStatusMessage(msg)
+        }
+    }
+
+    fun toggleHideHollowCompletely(hide: Boolean) {
+        val current = settings.value
+        val targetMode = if (hide) LauncherVisibilityMode.HIDDEN else LauncherVisibilityMode.VISIBLE
+        updateHollowStealthConfig(
+            visibilityMode = targetMode,
+            customName = current.hollowCustomName,
+            iconPreset = current.hollowIconPreset,
+            systemUiTriggerEnabled = current.systemUiTriggerEnabled,
+            customIconBase64 = current.hollowCustomIconBase64,
+            customIconDonorPkg = current.hollowCustomIconDonorPkg,
+            spoofInSettings = current.hollowSpoofInSettings
+        )
+    }
+
+    fun setPinLock(pin: String) {
+        val clean = pin.trim()
+        if (clean.length < 4) {
+            settingsRepository.postStatusMessage("PIN or password must be at least 4 characters")
+            return
+        }
+        settingsRepository.updateSettings {
+            it.copy(
+                pinLockEnabled = true,
+                appPinCode = clean
+            )
+        }
+        _isSessionUnlocked.value = true
+        settingsRepository.postStatusMessage("PIN / password lock enabled")
+    }
+
+    fun disablePinLock() {
+        settingsRepository.updateSettings {
+            it.copy(
+                pinLockEnabled = false,
+                appPinCode = ""
+            )
+        }
+        _isSessionUnlocked.value = true
+        settingsRepository.postStatusMessage("PIN / password lock removed")
+    }
+
+    fun verifyAndUnlockPin(enteredPin: String): Boolean {
+        val expected = settings.value.appPinCode
+        return if (expected.isBlank() || enteredPin.trim() == expected) {
+            _isSessionUnlocked.value = true
+            true
+        } else {
+            false
         }
     }
 

@@ -26,6 +26,10 @@ data class AppSettings(
     val systemUiTriggerEnabled: Boolean = true,
     /** Selected Hollow launcher icon style when Hollow is visible. */
     val hollowIconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
+    /** Require a PIN / password to open Hollow. */
+    val pinLockEnabled: Boolean = false,
+    /** Saved PIN / password code for opening Hollow. */
+    val appPinCode: String = "",
     // Global V2Ray / Proxy & Network Control Suite
     val vpnTunnelEnabled: Boolean = false,
     val connectWholeDevice: Boolean = false,
@@ -73,6 +77,8 @@ object SettingsStore {
     private const val K_HOLLOW_SPOOF_SETTINGS = "hollow_spoof_settings"
     private const val K_SYSTEMUI_TRIGGER = "systemui_trigger_enabled"
     private const val K_HOLLOW_ICON_THEME = "hollow_icon_theme"
+    private const val K_PIN_LOCK_ENABLED = "pin_lock_enabled"
+    private const val K_APP_PIN_CODE = "app_pin_code"
     // VPN / Proxy keys
     private const val K_VPN_ENABLED = "vpn_tunnel_enabled"
     private const val K_CONNECT_WHOLE_DEVICE = "vpn_connect_whole_device"
@@ -138,6 +144,8 @@ object SettingsStore {
             hollowSpoofInSettings = p.getBoolean(K_HOLLOW_SPOOF_SETTINGS, true),
             systemUiTriggerEnabled = p.getBoolean(K_SYSTEMUI_TRIGGER, true),
             hollowIconTheme = iconTheme,
+            pinLockEnabled = p.getBoolean(K_PIN_LOCK_ENABLED, false),
+            appPinCode = p.getString(K_APP_PIN_CODE, "") ?: "",
             vpnTunnelEnabled = hasAnyServer && p.getBoolean(K_VPN_ENABLED, false),
             connectWholeDevice = p.getBoolean(K_CONNECT_WHOLE_DEVICE, false),
             activeProxyServerId = p.getString(K_ACTIVE_PROXY_ID, "") ?: "",
@@ -177,6 +185,8 @@ object SettingsStore {
             .putBoolean(K_HOLLOW_SPOOF_SETTINGS, settings.hollowSpoofInSettings)
             .putBoolean(K_SYSTEMUI_TRIGGER, settings.systemUiTriggerEnabled)
             .putString(K_HOLLOW_ICON_THEME, settings.hollowIconTheme.name)
+            .putBoolean(K_PIN_LOCK_ENABLED, settings.pinLockEnabled)
+            .putString(K_APP_PIN_CODE, settings.appPinCode)
             .putBoolean(K_VPN_ENABLED, settings.vpnTunnelEnabled)
             .putBoolean(K_CONNECT_WHOLE_DEVICE, settings.connectWholeDevice)
             .putString(K_ACTIVE_PROXY_ID, settings.activeProxyServerId)

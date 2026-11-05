@@ -365,86 +365,76 @@ fun LsposedStatusBanner(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    val activeGreen = Color(0xFF10B981)
-    val glowGreen = activeGreen.copy(alpha = 0.14f)
-    val borderGreen = activeGreen.copy(alpha = 0.32f)
+    val statusLabel = when {
+        isLsposedActive && isRootActive -> "WORKING • ROOT & LSPOSED"
+        isLsposedActive -> "WORKING"
+        isRootActive -> "WORKING • ROOT ACTIVE"
+        else -> "WORKING"
+    }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
-        shape = RoundedCornerShape(22.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isLsposedActive) borderGreen else scheme.outlineVariant.copy(alpha = 0.35f)
-        ),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+        shape = RoundedCornerShape(24.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(22.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable { onToggle() }
             .testTag("lsposed_status_banner")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)
         ) {
-            // Shield icon with very light green glow when LSPosed module is active
-            Surface(
-                shape = RoundedCornerShape(12.dp),
-                color = if (isLsposedActive) glowGreen else scheme.surfaceContainerHigh,
-                border = BorderStroke(
-                    1.dp,
-                    if (isLsposedActive) borderGreen else scheme.outlineVariant.copy(alpha = 0.25f)
-                ),
-                modifier = Modifier.size(38.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(44.dp)
+                    .clip(RoundedCornerShape(14.dp))
+                    .background(scheme.surfaceContainerHigh)
             ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier.fillMaxSize()
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Shield,
-                        contentDescription = if (isLsposedActive) "LSPosed Active" else "LSPosed Inactive",
-                        tint = if (isLsposedActive) activeGreen else scheme.onSurfaceVariant,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
+                Icon(
+                    imageVector = Icons.Default.Shield,
+                    contentDescription = "Privacy Status",
+                    tint = Color.White,
+                    modifier = Modifier.size(21.dp)
+                )
             }
             Spacer(modifier = Modifier.width(14.dp))
             Column(
                 modifier = Modifier.weight(1f)
             ) {
                 Text(
-                    text = if (isLsposedActive) {
-                        if (isRootActive) "LSPosed & Root Active" else "LSPosed Active"
-                    } else {
-                        "Enable LSPosed Module"
-                    },
-                    fontSize = 13.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    text = "Your Privacy, Your Rules",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.ExtraBold,
                     fontFamily = JakartaFontFamily,
                     color = scheme.onSurface
                 )
                 Spacer(modifier = Modifier.height(2.dp))
                 Text(
-                    text = if (isLsposedActive) {
-                        "Hooks operational • Protection active"
-                    } else {
-                        "Hooks inactive • Tap to configure in LSPosed"
-                    },
-                    fontSize = 11.sp,
+                    text = statusLabel,
+                    fontSize = 10.5.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 1.1.sp,
                     fontFamily = JakartaFontFamily,
-                    color = if (isLsposedActive) activeGreen.copy(alpha = 0.85f) else scheme.onSurfaceVariant
+                    color = scheme.onSurfaceVariant
                 )
             }
-            IconButton(
-                onClick = onToggle,
-                modifier = Modifier.size(32.dp)
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .size(34.dp)
+                    .clip(CircleShape)
+                    .background(scheme.surfaceContainerHigh)
+                    .clickable { onToggle() }
             ) {
                 Icon(
                     imageVector = Icons.Default.Refresh,
                     contentDescription = "Diagnostics",
                     tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(17.dp)
+                    modifier = Modifier.size(16.dp)
                 )
             }
         }
