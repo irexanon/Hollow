@@ -5,29 +5,71 @@
     android:viewportWidth="108"
     android:viewportHeight="108">
 
-    <!-- Left Pillar — Upper Facet (#1E293B) -->
+    <!-- Soft ambient white halo glow (opacity 14%) -->
     <path
-        android:fillColor="#1E293B"
-        android:pathData="M23.76,18.00 L49.68,28.37 L49.68,60.26 L23.76,49.90 Z" />
+        android:fillColor="#24FFFFFF"
+        android:pathData="M54,54m-31,0a31,31 0,1,1 62,0a31,31 0,1,1 -62,0" />
 
-    <!-- Left Pillar — Lower Facet (#0F172A) -->
+    <!-- Solid White Outer Circle (Radius 27 inside 66dp safe zone) -->
     <path
-        android:fillColor="#0F172A"
-        android:pathData="M23.76,49.90 L49.68,60.26 L49.68,90.58 L23.76,80.21 Z" />
+        android:fillColor="#FFFFFF"
+        android:pathData="M54,54m-27,0a27,27 0,1,1 54,0a27,27 0,1,1 -54,0" />
 
-    <!-- Central Slanted Bridge Facet (#465568) -->
+    <!-- Inner Dashed Ring (8 crisp segments in #09090B, radius 13.5, strokeWidth 3.2) -->
+    <!-- Segment 1: 0° to 30° -->
     <path
-        android:fillColor="#465568"
-        android:pathData="M49.68,41.33 L58.32,48.82 L58.32,67.75 L49.68,60.26 Z" />
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M67.5,54 A13.5,13.5 0 0,1 65.69,60.75" />
 
-    <!-- Right Pillar — Upper Facet (#324154) -->
+    <!-- Segment 2: 45° to 75° -->
     <path
-        android:fillColor="#324154"
-        android:pathData="M58.32,28.37 L84.24,18.00 L84.24,49.90 L58.32,60.26 Z" />
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M63.55,63.55 A13.5,13.5 0 0,1 57.49,67.04" />
 
-    <!-- Right Pillar — Lower Facet (#1E293B) -->
+    <!-- Segment 3: 90° to 120° -->
     <path
-        android:fillColor="#1E293B"
-        android:pathData="M58.32,60.26 L84.24,49.90 L84.24,80.21 L58.32,90.58 Z" />
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,67.5 A13.5,13.5 0 0,1 47.25,65.69" />
+
+    <!-- Segment 4: 135° to 165° -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M44.45,63.55 A13.5,13.5 0 0,1 40.96,57.49" />
+
+    <!-- Segment 5: 180° to 210° -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M40.5,54 A13.5,13.5 0 0,1 42.31,47.25" />
+
+    <!-- Segment 6: 225° to 255° -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M44.45,44.45 A13.5,13.5 0 0,1 50.51,40.96" />
+
+    <!-- Segment 7: 270° to 300° -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M54,40.5 A13.5,13.5 0 0,1 60.75,42.31" />
+
+    <!-- Segment 8: 315° to 345° -->
+    <path
+        android:strokeColor="#09090B"
+        android:strokeWidth="3.2"
+        android:strokeLineCap="round"
+        android:pathData="M63.55,44.45 A13.5,13.5 0 0,1 67.04,50.51" />
 
 </vector>

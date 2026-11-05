@@ -192,40 +192,29 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                             },
                             title = {
                                 if (screen == NavDestination.DASHBOARD) {
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        Box(
-                                            contentAlignment = Alignment.Center,
-                                            modifier = Modifier
-                                                .size(28.dp)
-                                                .clip(CircleShape)
-                                                .background(Color.White)
-                                        ) {
-                                            Icon(
-                                                painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
-                                                contentDescription = "Hollow Logo",
-                                                tint = Color.Unspecified,
-                                                modifier = Modifier
-                                                    .size(22.dp)
-                                                    .clip(CircleShape)
-                                            )
-                                        }
-                                        Spacer(modifier = Modifier.width(10.dp))
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        com.hollow.app.isolation.ui.components.HollowDynamicEmblem(
+                                            size = 28.dp
+                                        )
+                                        Spacer(modifier = Modifier.width(12.dp))
                                         Text(
                                             text = "Hollow",
-                                            fontSize = 21.sp,
-                                            fontWeight = FontWeight.ExtraBold,
+                                            fontSize = 24.sp,
+                                            fontWeight = FontWeight.Bold,
                                             fontFamily = JakartaFontFamily,
-                                            color = scheme.onBackground
+                                            color = Color.White
                                         )
                                     }
                                 } else {
                                     Text(
-                                        text = screen.label,
-                                        fontSize = 19.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        fontFamily = JakartaFontFamily,
-                                        color = scheme.onBackground
-                                    )
+                                         text = screen.label,
+                                         fontSize = 19.sp,
+                                         fontWeight = FontWeight.Bold,
+                                         fontFamily = JakartaFontFamily,
+                                         color = scheme.onBackground
+                                     )
                                 }
                             },
                             actions = {
@@ -237,7 +226,8 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                         Icon(
                                             imageVector = Icons.Default.Settings,
                                             contentDescription = "Settings",
-                                            tint = scheme.onBackground
+                                            tint = Color.White,
+                                            modifier = Modifier.size(24.dp)
                                         )
                                     }
                                 }

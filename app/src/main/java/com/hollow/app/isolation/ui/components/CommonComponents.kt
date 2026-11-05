@@ -110,75 +110,49 @@ private data class EmblemPalette(
 )
 
 /**
- * Renders the HQ Hollow 3D Isometric Monolith emblem matching the launcher icon.
+ * Renders the HTML Demo Hollow Logo:
+ * A 28dp white circle with an inner 14dp dashed ring in #09090B spinning continuously every 4s.
  */
 @Composable
 fun HollowDynamicEmblem(
     @Suppress("UNUSED_PARAMETER") iconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
-    size: Dp = 36.dp,
+    size: Dp = 28.dp,
     modifier: Modifier = Modifier
 ) {
+    val infiniteTransition = rememberInfiniteTransition(label = "hollow_logo_spin")
+    val rotation by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = 360f,
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 4000, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "logo_spin_deg"
+    )
+
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
-            .clip(RoundedCornerShape(size * 0.24f))
-            .background(Color(0xFF111828))
-            .border(0.75.dp, Color(0xFF324154).copy(alpha = 0.65f), RoundedCornerShape(size * 0.24f))
+            .clip(CircleShape)
+            .background(Color.White)
     ) {
-        Canvas(modifier = Modifier.fillMaxSize()) {
-            val w = this.size.width
-            val h = this.size.height
-
-            // Left Pillar — Upper Facet (#1E293B)
-            val leftUpper = Path().apply {
-                moveTo(w * 0.080f, h * 0.000f)
-                lineTo(w * 0.440f, h * 0.144f)
-                lineTo(w * 0.440f, h * 0.587f)
-                lineTo(w * 0.080f, h * 0.443f)
-                close()
-            }
-            drawPath(path = leftUpper, color = Color(0xFF1E293B))
-
-            // Left Pillar — Lower Facet (#0F172A)
-            val leftLower = Path().apply {
-                moveTo(w * 0.080f, h * 0.443f)
-                lineTo(w * 0.440f, h * 0.587f)
-                lineTo(w * 0.440f, h * 1.000f)
-                lineTo(w * 0.080f, h * 0.864f)
-                close()
-            }
-            drawPath(path = leftLower, color = Color(0xFF0F172A))
-
-            // Central Slanted Bridge Facet (#465568)
-            val bridge = Path().apply {
-                moveTo(w * 0.440f, h * 0.324f)
-                lineTo(w * 0.560f, h * 0.428f)
-                lineTo(w * 0.560f, h * 0.691f)
-                lineTo(w * 0.440f, h * 0.587f)
-                close()
-            }
-            drawPath(path = bridge, color = Color(0xFF465568))
-
-            // Right Pillar — Upper Facet (#324154)
-            val rightUpper = Path().apply {
-                moveTo(w * 0.560f, h * 0.144f)
-                lineTo(w * 0.920f, h * 0.000f)
-                lineTo(w * 0.920f, h * 0.443f)
-                lineTo(w * 0.560f, h * 0.587f)
-                close()
-            }
-            drawPath(path = rightUpper, color = Color(0xFF324154))
-
-            // Right Pillar — Lower Facet (#1E293B)
-            val rightLower = Path().apply {
-                moveTo(w * 0.560f, h * 0.587f)
-                lineTo(w * 0.920f, h * 0.443f)
-                lineTo(w * 0.920f, h * 0.864f)
-                lineTo(w * 0.560f, h * 1.000f)
-                close()
-            }
-            drawPath(path = rightLower, color = Color(0xFF1E293B))
+        Canvas(
+            modifier = Modifier
+                .size(size * 0.5f)
+                .graphicsLayer { rotationZ = rotation }
+        ) {
+            val strokePx = 1.5.dp.toPx()
+            val radius = (this.size.minDimension - strokePx) / 2f
+            val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                intervals = floatArrayOf(3.2.dp.toPx(), 2.4.dp.toPx()),
+                phase = 0f
+            )
+            drawCircle(
+                color = Color(0xFF09090B),
+                radius = radius,
+                style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
+            )
         }
     }
 }
@@ -364,78 +338,103 @@ fun LsposedStatusBanner(
     onToggle: () -> Unit,
     modifier: Modifier = Modifier
 ) {
-    val scheme = MaterialTheme.colorScheme
     val statusLabel = when {
-        isLsposedActive && isRootActive -> "WORKING • ROOT & LSPOSED"
+        isLsposedActive && isRootActive -> "WORKING"
         isLsposedActive -> "WORKING"
-        isRootActive -> "WORKING • ROOT ACTIVE"
+        isRootActive -> "WORKING"
         else -> "WORKING"
     }
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF111111)),
+        shape = RoundedCornerShape(28.dp),
+        border = BorderStroke(1.dp, Color.White.copy(alpha = 0.10f)),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(28.dp))
             .clickable { onToggle() }
             .testTag("lsposed_status_banner")
     ) {
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 15.dp)
-        ) {
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.surfaceContainerHigh)
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Shield,
-                    contentDescription = "Privacy Status",
-                    tint = Color.White,
-                    modifier = Modifier.size(21.dp)
+        Box(modifier = Modifier.fillMaxWidth()) {
+            // Subtle monochromatic ambient radial glow matching HTML demo
+            Canvas(modifier = Modifier.matchParentSize()) {
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.04f), Color.Transparent),
+                        center = Offset(0f, 0f),
+                        radius = size.width * 0.45f
+                    ),
+                    radius = size.width * 0.45f,
+                    center = Offset(0f, 0f)
+                )
+                drawCircle(
+                    brush = Brush.radialGradient(
+                        colors = listOf(Color.White.copy(alpha = 0.03f), Color.Transparent),
+                        center = Offset(size.width, size.height),
+                        radius = size.width * 0.5f
+                    ),
+                    radius = size.width * 0.5f,
+                    center = Offset(size.width, size.height)
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
-            Column(
-                modifier = Modifier.weight(1f)
+
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier.padding(16.dp)
             ) {
-                Text(
-                    text = "Your Privacy, Your Rules",
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = JakartaFontFamily,
-                    color = scheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(2.dp))
-                Text(
-                    text = statusLabel,
-                    fontSize = 10.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 1.1.sp,
-                    fontFamily = JakartaFontFamily,
-                    color = scheme.onSurfaceVariant
-                )
-            }
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .size(34.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHigh)
-                    .clickable { onToggle() }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Diagnostics",
-                    tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(16.dp)
-                )
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(RoundedCornerShape(14.dp))
+                        .background(Color(0xFF1A1A1A))
+                        .border(1.dp, Color.White.copy(alpha = 0.05f), RoundedCornerShape(14.dp))
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = "Privacy Status",
+                        tint = Color.White,
+                        modifier = Modifier.size(24.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(16.dp))
+                Column(
+                    modifier = Modifier.weight(1f)
+                ) {
+                    Text(
+                        text = "Your Privacy, Your Rules",
+                        fontSize = 17.sp,
+                        fontWeight = FontWeight.Bold,
+                        fontFamily = JakartaFontFamily,
+                        color = Color.White
+                    )
+                    Spacer(modifier = Modifier.height(3.dp))
+                    Text(
+                        text = statusLabel,
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        letterSpacing = 2.2.sp,
+                        fontFamily = JakartaFontFamily,
+                        color = Color.White.copy(alpha = 0.50f)
+                    )
+                }
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(32.dp)
+                        .clip(CircleShape)
+                        .background(Color(0xFF1A1A1A))
+                        .border(1.dp, Color.White.copy(alpha = 0.05f), CircleShape)
+                        .clickable { onToggle() }
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Diagnostics",
+                        tint = Color(0xFF8A8A8A),
+                        modifier = Modifier.size(16.dp)
+                    )
+                }
             }
         }
     }

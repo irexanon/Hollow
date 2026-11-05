@@ -545,14 +545,13 @@ private fun SolidSettingsToggleCard(
     onCardClick: () -> Unit,
     testTag: String
 ) {
-    val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        shape = RoundedCornerShape(28.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(28.dp))
             .clickable { onCardClick() }
             .testTag(testTag)
     ) {
@@ -567,12 +566,12 @@ private fun SolidSettingsToggleCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.surfaceContainerHigh)
+                    .background(Color(0xFF212121))
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = scheme.onSurface,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -584,7 +583,7 @@ private fun SolidSettingsToggleCard(
                     text = title,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
+                    color = Color.White,
                     fontFamily = JakartaFontFamily
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -592,7 +591,7 @@ private fun SolidSettingsToggleCard(
                     text = subtitle,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    color = scheme.onSurfaceVariant,
+                    color = Color(0xFF8A8A8A),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     fontFamily = JakartaFontFamily
@@ -605,10 +604,10 @@ private fun SolidSettingsToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = scheme.background,
-                    checkedTrackColor = scheme.onSurface,
-                    uncheckedThumbColor = scheme.onSurface,
-                    uncheckedTrackColor = scheme.surfaceContainerHigh,
+                    checkedThumbColor = Color(0xFF090909),
+                    checkedTrackColor = Color.White,
+                    uncheckedThumbColor = Color.White,
+                    uncheckedTrackColor = Color(0xFF212121),
                     uncheckedBorderColor = Color.Transparent
                 ),
                 modifier = Modifier.testTag("switch_$testTag")
@@ -625,14 +624,13 @@ private fun SolidSettingsActionCard(
     onClick: () -> Unit,
     testTag: String
 ) {
-    val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(24.dp),
+        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        shape = RoundedCornerShape(28.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(28.dp))
             .clickable { onClick() }
             .testTag(testTag)
     ) {
@@ -647,12 +645,12 @@ private fun SolidSettingsActionCard(
                 modifier = Modifier
                     .size(48.dp)
                     .clip(RoundedCornerShape(14.dp))
-                    .background(scheme.surfaceContainerHigh)
+                    .background(Color(0xFF212121))
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = scheme.onSurface,
+                    tint = Color.White,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -664,7 +662,7 @@ private fun SolidSettingsActionCard(
                     text = title,
                     fontSize = 17.sp,
                     fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
+                    color = Color.White,
                     fontFamily = JakartaFontFamily
                 )
                 Spacer(modifier = Modifier.height(3.dp))
@@ -672,7 +670,7 @@ private fun SolidSettingsActionCard(
                     text = subtitle,
                     fontSize = 13.sp,
                     lineHeight = 18.sp,
-                    color = scheme.onSurfaceVariant,
+                    color = Color(0xFF8A8A8A),
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis,
                     fontFamily = JakartaFontFamily
@@ -684,8 +682,8 @@ private fun SolidSettingsActionCard(
             Icon(
                 imageVector = Icons.Default.ChevronRight,
                 contentDescription = null,
-                tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(22.dp)
+                tint = Color(0xFF8A8A8A),
+                modifier = Modifier.size(20.dp)
             )
         }
     }
