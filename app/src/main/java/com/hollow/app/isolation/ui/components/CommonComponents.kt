@@ -341,25 +341,33 @@ fun LsposedStatusBanner(
     isRootActive: Boolean = false,
     isChecking: Boolean = false,
     onToggle: () -> Unit,
-    onRefresh: () -> Unit = onToggle,
+    @Suppress("UNUSED_PARAMETER") onRefresh: () -> Unit = onToggle,
     modifier: Modifier = Modifier
 ) {
     val isFullyActive = isLsposedActive && isRootActive
-    val isPartialActive = isLsposedActive || isRootActive
 
-    val infiniteTransition = rememberInfiniteTransition(label = "refresh_spin")
-    val spinDeg by infiniteTransition.animateFloat(
+    val infiniteTransition = rememberInfiniteTransition(label = "hero_banner_anim")
+    val wavePhase by infiniteTransition.animateFloat(
+        initialValue = 0f,
+        targetValue = (2f * Math.PI).toFloat(),
+        animationSpec = infiniteRepeatable(
+            animation = tween(durationMillis = 3200, easing = LinearEasing),
+            repeatMode = RepeatMode.Restart
+        ),
+        label = "dot_wave_phase"
+    )
+    val ringRotation by infiniteTransition.animateFloat(
         initialValue = 0f,
         targetValue = 360f,
         animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 900, easing = LinearEasing),
+            animation = tween(durationMillis = 6000, easing = LinearEasing),
             repeatMode = RepeatMode.Restart
         ),
-        label = "spin_deg"
+        label = "ring_spin_deg"
     )
 
     val cardBgColor = Color(0xFF131313)
-    val cardBorderColor = Color(0xFF212121)
+    val cardBorderColor = Color(0xFF222222)
 
     val (titleLine1, titleLine2) = when {
         isChecking -> Pair("Your Privacy", "Your Rules")
@@ -389,25 +397,79 @@ fun LsposedStatusBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 138.dp)
+                .heightIn(min = 142.dp)
         ) {
-            // Clean Minimalist Ambient Glow Canvas (Zero dots)
+            // 05 — Pattern Dots Background with Diagonal Cut & Animated White Dot Matrix
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
-                val shieldCenterX = w * 0.80f
-                val shieldCenterY = h * 0.50f
 
-                // Subtle monochromatic ambient glow behind the privacy shield
-                drawCircle(
-                    brush = Brush.radialGradient(
-                        colors = listOf(Color.White.copy(alpha = 0.06f), Color.Transparent),
-                        center = Offset(shieldCenterX, shieldCenterY),
-                        radius = w * 0.38f
-                    ),
-                    radius = w * 0.38f,
-                    center = Offset(shieldCenterX, shieldCenterY)
+                // Right-side darker diagonal panel (05 — Pattern Dots style)
+                val darkPanelPath = Path().apply {
+                    moveTo(w * 0.56f, 0f)
+                    lineTo(w, 0f)
+                    lineTo(w, h)
+                    lineTo(w * 0.42f, h)
+                    close()
+                }
+                drawPath(
+                    path = darkPanelPath,
+                    color = Color(0xFF0D0D0F)
                 )
+
+                // Subtle diagonal separator highlight
+                drawLine(
+                    brush = Brush.linearGradient(
+                        colors = listOf(
+                            Color.White.copy(alpha = 0.02f),
+                            Color.White.copy(alpha = 0.08f),
+                            Color.White.copy(alpha = 0.02f)
+                        ),
+                        start = Offset(w * 0.56f, 0f),
+                        end = Offset(w * 0.42f, h)
+                    ),
+                    start = Offset(w * 0.56f, 0f),
+                    end = Offset(w * 0.42f, h),
+                    strokeWidth = 1.dp.toPx()
+                )
+
+                // Animated White Dot Pattern across the right half
+                val spacing = 11.dp.toPx()
+                val baseDotRadius = 1.25.dp.toPx()
+                val startX = w * 0.44f
+                val emblemCenterX = w * 0.77f
+                val emblemCenterY = h * 0.44f
+                val maxDist = w * 0.36f
+
+                var x = startX
+                var col = 0
+                while (x < w - 8.dp.toPx()) {
+                    var y = 10.dp.toPx()
+                    var row = 0
+                    while (y < h - 8.dp.toPx()) {
+                        // Keep dots inside the right diagonal zone
+                        val diagBoundaryX = w * 0.56f - (y / h) * (w * 0.14f)
+                        if (x >= diagBoundaryX) {
+                            val dx = x - emblemCenterX
+                            val dy = y - emblemCenterY
+                            val dist = kotlin.math.sqrt(dx * dx + dy * dy)
+                            val radialFactor = (1f - (dist / maxDist).coerceIn(0f, 1f))
+                            val pulse = (kotlin.math.sin(wavePhase - dist * 0.045f + (col + row) * 0.35f) + 1f) * 0.5f
+                            val dotAlpha = (0.07f + radialFactor * 0.24f * (0.45f + 0.55f * pulse)).coerceIn(0.05f, 0.38f)
+                            val radiusScale = 0.85f + 0.35f * pulse
+
+                            drawCircle(
+                                color = Color.White.copy(alpha = dotAlpha),
+                                radius = baseDotRadius * radiusScale,
+                                center = Offset(x, y)
+                            )
+                        }
+                        y += spacing
+                        row++
+                    }
+                    x += spacing
+                    col++
+                }
             }
 
             // Main Foreground Content
@@ -417,7 +479,7 @@ fun LsposedStatusBanner(
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 18.dp)
             ) {
-                // Left Column: Stacked Title and Clean Status Pill (No dots)
+                // Left Column: Stacked Title + Centered Status Pill
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
@@ -439,151 +501,75 @@ fun LsposedStatusBanner(
                         lineHeight = 24.sp
                     )
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(14.dp))
 
-                    // Clean Status Pill (No dots, clean text capsule)
-                    Surface(
-                        color = Color(0xFF1E1E1E),
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color(0xFF2B2B2B)),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onToggle() }
+                    // Centered Status Pill (Working / Inactive)
+                    Box(
+                        modifier = Modifier.fillMaxWidth(0.85f),
+                        contentAlignment = Alignment.Center
                     ) {
-                        Text(
-                            text = pillText,
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = JakartaFontFamily,
-                            color = if (isFullyActive) Color.White else Color(0xFF8A8A8A),
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 6.dp)
-                        )
+                        Surface(
+                            color = Color(0xFF232325),
+                            shape = RoundedCornerShape(50),
+                            border = BorderStroke(1.dp, Color(0xFF323236)),
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(50))
+                                .clickable { onToggle() }
+                        ) {
+                            Text(
+                                text = pillText,
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                fontFamily = JakartaFontFamily,
+                                color = if (isFullyActive) Color.White else Color(0xFFB0B0B5),
+                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                            )
+                        }
                     }
                 }
 
-                // Right Section: Faceted Metallic Privacy Shield Emblem
+                // Right Section: Clean Solid White Shield Icon with Spinning Dashed Ring (No text below)
                 Box(
                     modifier = Modifier
-                        .size(width = 76.dp, height = 76.dp)
-                        .padding(end = 4.dp),
+                        .size(72.dp)
+                        .padding(start = 8.dp),
                     contentAlignment = Alignment.Center
                 ) {
-                    HollowPrivacyHeroShield(
-                        modifier = Modifier.size(48.dp)
-                    )
+                    Canvas(
+                        modifier = Modifier
+                            .size(64.dp)
+                            .graphicsLayer { rotationZ = ringRotation }
+                    ) {
+                        val strokePx = 1.5.dp.toPx()
+                        val radius = (this.size.minDimension - strokePx) / 2f
+                        val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            intervals = floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                            phase = 0f
+                        )
+                        drawCircle(
+                            color = Color.White.copy(alpha = 0.28f),
+                            radius = radius,
+                            style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(48.dp)
+                            .clip(RoundedCornerShape(14.dp))
+                            .background(Color(0xFF1A1A1D))
+                            .border(1.dp, Color(0xFF2C2C30), RoundedCornerShape(14.dp))
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = Color.White,
+                            modifier = Modifier.size(24.dp)
+                        )
+                    }
                 }
             }
-
-            // Top-Right Refresh Button
-            Box(
-                contentAlignment = Alignment.Center,
-                modifier = Modifier
-                    .align(Alignment.TopEnd)
-                    .padding(top = 12.dp, end = 12.dp)
-                    .size(28.dp)
-                    .clip(CircleShape)
-                    .background(Color(0xFF191919))
-                    .border(1.dp, Color(0xFF2B2B2B), CircleShape)
-                    .clickable { onRefresh() }
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh Live Status",
-                    tint = if (isChecking) Color.White else Color(0xFF8A8A8A),
-                    modifier = Modifier
-                        .size(14.dp)
-                        .graphicsLayer {
-                            rotationZ = if (isChecking) spinDeg else 0f
-                        }
-                )
-            }
         }
-    }
-}
-
-@Composable
-fun HollowPrivacyHeroShield(
-    modifier: Modifier = Modifier
-) {
-    Canvas(modifier = modifier) {
-        val w = size.width
-        val h = size.height
-        val cx = w / 2f
-        val cy = h / 2f
-        val sw = w * 0.40f
-        val sh = h * 0.46f
-
-        val topY = cy - sh
-        val shoulderY = cy - sh * 0.45f
-        val bottomY = cy + sh
-        val midY = cy + sh * 0.40f
-
-        // 1. Left Metallic Half of Shield
-        val leftHalf = Path().apply {
-            moveTo(cx, topY)
-            lineTo(cx - sw, shoulderY)
-            cubicTo(
-                cx - sw, midY,
-                cx - sw * 0.4f, bottomY - sh * 0.15f,
-                cx, bottomY
-            )
-            lineTo(cx, topY)
-            close()
-        }
-        drawPath(
-            path = leftHalf,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFFFFFFF), Color(0xFFC0C0C0)),
-                start = Offset(cx - sw, topY),
-                end = Offset(cx, bottomY)
-            )
-        )
-
-        // 2. Right Metallic Half of Shield
-        val rightHalf = Path().apply {
-            moveTo(cx, topY)
-            lineTo(cx + sw, shoulderY)
-            cubicTo(
-                cx + sw, midY,
-                cx + sw * 0.4f, bottomY - sh * 0.15f,
-                cx, bottomY
-            )
-            lineTo(cx, topY)
-            close()
-        }
-        drawPath(
-            path = rightHalf,
-            brush = Brush.linearGradient(
-                colors = listOf(Color(0xFFA6A6A6), Color(0xFF6E6E6E)),
-                start = Offset(cx + sw, topY),
-                end = Offset(cx, bottomY)
-            )
-        )
-
-        // 3. Center Spine Highlight
-        drawLine(
-            color = Color.White.copy(alpha = 0.55f),
-            start = Offset(cx, topY),
-            end = Offset(cx, bottomY),
-            strokeWidth = 1.2f.dp.toPx(),
-            cap = StrokeCap.Round
-        )
-
-        // 4. Inner Hollow Privacy Keyhole / Core Cutout
-        val keyholePath = Path().apply {
-            val kr = 4.2f.dp.toPx()
-            val kcy = cy - 2.5f.dp.toPx()
-            addOval(Rect(cx - kr, kcy - kr, cx + kr, kcy + kr))
-            moveTo(cx - 2.5f.dp.toPx(), kcy + 1.8f.dp.toPx())
-            lineTo(cx - 4.0f.dp.toPx(), kcy + 10.5f.dp.toPx())
-            lineTo(cx + 4.0f.dp.toPx(), kcy + 10.5f.dp.toPx())
-            lineTo(cx + 2.5f.dp.toPx(), kcy + 1.8f.dp.toPx())
-            close()
-        }
-        drawPath(
-            path = keyholePath,
-            color = Color(0xFF131313)
-        )
     }
 }
 
