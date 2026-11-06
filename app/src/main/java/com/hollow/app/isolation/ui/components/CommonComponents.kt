@@ -479,7 +479,7 @@ fun LsposedStatusBanner(
                     .fillMaxWidth()
                     .padding(horizontal = 22.dp, vertical = 18.dp)
             ) {
-                // Left Column: Stacked Title + Centered Status Pill
+                // Left Column: Stacked Title
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
@@ -500,71 +500,70 @@ fun LsposedStatusBanner(
                         color = Color.White,
                         lineHeight = 24.sp
                     )
+                }
 
-                    Spacer(modifier = Modifier.height(14.dp))
-
-                    // Centered Status Pill (Working / Inactive)
+                // Right Dot Section: Shield Icon + Working / Inactive Pill inside the Dot Matrix Area
+                Column(
+                    horizontalAlignment = Alignment.CenterHorizontally,
+                    verticalArrangement = Arrangement.Center,
+                    modifier = Modifier.padding(start = 8.dp)
+                ) {
                     Box(
-                        modifier = Modifier.fillMaxWidth(0.85f),
+                        modifier = Modifier.size(64.dp),
                         contentAlignment = Alignment.Center
                     ) {
-                        Surface(
-                            color = Color(0xFF232325),
-                            shape = RoundedCornerShape(50),
-                            border = BorderStroke(1.dp, Color(0xFF323236)),
+                        Canvas(
                             modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .clickable { onToggle() }
+                                .size(60.dp)
+                                .graphicsLayer { rotationZ = ringRotation }
                         ) {
-                            Text(
-                                text = pillText,
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = JakartaFontFamily,
-                                color = if (isFullyActive) Color.White else Color(0xFFB0B0B5),
-                                modifier = Modifier.padding(horizontal = 18.dp, vertical = 6.dp)
+                            val strokePx = 1.5.dp.toPx()
+                            val radius = (this.size.minDimension - strokePx) / 2f
+                            val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                                intervals = floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
+                                phase = 0f
+                            )
+                            drawCircle(
+                                color = Color.White.copy(alpha = 0.28f),
+                                radius = radius,
+                                style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
+                            )
+                        }
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(44.dp)
+                                .clip(RoundedCornerShape(14.dp))
+                                .background(Color(0xFF1A1A1D))
+                                .border(1.dp, Color(0xFF2C2C30), RoundedCornerShape(14.dp))
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Shield,
+                                contentDescription = null,
+                                tint = Color.White,
+                                modifier = Modifier.size(22.dp)
                             )
                         }
                     }
-                }
 
-                // Right Section: Clean Solid White Shield Icon with Spinning Dashed Ring (No text below)
-                Box(
-                    modifier = Modifier
-                        .size(72.dp)
-                        .padding(start = 8.dp),
-                    contentAlignment = Alignment.Center
-                ) {
-                    Canvas(
+                    Spacer(modifier = Modifier.height(8.dp))
+
+                    // Status Pill (Working / Inactive) inside the Dot Section
+                    Surface(
+                        color = Color(0xFF232325),
+                        shape = RoundedCornerShape(50),
+                        border = BorderStroke(1.dp, Color(0xFF323236)),
                         modifier = Modifier
-                            .size(64.dp)
-                            .graphicsLayer { rotationZ = ringRotation }
+                            .clip(RoundedCornerShape(50))
+                            .clickable { onToggle() }
                     ) {
-                        val strokePx = 1.5.dp.toPx()
-                        val radius = (this.size.minDimension - strokePx) / 2f
-                        val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                            intervals = floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
-                            phase = 0f
-                        )
-                        drawCircle(
-                            color = Color.White.copy(alpha = 0.28f),
-                            radius = radius,
-                            style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
-                        )
-                    }
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(48.dp)
-                            .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF1A1A1D))
-                            .border(1.dp, Color(0xFF2C2C30), RoundedCornerShape(14.dp))
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Shield,
-                            contentDescription = null,
-                            tint = Color.White,
-                            modifier = Modifier.size(24.dp)
+                        Text(
+                            text = pillText,
+                            fontSize = 11.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            fontFamily = JakartaFontFamily,
+                            color = if (isFullyActive) Color.White else Color(0xFFB0B0B5),
+                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                         )
                     }
                 }
