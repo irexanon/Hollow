@@ -25,6 +25,7 @@ data class InstalledAppInfo(
     val targetSdkVersion: Int,
     val icon: Drawable? = null,
     val isWorkProfileApp: Boolean = false,
+    val isClonedApp: Boolean = false,
     val userId: Int = 0,
     // Independent App Hider & Disguise fields
     val isHiddenOrDisguised: Boolean = false,
@@ -123,6 +124,7 @@ class AppPackageRepository(private val context: Context) {
         icon: Drawable?,
         config: AppIsolationConfig?,
         isWorkProfileApp: Boolean = false,
+        isClonedApp: Boolean = false,
         userId: Int = 0
     ): InstalledAppInfo {
         return InstalledAppInfo(
@@ -132,6 +134,7 @@ class AppPackageRepository(private val context: Context) {
             targetSdkVersion = targetSdk,
             icon = icon,
             isWorkProfileApp = isWorkProfileApp,
+            isClonedApp = isClonedApp,
             userId = userId,
             isHiddenOrDisguised = config?.isHiddenOrDisguised ?: false,
             launcherVisibilityMode = config?.launcherVisibilityMode ?: LauncherVisibilityMode.VISIBLE,
@@ -249,6 +252,7 @@ class AppPackageRepository(private val context: Context) {
                     icon = icon,
                     config = configMap[pkg],
                     isWorkProfileApp = false,
+                    isClonedApp = false,
                     userId = 0
                 )
             }
@@ -285,13 +289,13 @@ class AppPackageRepository(private val context: Context) {
                     icon = icon,
                     config = configMap[pkg],
                     isWorkProfileApp = false,
+                    isClonedApp = false,
                     userId = 0
                 )
             }
         } catch (_: Exception) {}
 
-        // Discover Work Profile (Island / Shelter / Parallel Apps) packages across all UserHandles
-        // Main and Work profile apps are kept separate so Work apps never overwrite or hide Main apps
+        // Discover Managed Work Profile (Island / Shelter) AND Phone Cloned Apps across all UserHandles
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
@@ -311,7 +315,24 @@ class AppPackageRepository(private val context: Context) {
                 } catch (_: Exception) {
                     10
                 }
-                val workUserId = if (profileUserId > 0) profileUserId else 10
+                if (profileUserId <= 0) continue
+
+                val isClonedProfile = if (profileUserId >= 900) {
+                    true
+                } else {
+                    try {
+                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
+                            val checkMethod = UserManager::class.java.getMethod("isManagedProfile", Int::class.javaPrimitiveType)
+                            val isManaged = checkMethod.invoke(userManager, profileUserId) as? Boolean ?: true
+                            !isManaged
+                        } else {
+                            false
+                        }
+                    } catch (_: Throwable) {
+                        profileUserId !in 10..49
+                    }
+                }
+
                 val activityList = try {
                     launcherApps?.getActivityList(null, profile) ?: emptyList()
                 } catch (_: Exception) {
@@ -325,7 +346,8 @@ class AppPackageRepository(private val context: Context) {
                     val isBrowser = pkg == "com.android.chrome" || pkg.contains("browser") || pkg.contains("webview")
                     if (!includeSystemApps && isSystem && !isBrowser) continue
 
-                    val workKey = "work_${workUserId}_$pkg"
+                    val keyPrefix = if (isClonedProfile) "clone" else "work"
+                    val entryKey = "${keyPrefix}_${profileUserId}_$pkg"
                     val existingMain = resultMap["main_$pkg"]
                     val label = try {
                         info.label?.toString()?.takeIf { it.isNotBlank() }
@@ -338,15 +360,16 @@ class AppPackageRepository(private val context: Context) {
                     } catch (_: Exception) {
                         existingMain?.icon ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
                     }
-                    resultMap[workKey] = buildInstalledAppInfo(
+                    resultMap[entryKey] = buildInstalledAppInfo(
                         pkg = pkg,
                         appName = label,
                         isSystem = isSystem,
                         targetSdk = appInfo.targetSdkVersion,
                         icon = icon,
                         config = configMap[pkg],
-                        isWorkProfileApp = true,
-                        userId = workUserId
+                        isWorkProfileApp = !isClonedProfile,
+                        isClonedApp = isClonedProfile,
+                        userId = profileUserId
                     )
                 }
             }
@@ -373,7 +396,36 @@ class AppPackageRepository(private val context: Context) {
                         icon = icon,
                         config = configMap[pkg],
                         isWorkProfileApp = true,
+                        isClonedApp = false,
                         userId = workUserId
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        // Root fallback for Cloned / Parallel / Dual Apps (e.g. user 999)
+        try {
+            val rootCloneMap = MountManager.listClonedProfilePackages()
+            for ((pkg, cloneUserId) in rootCloneMap) {
+                if (pkg == context.packageName) continue
+                val cloneKey = "clone_${cloneUserId}_$pkg"
+                if (!resultMap.containsKey(cloneKey)) {
+                    val existingMain = resultMap["main_$pkg"]
+                    val fallbackName = configMap[pkg]?.appName?.takeIf { it.isNotBlank() }
+                        ?: existingMain?.appName
+                        ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                    val icon = existingMain?.icon
+                        ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                    resultMap[cloneKey] = buildInstalledAppInfo(
+                        pkg = pkg,
+                        appName = fallbackName,
+                        isSystem = existingMain?.isSystemApp ?: false,
+                        targetSdk = existingMain?.targetSdkVersion ?: 35,
+                        icon = icon,
+                        config = configMap[pkg],
+                        isWorkProfileApp = false,
+                        isClonedApp = true,
+                        userId = cloneUserId
                     )
                 }
             }
@@ -389,6 +441,7 @@ class AppPackageRepository(private val context: Context) {
                     icon = ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon),
                     config = cfg,
                     isWorkProfileApp = false,
+                    isClonedApp = false,
                     userId = 0
                 )
             }
@@ -397,7 +450,7 @@ class AppPackageRepository(private val context: Context) {
         resultMap.values.sortedWith(
             compareByDescending<InstalledAppInfo> {
                 it.isHiddenOrDisguised || it.isIdentitySpoofed || it.vpnProxyEnabled
-            }.thenByDescending { it.isWorkProfileApp }
+            }.thenByDescending { it.isWorkProfileApp || it.isClonedApp }
                 .thenBy { it.appName.lowercase() }
         )
     }
