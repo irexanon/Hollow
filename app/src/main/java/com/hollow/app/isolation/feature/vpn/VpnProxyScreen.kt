@@ -1437,7 +1437,7 @@ fun VpnProxyScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Fetches servers from EbraSha's public V2Ray list (or any JSON / subscription link), tests real pings, and lists working servers sorted by fastest speed:",
+                        text = "Fetches servers from the public V2Ray list (or any JSON / subscription link), tests real pings, and lists working servers sorted by fastest speed:",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = scheme.onSurfaceVariant,
