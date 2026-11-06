@@ -148,28 +148,31 @@ class AppHiderViewModel(
 
     fun launchAppFromHollow(appInfo: InstalledAppInfo) {
         viewModelScope.launch(Dispatchers.IO) {
-            if (appInfo.isWorkProfileApp && appInfo.userId > 0) {
-                var launchedWork = false
+            if ((appInfo.isWorkProfileApp || appInfo.isClonedApp) && appInfo.userId > 0) {
+                var launchedSecondary = false
                 try {
                     val launcherApps = app.getSystemService(LauncherApps::class.java)
                     val targetProfile = launcherApps?.profiles?.firstOrNull {
-                        it != Process.myUserHandle() && (it.hashCode() == appInfo.userId || it.hashCode() != 0)
+                        it != Process.myUserHandle() && it.hashCode() == appInfo.userId
+                    } ?: launcherApps?.profiles?.firstOrNull {
+                        it != Process.myUserHandle() && it.hashCode() != 0
                     }
                     if (launcherApps != null && targetProfile != null) {
                         val acts = launcherApps.getActivityList(appInfo.packageName, targetProfile)
                         val comp = acts.firstOrNull()?.componentName
                         if (comp != null) {
                             launcherApps.startMainActivity(comp, targetProfile, null, null)
-                            launchedWork = true
+                            launchedSecondary = true
                         }
                     }
                 } catch (_: Throwable) {}
 
-                if (!launchedWork) {
-                    launchedWork = MountManager.launchAppAsRoot(appInfo.packageName, appInfo.userId)
+                if (!launchedSecondary) {
+                    launchedSecondary = MountManager.launchAppAsRoot(appInfo.packageName, appInfo.userId)
                 }
-                if (launchedWork) {
-                    settingsRepository.postStatusMessage("Launched ${appInfo.appName} (Work Profile)")
+                if (launchedSecondary) {
+                    val tag = if (appInfo.isClonedApp) "Cloned App" else "Work Profile"
+                    settingsRepository.postStatusMessage("Launched ${appInfo.appName} ($tag)")
                     return@launch
                 }
             }

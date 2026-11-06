@@ -103,6 +103,10 @@ import com.hollow.app.isolation.pkg.InstalledAppInfo
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
 
+private enum class AppHiderProfileTab {
+    MAIN, WORK, CLONED
+}
+
 @Composable
 fun AppHiderScreen(
     viewModel: AppHiderViewModel = viewModel(factory = AppViewModelProvider.Factory),
@@ -113,18 +117,29 @@ fun AppHiderScreen(
     val settings by viewModel.settings.collectAsState()
 
     var showAllAppsMode by remember { mutableStateOf(false) }
-    var isWorkTabSelected by remember { mutableStateOf(false) }
+    var selectedProfileTab by remember { mutableStateOf(AppHiderProfileTab.MAIN) }
     var searchQuery by remember { mutableStateOf("") }
     var includeSystemApps by remember { mutableStateOf(false) }
     var selectedAppForStealth by remember { mutableStateOf<InstalledAppInfo?>(null) }
+
+    val isWorkTabSelected = selectedProfileTab == AppHiderProfileTab.WORK
+    val isClonedTabSelected = selectedProfileTab == AppHiderProfileTab.CLONED
 
     val workProfileAppsCount = remember(allApps) {
         allApps.count { it.isWorkProfileApp }
     }
 
-    val activeStealthApps = remember(allApps, isWorkTabSelected) {
+    val clonedAppsCount = remember(allApps) {
+        allApps.count { it.isClonedApp }
+    }
+
+    val activeStealthApps = remember(allApps, selectedProfileTab) {
         allApps.filter { app ->
-            val profileMatch = if (isWorkTabSelected) app.isWorkProfileApp else !app.isWorkProfileApp
+            val profileMatch = when (selectedProfileTab) {
+                AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
+                AppHiderProfileTab.WORK -> app.isWorkProfileApp
+                AppHiderProfileTab.CLONED -> app.isClonedApp
+            }
             profileMatch && (
                 (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
                     app.hideFromPlayStore
@@ -136,14 +151,18 @@ fun AppHiderScreen(
         allApps,
         activeStealthApps,
         showAllAppsMode,
-        isWorkTabSelected,
+        selectedProfileTab,
         searchQuery,
         includeSystemApps
     ) {
         val base = if (showAllAppsMode) {
             allApps.filter { app ->
-                val profileMatch = if (isWorkTabSelected) app.isWorkProfileApp else !app.isWorkProfileApp
-                val sysMatch = includeSystemApps || !app.isSystemApp || app.isWorkProfileApp
+                val profileMatch = when (selectedProfileTab) {
+                    AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
+                    AppHiderProfileTab.WORK -> app.isWorkProfileApp
+                    AppHiderProfileTab.CLONED -> app.isClonedApp
+                }
+                val sysMatch = includeSystemApps || !app.isSystemApp || app.isWorkProfileApp || app.isClonedApp
                 profileMatch && sysMatch
             }
         } else {
@@ -283,7 +302,7 @@ fun AppHiderScreen(
 
         Spacer(modifier = Modifier.height(8.dp))
 
-        // Main & Work Profile Pills
+        // Main, Work & Cloned Profile Pills
         Row(
             horizontalArrangement = Arrangement.spacedBy(8.dp),
             modifier = Modifier
@@ -291,8 +310,8 @@ fun AppHiderScreen(
                 .testTag("app_hider_profile_pills")
         ) {
             FilterChip(
-                selected = !isWorkTabSelected,
-                onClick = { isWorkTabSelected = false },
+                selected = selectedProfileTab == AppHiderProfileTab.MAIN,
+                onClick = { selectedProfileTab = AppHiderProfileTab.MAIN },
                 label = {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -302,6 +321,7 @@ fun AppHiderScreen(
                             text = "Main",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                             fontFamily = JakartaFontFamily
                         )
                     }
@@ -316,8 +336,8 @@ fun AppHiderScreen(
                     .testTag("pill_tab_main")
             )
             FilterChip(
-                selected = isWorkTabSelected,
-                onClick = { isWorkTabSelected = true },
+                selected = selectedProfileTab == AppHiderProfileTab.WORK,
+                onClick = { selectedProfileTab = AppHiderProfileTab.WORK },
                 label = {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -327,6 +347,7 @@ fun AppHiderScreen(
                             text = if (workProfileAppsCount > 0) "Work ($workProfileAppsCount)" else "Work",
                             fontSize = 13.sp,
                             fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
                             fontFamily = JakartaFontFamily
                         )
                     }
@@ -340,6 +361,32 @@ fun AppHiderScreen(
                     .weight(1f)
                     .testTag("pill_tab_work")
             )
+            FilterChip(
+                selected = selectedProfileTab == AppHiderProfileTab.CLONED,
+                onClick = { selectedProfileTab = AppHiderProfileTab.CLONED },
+                label = {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier.fillMaxWidth()
+                    ) {
+                        Text(
+                            text = if (clonedAppsCount > 0) "Cloned ($clonedAppsCount)" else "Cloned",
+                            fontSize = 13.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            maxLines = 1,
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
+                },
+                shape = RoundedCornerShape(50),
+                colors = FilterChipDefaults.filterChipColors(
+                    selectedContainerColor = scheme.primaryContainer,
+                    selectedLabelColor = scheme.onPrimaryContainer
+                ),
+                modifier = Modifier
+                    .weight(1f)
+                    .testTag("pill_tab_cloned")
+            )
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -350,7 +397,11 @@ fun AppHiderScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = if (isWorkTabSelected) "Search work apps..." else "Search apps...",
+                        text = when (selectedProfileTab) {
+                            AppHiderProfileTab.WORK -> "Search work apps..."
+                            AppHiderProfileTab.CLONED -> "Search cloned apps..."
+                            AppHiderProfileTab.MAIN -> "Search apps..."
+                        },
                         color = scheme.onSurfaceVariant,
                         fontSize = 13.sp,
                         maxLines = 1,
@@ -491,6 +542,8 @@ fun AppHiderScreen(
                                     searchQuery.isNotBlank() -> "No matching apps found"
                                     isWorkTabSelected && showAllAppsMode -> "No Work Profile (Island) apps detected"
                                     isWorkTabSelected -> "No hidden or disguised Work apps yet"
+                                    isClonedTabSelected && showAllAppsMode -> "No Cloned apps detected"
+                                    isClonedTabSelected -> "No hidden or disguised Cloned apps yet"
                                     else -> "No hidden or disguised apps yet"
                                 },
                                 fontSize = 16.sp,
@@ -500,10 +553,10 @@ fun AppHiderScreen(
                             )
                             Spacer(modifier = Modifier.height(4.dp))
                             Text(
-                                text = if (isWorkTabSelected) {
-                                    "Hide or disguise Island / Work Profile apps above, or strip their Work badge and launcher tab."
-                                } else {
-                                    "Hide apps from launchers & Play Store, or spoof their name & custom icon in Launcher and Settings."
+                                text = when {
+                                    isWorkTabSelected -> "Hide or disguise Island / Work Profile apps above, or strip their Work badge and launcher tab."
+                                    isClonedTabSelected -> "Hide or disguise phone Cloned / Parallel / Dual apps from your home launcher."
+                                    else -> "Hide apps from launchers & Play Store, or spoof their name & custom icon in Launcher and Settings."
                                 },
                                 fontSize = 12.sp,
                                 color = scheme.onSurfaceVariant,
@@ -522,10 +575,10 @@ fun AppHiderScreen(
                                     )
                                     Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = if (isWorkTabSelected) {
-                                            "Select Work Apps to Hide / Disguise"
-                                        } else {
-                                            "Select Apps to Hide / Disguise"
+                                        text = when {
+                                            isWorkTabSelected -> "Select Work Apps to Hide / Disguise"
+                                            isClonedTabSelected -> "Select Cloned Apps to Hide / Disguise"
+                                            else -> "Select Apps to Hide / Disguise"
                                         },
                                         fontFamily = JakartaFontFamily
                                     )
@@ -535,7 +588,7 @@ fun AppHiderScreen(
                     }
                 }
             } else {
-                items(displayedApps, key = { "${it.packageName}_${it.userId}" }) { appInfo ->
+                items(displayedApps, key = { "${it.packageName}_${it.userId}_${it.isClonedApp}_${it.isWorkProfileApp}" }) { appInfo ->
                     StealthAppCard(
                         appInfo = appInfo,
                         onConfigure = { selectedAppForStealth = appInfo },
@@ -657,7 +710,7 @@ private fun StealthAppCard(
                         fontFamily = JakartaFontFamily,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (appInfo.isWorkProfileApp) {
+                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -665,7 +718,7 @@ private fun StealthAppCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = "WORK",
+                                text = if (appInfo.isClonedApp) "CLONED" else "WORK",
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onTertiaryContainer,
@@ -677,6 +730,8 @@ private fun StealthAppCard(
                 val statusSummary = buildString {
                     if (appInfo.isWorkProfileApp) {
                         append("Island/Work (User ${appInfo.userId}) • ")
+                    } else if (appInfo.isClonedApp) {
+                        append("Cloned App (User ${appInfo.userId}) • ")
                     }
                     when (appInfo.launcherVisibilityMode) {
                         LauncherVisibilityMode.HIDDEN -> append("Hidden from launchers")
@@ -880,8 +935,13 @@ private fun AppStealthConfigDialog(
                         fontFamily = JakartaFontFamily
                     )
                     Spacer(modifier = Modifier.height(2.dp))
+                    val profileTag = when {
+                        appInfo.isWorkProfileApp -> " • Work Profile"
+                        appInfo.isClonedApp -> " • Cloned App"
+                        else -> ""
+                    }
                     Text(
-                        text = "${appInfo.appName}${if (appInfo.isWorkProfileApp) " • Work Profile" else ""}",
+                        text = "${appInfo.appName}$profileTag",
                         fontSize = 12.sp,
                         color = Color(0xFF8A8A8A),
                         fontFamily = JakartaFontFamily,
