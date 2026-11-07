@@ -235,76 +235,69 @@ object MountManager {
     }
 
     /**
-     * Discovers third-party packages installed in Managed Work Profiles (Island / Shelter, typically user 10..49)
-     * while excluding phone App Cloner / Parallel Apps / Dual Apps users (such as user 999, 95, or clone profiles).
+     * Returns a map of userId -> isCloneProfile (`true` = Phone App Cloner / Parallel Apps, `false` = Managed Work Profile)
+     * by inspecting `pm list users` and `dumpsys user` via Root.
+     * Note: On OxygenOS/ColorOS/RealmeUI or custom Island setups, user 999 can be either a Managed Work Profile OR Multi-App Clone
+     * depending on its UserInfo flags (0x20 = FLAG_MANAGED_PROFILE) and profile type (`android.os.usertype.profile.CLONE` vs `MANAGED`).
      */
-    fun listWorkProfilePackages(): Map<String, Int> {
+    fun detectSecondaryUserTypes(): Map<Int, Boolean> {
         if (!isRootAvailable()) return emptyMap()
         val script = """
+            dumpsys_out=$(dumpsys user 2>/dev/null)
             pm list users 2>/dev/null | grep -oE 'UserInfo\{[0-9]+:[^:}]+:[0-9a-fA-F]+' | while IFS=: read -r uhead uname uflags; do
               uid=${'$'}{uhead#UserInfo\{}
-              uname_low=$(echo "${'$'}uname" | tr '[:upper:]' '[:lower:]')
-              if [ "${'$'}uid" != "0" ] && [ "${'$'}uid" -lt 900 ] 2>/dev/null; then
-                case "${'$'}uname_low" in
-                  *clone*|*parallel*|*dual*|*multi*|*twin*|* xspace*) continue ;;
-                esac
+              if [ "${'$'}uid" != "0" ]; then
+                uname_low=$(echo "${'$'}uname" | tr '[:upper:]' '[:lower:]')
                 flag_val=$((16#${'$'}uflags))
-                # 0x20 (32) = FLAG_MANAGED_PROFILE; also allow Island/Work named profiles if flags vary
-                if [ $((flag_val & 32)) -ne 0 ] || echo "${'$'}uname_low" | grep -qE 'work|island|shelter|insular'; then
-                  for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
-                    pkg=${'$'}{line#package:}
-                    echo "${'$'}pkg|${'$'}uid"
-                  done
+                # Check if dumpsys user explicitly marks this user as CLONE or MANAGED
+                user_block=$(echo "${'$'}dumpsys_out" | grep -A 6 "UserInfo{${'$'}uid:" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+                if echo "${'$'}user_block" | grep -q "usertype.profile.clone"; then
+                  echo "${'$'}uid|clone"
+                elif echo "${'$'}user_block" | grep -q "usertype.profile.managed"; then
+                  echo "${'$'}uid|work"
+                elif echo "${'$'}uname_low" | grep -qE 'work|island|shelter|insular|badge'; then
+                  echo "${'$'}uid|work"
+                elif echo "${'$'}uname_low" | grep -qE 'clone|parallel|dual|multi|twin|xspace|app cloner'; then
+                  echo "${'$'}uid|clone"
+                elif [ $((flag_val & 32)) -ne 0 ]; then
+                  echo "${'$'}uid|work"
+                else
+                  echo "${'$'}uid|clone"
                 fi
               fi
             done
         """.trimIndent()
-        val res = runAsRoot(script, timeoutSeconds = 6L)
+        val res = runAsRoot(script, timeoutSeconds = 5L)
         if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
-        val map = LinkedHashMap<String, Int>()
+        val out = LinkedHashMap<Int, Boolean>()
         for (line in res.output.lineSequence()) {
             val parts = line.trim().split("|")
             if (parts.size == 2) {
-                val pkg = parts[0].trim()
-                val uid = parts[1].toIntOrNull() ?: continue
-                if (pkg.isNotBlank() && uid in 1..899) {
-                    map[pkg] = uid
+                val uid = parts[0].toIntOrNull() ?: continue
+                val isClone = parts[1].trim() == "clone"
+                if (uid > 0) {
+                    out[uid] = isClone
                 }
             }
         }
-        return map
+        return out
     }
 
     /**
-     * Discovers third-party packages installed in phone App Cloner / Parallel Apps / Dual Apps users
-     * (such as user 999, 95, or clone/parallel/dual/multi/xspace profiles) via Root `pm list users`.
+     * Discovers third-party packages installed in Managed Work Profiles (Island / Shelter, including user 10 or 999 if Work Profile).
      */
-    fun listClonedProfilePackages(): Map<String, Int> {
+    fun listWorkProfilePackages(): Map<String, Int> {
         if (!isRootAvailable()) return emptyMap()
+        val types = detectSecondaryUserTypes()
+        val workUserIds = types.filterValues { isClone -> !isClone }.keys
+        if (workUserIds.isEmpty()) return emptyMap()
+        val uidList = workUserIds.joinToString(" ")
         val script = """
-            pm list users 2>/dev/null | grep -oE 'UserInfo\{[0-9]+:[^:}]+:[0-9a-fA-F]+' | while IFS=: read -r uhead uname uflags; do
-              uid=${'$'}{uhead#UserInfo\{}
-              uname_low=$(echo "${'$'}uname" | tr '[:upper:]' '[:lower:]')
-              if [ "${'$'}uid" != "0" ]; then
-                flag_val=$((16#${'$'}uflags))
-                is_clone=0
-                if [ "${'$'}uid" -ge 900 ] 2>/dev/null; then
-                  is_clone=1
-                fi
-                case "${'$'}uname_low" in
-                  *clone*|*parallel*|*dual*|*multi*|*twin*|*xspace*) is_clone=1 ;;
-                esac
-                # Exclude true Work/Island profiles unless explicitly >= 900
-                if [ "${'$'}is_clone" -eq 0 ] && [ $((flag_val & 32)) -eq 0 ] && ! echo "${'$'}uname_low" | grep -qE 'work|island|shelter|insular'; then
-                  is_clone=1
-                fi
-                if [ "${'$'}is_clone" -eq 1 ]; then
-                  for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
-                    pkg=${'$'}{line#package:}
-                    echo "${'$'}pkg|${'$'}uid"
-                  done
-                fi
-              fi
+            for uid in $uidList; do
+              for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
+                pkg=${'$'}{line#package:}
+                echo "${'$'}pkg|${'$'}uid"
+              done
             done
         """.trimIndent()
         val res = runAsRoot(script, timeoutSeconds = 6L)
@@ -324,7 +317,40 @@ object MountManager {
     }
 
     /**
-     * Launches an app in a specific Android user profile (e.g. Island Work Profile user 10 / Cloned user 999) via Root.
+     * Discovers third-party packages installed in phone App Cloner / Parallel Apps / Dual Apps users.
+     */
+    fun listClonedProfilePackages(): Map<String, Int> {
+        if (!isRootAvailable()) return emptyMap()
+        val types = detectSecondaryUserTypes()
+        val cloneUserIds = types.filterValues { isClone -> isClone }.keys
+        if (cloneUserIds.isEmpty()) return emptyMap()
+        val uidList = cloneUserIds.joinToString(" ")
+        val script = """
+            for uid in $uidList; do
+              for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
+                pkg=${'$'}{line#package:}
+                echo "${'$'}pkg|${'$'}uid"
+              done
+            done
+        """.trimIndent()
+        val res = runAsRoot(script, timeoutSeconds = 6L)
+        if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
+        val map = LinkedHashMap<String, Int>()
+        for (line in res.output.lineSequence()) {
+            val parts = line.trim().split("|")
+            if (parts.size == 2) {
+                val pkg = parts[0].trim()
+                val uid = parts[1].toIntOrNull() ?: continue
+                if (pkg.isNotBlank() && uid > 0) {
+                    map[pkg] = uid
+                }
+            }
+        }
+        return map
+    }
+
+    /**
+     * Launches an app in a specific Android user profile (e.g. Island Work Profile user 10 / 999) via Root.
      */
     fun launchAppAsRoot(packageName: String, userId: Int): Boolean {
         val pkgRegex = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")

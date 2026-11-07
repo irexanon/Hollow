@@ -122,9 +122,6 @@ fun AppHiderScreen(
     var includeSystemApps by remember { mutableStateOf(false) }
     var selectedAppForStealth by remember { mutableStateOf<InstalledAppInfo?>(null) }
 
-    val isWorkTabSelected = selectedProfileTab == AppHiderProfileTab.WORK
-    val isClonedTabSelected = selectedProfileTab == AppHiderProfileTab.CLONED
-
     val workProfileAppsCount = remember(allApps) {
         allApps.count { it.isWorkProfileApp }
     }
@@ -133,9 +130,17 @@ fun AppHiderScreen(
         allApps.count { it.isClonedApp }
     }
 
-    val activeStealthApps = remember(allApps, selectedProfileTab) {
+    val effectiveProfileTab = when {
+        selectedProfileTab == AppHiderProfileTab.WORK && workProfileAppsCount == 0 -> AppHiderProfileTab.MAIN
+        selectedProfileTab == AppHiderProfileTab.CLONED && clonedAppsCount == 0 -> AppHiderProfileTab.MAIN
+        else -> selectedProfileTab
+    }
+    val isWorkTabSelected = effectiveProfileTab == AppHiderProfileTab.WORK
+    val isClonedTabSelected = effectiveProfileTab == AppHiderProfileTab.CLONED
+
+    val activeStealthApps = remember(allApps, effectiveProfileTab) {
         allApps.filter { app ->
-            val profileMatch = when (selectedProfileTab) {
+            val profileMatch = when (effectiveProfileTab) {
                 AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
                 AppHiderProfileTab.WORK -> app.isWorkProfileApp
                 AppHiderProfileTab.CLONED -> app.isClonedApp
@@ -151,13 +156,13 @@ fun AppHiderScreen(
         allApps,
         activeStealthApps,
         showAllAppsMode,
-        selectedProfileTab,
+        effectiveProfileTab,
         searchQuery,
         includeSystemApps
     ) {
         val base = if (showAllAppsMode) {
             allApps.filter { app ->
-                val profileMatch = when (selectedProfileTab) {
+                val profileMatch = when (effectiveProfileTab) {
                     AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
                     AppHiderProfileTab.WORK -> app.isWorkProfileApp
                     AppHiderProfileTab.CLONED -> app.isClonedApp
@@ -300,93 +305,99 @@ fun AppHiderScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(8.dp))
+        // Only show Profile Pills row when Work Profile or Cloned apps are active on the device
+        if (workProfileAppsCount > 0 || clonedAppsCount > 0) {
+            Spacer(modifier = Modifier.height(8.dp))
 
-        // Main, Work & Cloned Profile Pills
-        Row(
-            horizontalArrangement = Arrangement.spacedBy(8.dp),
-            modifier = Modifier
-                .fillMaxWidth()
-                .testTag("app_hider_profile_pills")
-        ) {
-            FilterChip(
-                selected = selectedProfileTab == AppHiderProfileTab.MAIN,
-                onClick = { selectedProfileTab = AppHiderProfileTab.MAIN },
-                label = {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = "Main",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                },
-                shape = RoundedCornerShape(50),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = scheme.primaryContainer,
-                    selectedLabelColor = scheme.onPrimaryContainer
-                ),
+            Row(
+                horizontalArrangement = Arrangement.spacedBy(8.dp),
                 modifier = Modifier
-                    .weight(1f)
-                    .testTag("pill_tab_main")
-            )
-            FilterChip(
-                selected = selectedProfileTab == AppHiderProfileTab.WORK,
-                onClick = { selectedProfileTab = AppHiderProfileTab.WORK },
-                label = {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (workProfileAppsCount > 0) "Work ($workProfileAppsCount)" else "Work",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                },
-                shape = RoundedCornerShape(50),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = scheme.primaryContainer,
-                    selectedLabelColor = scheme.onPrimaryContainer
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("pill_tab_work")
-            )
-            FilterChip(
-                selected = selectedProfileTab == AppHiderProfileTab.CLONED,
-                onClick = { selectedProfileTab = AppHiderProfileTab.CLONED },
-                label = {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier.fillMaxWidth()
-                    ) {
-                        Text(
-                            text = if (clonedAppsCount > 0) "Cloned ($clonedAppsCount)" else "Cloned",
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            maxLines = 1,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                },
-                shape = RoundedCornerShape(50),
-                colors = FilterChipDefaults.filterChipColors(
-                    selectedContainerColor = scheme.primaryContainer,
-                    selectedLabelColor = scheme.onPrimaryContainer
-                ),
-                modifier = Modifier
-                    .weight(1f)
-                    .testTag("pill_tab_cloned")
-            )
+                    .fillMaxWidth()
+                    .testTag("app_hider_profile_pills")
+            ) {
+                FilterChip(
+                    selected = effectiveProfileTab == AppHiderProfileTab.MAIN,
+                    onClick = { selectedProfileTab = AppHiderProfileTab.MAIN },
+                    label = {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Text(
+                                text = "Main",
+                                fontSize = 13.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                maxLines = 1,
+                                fontFamily = JakartaFontFamily
+                            )
+                        }
+                    },
+                    shape = RoundedCornerShape(50),
+                    colors = FilterChipDefaults.filterChipColors(
+                        selectedContainerColor = scheme.primaryContainer,
+                        selectedLabelColor = scheme.onPrimaryContainer
+                    ),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("pill_tab_main")
+                )
+                if (workProfileAppsCount > 0) {
+                    FilterChip(
+                        selected = effectiveProfileTab == AppHiderProfileTab.WORK,
+                        onClick = { selectedProfileTab = AppHiderProfileTab.WORK },
+                        label = {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Work ($workProfileAppsCount)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    fontFamily = JakartaFontFamily
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.primaryContainer,
+                            selectedLabelColor = scheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pill_tab_work")
+                    )
+                }
+                if (clonedAppsCount > 0) {
+                    FilterChip(
+                        selected = effectiveProfileTab == AppHiderProfileTab.CLONED,
+                        onClick = { selectedProfileTab = AppHiderProfileTab.CLONED },
+                        label = {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = "Cloned ($clonedAppsCount)",
+                                    fontSize = 13.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    fontFamily = JakartaFontFamily
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.primaryContainer,
+                            selectedLabelColor = scheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pill_tab_cloned")
+                    )
+                }
+            }
         }
 
         Spacer(modifier = Modifier.height(8.dp))
@@ -397,7 +408,7 @@ fun AppHiderScreen(
                 onValueChange = { searchQuery = it },
                 placeholder = {
                     Text(
-                        text = when (selectedProfileTab) {
+                        text = when (effectiveProfileTab) {
                             AppHiderProfileTab.WORK -> "Search work apps..."
                             AppHiderProfileTab.CLONED -> "Search cloned apps..."
                             AppHiderProfileTab.MAIN -> "Search apps..."
