@@ -518,6 +518,15 @@ fun AppHiderScreen(
                 }
             }
 
+            if (isClonedTabSelected) {
+                item(key = "cloned_profile_stealth_card") {
+                    ClonedAppsStealthCard(
+                        removeClonedBadge = settings.removeClonedProfileBadge,
+                        onToggleRemoveClonedBadge = { viewModel.setRemoveClonedProfileBadge(it) }
+                    )
+                }
+            }
+
             if (displayedApps.isEmpty()) {
                 item(key = "empty_stealth_state") {
                     Card(
@@ -527,7 +536,7 @@ fun AppHiderScreen(
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(top = if (isWorkTabSelected) 4.dp else 12.dp)
+                            .padding(top = if (isWorkTabSelected || isClonedTabSelected) 4.dp else 12.dp)
                     ) {
                         Column(
                             horizontalAlignment = Alignment.CenterHorizontally,
@@ -566,7 +575,7 @@ fun AppHiderScreen(
                             Text(
                                 text = when {
                                     isWorkTabSelected -> "Hide or disguise Island / Work Profile apps above, or strip their Work badge and launcher tab."
-                                    isClonedTabSelected -> "Hide or disguise phone Cloned / Parallel / Dual apps from your home launcher."
+                                    isClonedTabSelected -> "Hide or disguise phone Cloned / Parallel / Dual apps above, or strip their clone badge."
                                     else -> "Hide apps from launchers & Play Store, or spoof their name & custom icon in Launcher and Settings."
                                 },
                                 fontSize = 12.sp,
@@ -2071,3 +2080,99 @@ private fun OxygenOsWorkStealthCard(
     }
 }
 
+@Composable
+private fun ClonedAppsStealthCard(
+    removeClonedBadge: Boolean,
+    onToggleRemoveClonedBadge: (Boolean) -> Unit
+) {
+    val scheme = MaterialTheme.colorScheme
+    var isExpanded by remember { mutableStateOf(false) }
+
+    Card(
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+        shape = RoundedCornerShape(18.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
+        elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
+        modifier = Modifier
+            .fillMaxWidth()
+            .testTag("cloned_apps_stealth_card")
+    ) {
+        Column(
+            modifier = Modifier
+                .fillMaxWidth()
+                .padding(horizontal = 14.dp, vertical = 10.dp)
+        ) {
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .clip(RoundedCornerShape(10.dp))
+                    .clickable { isExpanded = !isExpanded }
+                    .padding(vertical = 4.dp)
+            ) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(36.dp)
+                        .clip(RoundedCornerShape(10.dp))
+                        .background(scheme.primaryContainer)
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Shield,
+                        contentDescription = null,
+                        tint = scheme.onPrimaryContainer,
+                        modifier = Modifier.size(18.dp)
+                    )
+                }
+                Spacer(modifier = Modifier.width(10.dp))
+                Text(
+                    text = "Cloned Apps Stealth",
+                    fontSize = 14.sp,
+                    fontWeight = FontWeight.Bold,
+                    color = scheme.onSurface,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.weight(1f)
+                )
+                IconButton(
+                    onClick = { isExpanded = !isExpanded },
+                    modifier = Modifier.size(32.dp)
+                ) {
+                    Icon(
+                        imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
+                        contentDescription = if (isExpanded) "Collapse" else "Expand",
+                        tint = scheme.onSurfaceVariant
+                    )
+                }
+            }
+
+            if (isExpanded) {
+                Spacer(modifier = Modifier.height(6.dp))
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(modifier = Modifier.height(10.dp))
+
+                // Strip Cloned App Icon Badge
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth()
+                ) {
+                    Text(
+                        text = "Remove Cloned Icon Badge",
+                        fontSize = 13.sp,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.onSurface,
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.weight(1f)
+                    )
+                    Spacer(modifier = Modifier.width(8.dp))
+                    Switch(
+                        checked = removeClonedBadge,
+                        onCheckedChange = onToggleRemoveClonedBadge,
+                        modifier = Modifier.testTag("switch_remove_cloned_badge")
+                    )
+                }
+                Spacer(modifier = Modifier.height(4.dp))
+            }
+        }
+    }
+}

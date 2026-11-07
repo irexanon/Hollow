@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.Dispatchers
@@ -302,6 +303,9 @@ class AppPackageRepository(private val context: Context) {
             emptyMap()
         }
 
+        val detectedWorkUids = LinkedHashSet<Int>()
+        val detectedClonedUids = LinkedHashSet<Int>()
+
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
@@ -333,6 +337,12 @@ class AppPackageRepository(private val context: Context) {
                     }
                 } catch (_: Throwable) {
                     false
+                }
+
+                if (isClonedProfile) {
+                    detectedClonedUids.add(profileUserId)
+                } else {
+                    detectedWorkUids.add(profileUserId)
                 }
 
                 val activityList = try {
@@ -381,6 +391,7 @@ class AppPackageRepository(private val context: Context) {
         try {
             val rootWorkMap = MountManager.listWorkProfilePackages()
             for ((pkg, workUserId) in rootWorkMap) {
+                detectedWorkUids.add(workUserId)
                 if (pkg == context.packageName) continue
                 val workKey = "work_${workUserId}_$pkg"
                 if (!resultMap.containsKey(workKey)) {
@@ -409,6 +420,7 @@ class AppPackageRepository(private val context: Context) {
         try {
             val rootCloneMap = MountManager.listClonedProfilePackages()
             for ((pkg, cloneUserId) in rootCloneMap) {
+                detectedClonedUids.add(cloneUserId)
                 if (pkg == context.packageName) continue
                 val cloneKey = "clone_${cloneUserId}_$pkg"
                 if (!resultMap.containsKey(cloneKey)) {
@@ -432,6 +444,11 @@ class AppPackageRepository(private val context: Context) {
                 }
             }
         } catch (_: Exception) {}
+
+        // Publish detected profile user IDs so Xposed hooks know exactly which UIDs are Work vs Cloned
+        if (detectedWorkUids.isNotEmpty() || detectedClonedUids.isNotEmpty()) {
+            IsolationRuleManager.publishDetectedProfiles(detectedWorkUids, detectedClonedUids)
+        }
 
         configs.forEach { cfg ->
             if (!resultMap.containsKey("main_${cfg.packageName}") && !resultMap.values.any { it.packageName == cfg.packageName }) {

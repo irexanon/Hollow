@@ -130,6 +130,9 @@ object IsolationRuleManager {
     const val KEY_SYSTEMUI_TRIGGER = "systemui_trigger_enabled"
     const val KEY_HIDE_WORK_PROFILE_TAB = "hide_work_profile_in_launcher"
     const val KEY_REMOVE_WORK_BADGE = "remove_work_profile_badge"
+    const val KEY_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
+    const val KEY_WORK_USER_IDS = "detected_work_user_ids"
+    const val KEY_CLONED_USER_IDS = "detected_cloned_user_ids"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
     fun publishSystemUiTrigger(enabled: Boolean) {
@@ -143,13 +146,27 @@ object IsolationRuleManager {
 
     fun publishWorkAndLauncherSettings(
         hideWorkTab: Boolean,
-        removeWorkBadge: Boolean
+        removeWorkBadge: Boolean,
+        removeClonedBadge: Boolean = true
     ) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
             getReadableSharedPrefs(app).edit()
                 .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, hideWorkTab)
                 .putBoolean(KEY_REMOVE_WORK_BADGE, removeWorkBadge)
+                .putBoolean(KEY_REMOVE_CLONED_BADGE, removeClonedBadge)
+                .commit()
+            ensureWorldReadable(app)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun publishDetectedProfiles(workUids: Set<Int>, clonedUids: Set<Int>) {
+        val app = IsoVaultApp.instanceOrNull() ?: return
+        try {
+            getReadableSharedPrefs(app).edit()
+                .putString(KEY_WORK_USER_IDS, workUids.joinToString(","))
+                .putString(KEY_CLONED_USER_IDS, clonedUids.joinToString(","))
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
@@ -466,6 +483,7 @@ object IsolationRuleManager {
                 .putBoolean(KEY_SYSTEMUI_TRIGGER, settings.systemUiTriggerEnabled)
                 .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, settings.hideWorkProfileInLauncher)
                 .putBoolean(KEY_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
+                .putBoolean(KEY_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
