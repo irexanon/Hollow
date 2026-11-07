@@ -295,7 +295,13 @@ class AppPackageRepository(private val context: Context) {
             }
         } catch (_: Exception) {}
 
-        // Discover Managed Work Profile (Island / Shelter) AND Phone Cloned Apps across all UserHandles
+        // Discover Managed Work Profile (Island / Shelter, including user 999 if Work) AND Phone Cloned Apps across all UserHandles
+        val rootUserTypes: Map<Int, Boolean> = try {
+            MountManager.detectSecondaryUserTypes()
+        } catch (_: Throwable) {
+            emptyMap()
+        }
+
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
@@ -317,20 +323,16 @@ class AppPackageRepository(private val context: Context) {
                 }
                 if (profileUserId <= 0) continue
 
-                val isClonedProfile = if (profileUserId >= 900) {
-                    true
-                } else {
-                    try {
-                        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
-                            val checkMethod = UserManager::class.java.getMethod("isManagedProfile", Int::class.javaPrimitiveType)
-                            val isManaged = checkMethod.invoke(userManager, profileUserId) as? Boolean ?: true
-                            !isManaged
-                        } else {
-                            false
-                        }
-                    } catch (_: Throwable) {
-                        profileUserId !in 10..49
+                val isClonedProfile = rootUserTypes[profileUserId] ?: try {
+                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
+                        val checkMethod = UserManager::class.java.getMethod("isManagedProfile", Int::class.javaPrimitiveType)
+                        val isManaged = checkMethod.invoke(userManager, profileUserId) as? Boolean
+                        if (isManaged != null) !isManaged else false
+                    } else {
+                        false
                     }
+                } catch (_: Throwable) {
+                    false
                 }
 
                 val activityList = try {
