@@ -53,9 +53,10 @@ data class AppSettings(
     val proxyTethering: Boolean = false,
     val disableIpv6OnVpn: Boolean = false,
     val onePlusA16FixEnabled: Boolean = true,
-    // OxygenOS 15 / Island Work Profile Stealth
+    // OxygenOS 15 / Island Work Profile & Cloned Stealth
     val hideWorkProfileInLauncher: Boolean = false,
     val removeWorkProfileBadge: Boolean = true,
+    val removeClonedProfileBadge: Boolean = true,
     val customProxyServers: List<VpnProxyServer> = emptyList()
 ) {
     val allProxyServers: List<VpnProxyServer>
@@ -103,6 +104,7 @@ object SettingsStore {
     private const val K_ONEPLUS_FIX = "netproxy_oneplus_fix"
     private const val K_HIDE_WORK_PROFILE = "hide_work_profile_in_launcher"
     private const val K_REMOVE_WORK_BADGE = "remove_work_profile_badge"
+    private const val K_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
     private const val K_CUSTOM_SERVERS_JSON = "custom_proxy_servers_json"
 
     fun load(context: Context): AppSettings {
@@ -169,6 +171,7 @@ object SettingsStore {
             onePlusA16FixEnabled = p.getBoolean(K_ONEPLUS_FIX, true),
             hideWorkProfileInLauncher = p.getBoolean(K_HIDE_WORK_PROFILE, false),
             removeWorkProfileBadge = p.getBoolean(K_REMOVE_WORK_BADGE, true),
+            removeClonedProfileBadge = p.getBoolean(K_REMOVE_CLONED_BADGE, true),
             customProxyServers = customServers
         )
     }
@@ -210,12 +213,14 @@ object SettingsStore {
             .putBoolean(K_ONEPLUS_FIX, settings.onePlusA16FixEnabled)
             .putBoolean(K_HIDE_WORK_PROFILE, settings.hideWorkProfileInLauncher)
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
+            .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
             .commit()
         IsolationRuleManager.publishSystemUiTrigger(settings.systemUiTriggerEnabled)
         IsolationRuleManager.publishWorkAndLauncherSettings(
             hideWorkTab = settings.hideWorkProfileInLauncher,
-            removeWorkBadge = settings.removeWorkProfileBadge
+            removeWorkBadge = settings.removeWorkProfileBadge,
+            removeClonedBadge = settings.removeClonedProfileBadge
         )
     }
 

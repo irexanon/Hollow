@@ -32,6 +32,7 @@ import android.net.Uri
 import android.os.Binder
 import android.os.Build
 import android.os.Process
+import android.os.UserManager
 import android.util.Base64
 import android.view.View
 import com.hollow.app.isolation.model.DisguiseIconPreset
@@ -71,6 +72,64 @@ object SystemStealthHook {
 
     @Volatile
     private var cachedRemoveWorkBadge: Boolean = true
+
+    @Volatile
+    private var cachedRemoveClonedBadge: Boolean = true
+
+    @Volatile
+    private var cachedWorkUserIds: Set<Int> = emptySet()
+
+    @Volatile
+    private var cachedClonedUserIds: Set<Int> = emptySet()
+
+    private fun extractUserId(user: Any?): Int {
+        if (user == null) return 0
+        if (user is android.os.UserHandle) {
+            return try {
+                (XposedHelpers.callMethod(user, "getIdentifier") as? Number)?.toInt() ?: user.hashCode()
+            } catch (_: Throwable) {
+                user.hashCode()
+            }
+        }
+        if (user is Number) return user.toInt()
+        return 0
+    }
+
+    private fun isWorkProfileUser(userId: Int, context: Context? = null): Boolean {
+        if (userId <= 0) return false
+        if (cachedWorkUserIds.contains(userId)) return true
+        if (cachedClonedUserIds.contains(userId)) return false
+        if (context != null) {
+            try {
+                val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                if (um != null && android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R) {
+                    val isManaged = XposedHelpers.callMethod(um, "isManagedProfile", userId) as? Boolean
+                    if (isManaged == true) return true
+                }
+            } catch (_: Throwable) {}
+        }
+        return userId in 10..899
+    }
+
+    private fun isClonedProfileUser(userId: Int, context: Context? = null): Boolean {
+        if (userId <= 0) return false
+        if (cachedClonedUserIds.contains(userId)) return true
+        if (cachedWorkUserIds.contains(userId)) return false
+        if (context != null) {
+            try {
+                val um = context.getSystemService(Context.USER_SERVICE) as? UserManager
+                if (um != null) {
+                    if (android.os.Build.VERSION.SDK_INT >= 34) {
+                        val isClone = try { XposedHelpers.callMethod(um, "isCloneProfile", userId) as? Boolean } catch (_: Throwable) { null }
+                        if (isClone == true) return true
+                    }
+                    val isManaged = try { XposedHelpers.callMethod(um, "isManagedProfile", userId) as? Boolean } catch (_: Throwable) { null }
+                    if (isManaged == false) return true
+                }
+            } catch (_: Throwable) {}
+        }
+        return userId >= 900
+    }
 
     @Volatile
     private var lastStealthFetchMs: Long = 0L
@@ -282,6 +341,15 @@ object SystemStealthHook {
             cachedSystemUiTrigger = prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
             cachedHideWorkProfileTab = prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
             cachedRemoveWorkBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
+            cachedRemoveClonedBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_CLONED_BADGE, true)
+            val workUidsStr = prefs.getString(IsolationRuleManager.KEY_WORK_USER_IDS, "") ?: ""
+            if (workUidsStr.isNotBlank()) {
+                cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+            }
+            val cloneUidsStr = prefs.getString(IsolationRuleManager.KEY_CLONED_USER_IDS, "") ?: ""
+            if (cloneUidsStr.isNotBlank()) {
+                cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+            }
             if (raw != null) {
                 val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
                     prefs.getString(IsolationRuleManager.customIconKey(pkg), null)
@@ -337,6 +405,15 @@ object SystemStealthHook {
                 cachedSystemUiTrigger = bundle.getBoolean("systemUiTriggerEnabled", true)
                 cachedHideWorkProfileTab = bundle.getBoolean("hideWorkProfileInLauncher", false)
                 cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
+                cachedRemoveClonedBadge = bundle.getBoolean("removeClonedProfileBadge", true)
+                val workUidsStr = bundle.getString("workUserIds", "") ?: ""
+                if (workUidsStr.isNotBlank()) {
+                    cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                }
+                val cloneUidsStr = bundle.getString("clonedUserIds", "") ?: ""
+                if (cloneUidsStr.isNotBlank()) {
+                    cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                }
                 val iconsBundle = bundle.getBundle("customIcons")
                 if (raw != null) {
                     val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
@@ -502,8 +579,41 @@ object SystemStealthHook {
                         object : XC_MethodHook() {
                             override fun beforeHookedMethod(param: MethodHookParam) {
                                 getStealthRules(xSharedPrefs)
-                                if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
-                                    param.result = false
+                                val requestedUid = param.args.firstOrNull() as? Int
+                                if (requestedUid != null) {
+                                    if (isWorkProfileUser(requestedUid)) {
+                                        if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
+                                            param.result = false
+                                        }
+                                    }
+                                } else {
+                                    if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
+                                        param.result = false
+                                    }
+                                }
+                            }
+                        }
+                    )
+                } catch (_: Throwable) {}
+            }
+
+            for (methodName in listOf("isCloneProfile", "isMultiAppUser", "isParallelUser")) {
+                try {
+                    XposedBridge.hookAllMethods(
+                        userManagerCls,
+                        methodName,
+                        object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                getStealthRules(xSharedPrefs)
+                                val requestedUid = param.args.firstOrNull() as? Int
+                                if (requestedUid != null) {
+                                    if (isClonedProfileUser(requestedUid) && cachedRemoveClonedBadge) {
+                                        param.result = false
+                                    }
+                                } else {
+                                    if (cachedRemoveClonedBadge) {
+                                        param.result = false
+                                    }
                                 }
                             }
                         }
@@ -893,13 +1003,30 @@ object SystemStealthHook {
                 } catch (_: Throwable) {}
             }
 
-            // E1b. Strip Work Profile briefcase icon badge & "Work " label prefix when removeWorkProfileBadge is enabled
+            // E1b. Strip Work Profile or Cloned Profile icon badge & "Work " label prefix when respective badge removal is enabled
             val unbadgedIconHook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     getStealthRules(xSharedPrefs)
-                    if (!cachedRemoveWorkBadge) return
                     val originalDrawable = param.args.firstOrNull() as? Drawable ?: return
-                    param.result = originalDrawable
+                    val targetUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                    val userId = extractUserId(targetUser)
+                    if (userId <= 0) return
+
+                    val pmContext = (param.thisObject as? Context) ?: try {
+                        XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context
+                    } catch (_: Throwable) { null }
+
+                    val isWork = isWorkProfileUser(userId, pmContext)
+                    val isClone = isClonedProfileUser(userId, pmContext)
+
+                    val shouldStrip = when {
+                        isWork -> cachedRemoveWorkBadge
+                        isClone -> cachedRemoveClonedBadge
+                        else -> false
+                    }
+                    if (shouldStrip) {
+                        param.result = originalDrawable
+                    }
                 }
             }
             for (methodName in listOf("getUserBadgedIcon", "getUserBadgedDrawableForDensity")) {
@@ -914,9 +1041,26 @@ object SystemStealthHook {
                     object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
                             getStealthRules(xSharedPrefs)
-                            if (!cachedRemoveWorkBadge) return
                             val originalLabel = param.args.firstOrNull() as? CharSequence ?: return
-                            param.result = originalLabel
+                            val targetUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                            val userId = extractUserId(targetUser)
+                            if (userId <= 0) return
+
+                            val pmContext = (param.thisObject as? Context) ?: try {
+                                XposedHelpers.getObjectField(param.thisObject, "mContext") as? Context
+                            } catch (_: Throwable) { null }
+
+                            val isWork = isWorkProfileUser(userId, pmContext)
+                            val isClone = isClonedProfileUser(userId, pmContext)
+
+                            val shouldStrip = when {
+                                isWork -> cachedRemoveWorkBadge
+                                isClone -> cachedRemoveClonedBadge
+                                else -> false
+                            }
+                            if (shouldStrip) {
+                                param.result = originalLabel
+                            }
                         }
                     }
                 )
@@ -943,13 +1087,26 @@ object SystemStealthHook {
                     param.result = resolveDisguiseDrawable(rule)
                     return
                 }
-                // If getBadgedIcon is called on a Work Profile app and removeWorkProfileBadge is enabled,
-                // return getIcon(density) directly so the briefcase badge is never drawn!
-                if (param.method.name == "getBadgedIcon" && cachedRemoveWorkBadge && obj is LauncherActivityInfo) {
-                    val density = param.args.firstOrNull() as? Int ?: 0
-                    try {
-                        param.result = obj.getIcon(density)
-                    } catch (_: Throwable) {}
+                // If getBadgedIcon is called on a Work Profile or Cloned app and corresponding badge removal is enabled,
+                // return getIcon(density) directly so the badge is never drawn!
+                if (param.method.name == "getBadgedIcon" && obj is LauncherActivityInfo) {
+                    val user = try { obj.user } catch (_: Throwable) { null }
+                    val userId = extractUserId(user)
+                    if (userId > 0) {
+                        val isWork = isWorkProfileUser(userId)
+                        val isClone = isClonedProfileUser(userId)
+                        val shouldStrip = when {
+                            isWork -> cachedRemoveWorkBadge
+                            isClone -> cachedRemoveClonedBadge
+                            else -> false
+                        }
+                        if (shouldStrip) {
+                            val density = param.args.firstOrNull() as? Int ?: 0
+                            try {
+                                param.result = obj.getIcon(density)
+                            } catch (_: Throwable) {}
+                        }
+                    }
                 }
             }
         }

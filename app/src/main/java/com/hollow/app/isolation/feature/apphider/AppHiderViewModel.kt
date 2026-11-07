@@ -63,6 +63,18 @@ class AppHiderViewModel(
         }
     }
 
+    fun setRemoveClonedProfileBadge(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.updateSettings { it.copy(removeClonedProfileBadge = enabled) }
+            configRepository.syncStealthRulesToHooksNow()
+            MountManager.refreshLaunchersAndStealthCaches(app)
+            settingsRepository.postStatusMessage(
+                if (enabled) "Stripped clone badge from Cloned apps"
+                else "Restored clone badge on Cloned apps"
+            )
+        }
+    }
+
     fun decodeImageUriToBase64(uri: Uri, onDecoded: (String) -> Unit) {
         viewModelScope.launch {
             val encoded = settingsRepository.decodeImageUriToBase64(uri)

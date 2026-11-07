@@ -115,6 +115,18 @@ class IsoVaultConfigProvider : ContentProvider() {
                 "removeWorkProfileBadge",
                 prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
             )
+            result.putBoolean(
+                "removeClonedProfileBadge",
+                prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_CLONED_BADGE, true)
+            )
+            result.putString(
+                "workUserIds",
+                prefs.getString(IsolationRuleManager.KEY_WORK_USER_IDS, "") ?: ""
+            )
+            result.putString(
+                "clonedUserIds",
+                prefs.getString(IsolationRuleManager.KEY_CLONED_USER_IDS, "") ?: ""
+            )
             val iconsBundle = Bundle()
             for ((k, v) in prefs.all) {
                 if (k.startsWith("stealth_icon_b64_") && v is String && v.isNotBlank()) {
