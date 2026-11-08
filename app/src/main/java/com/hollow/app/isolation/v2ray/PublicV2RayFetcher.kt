@@ -96,7 +96,7 @@ object PublicV2RayFetcher {
         if (servers.isEmpty()) {
             return@withContext CleanProxiesResult(emptyList(), 0, 0, 0)
         }
-        val semaphore = Semaphore(24)
+        val semaphore = Semaphore(100)
         val deadCount = AtomicInteger(0)
         val slowCount = AtomicInteger(0)
 
@@ -129,13 +129,15 @@ object PublicV2RayFetcher {
             .filterNotNull()
             .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
             .sortedBy { it.latencyMs }
+            .take(150)
+        
+        val bestPing = surviving.firstOrNull()?.latencyMs ?: 0
 
-        val best = surviving.firstOrNull()?.latencyMs ?: 0
         CleanProxiesResult(
             survivingServers = surviving,
             removedDeadCount = deadCount.get(),
             removedSlowCount = slowCount.get(),
-            bestPingMs = best
+            bestPingMs = bestPing
         )
     }
 
