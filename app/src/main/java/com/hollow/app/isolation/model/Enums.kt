@@ -22,17 +22,17 @@ enum class LauncherVisibilityMode(
 ) {
     VISIBLE(
         title = "Visible (Normal)",
-        description = "App appears with its real name and icon in launchers and SystemUI.",
+        description = "App appears normally with its original name and icon in all launchers.",
         badge = "Normal"
     ),
     DISGUISED(
         title = "Disguise Name & Icon",
-        description = "Replaces the app's name and icon across launchers, System Settings, and SystemUI.",
+        description = "Replaces the app's name and icon using a custom image or cloned app icon.",
         badge = "Disguised"
     ),
     HIDDEN(
-        title = "Hide Completely (LSPosed Access)",
-        description = "Removes the app from every launcher drawer system-wide. Open Hollow directly from LSPosed Manager or dial *#*#465569#*#*.",
+        title = "Hide Completely",
+        description = "Hides the app icon from all Home Screens & App Drawers while keeping the app active. Open it anytime from inside Hollow.",
         badge = "Hidden"
     )
 }

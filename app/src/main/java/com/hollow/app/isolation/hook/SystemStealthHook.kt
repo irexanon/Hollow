@@ -194,8 +194,17 @@ object SystemStealthHook {
                 pkg == "com.sec.android.app.launcher" ||
                 pkg == "com.nothing.launcher" ||
                 pkg == "com.bbk.launcher2" ||
+                pkg == "com.teslacoilsw.launcher" ||
+                pkg == "bitpit.launcher" ||
+                pkg == "com.microsoft.launcher" ||
+                pkg.startsWith("ginlemon.flower") ||
+                pkg.startsWith("com.actionlauncher") ||
                 pkg.startsWith("app.lawnchair") ||
-                pkg.contains("launcher", ignoreCase = true)
+                pkg.startsWith("ch.deletescape.lawnchair") ||
+                pkg == "fr.neamar.kiss" ||
+                pkg == "app.olauncher" ||
+                pkg.contains("launcher", ignoreCase = true) ||
+                pkg.contains("home", ignoreCase = true)
     }
 
     private fun extractPkgFromArgs(args: Array<Any?>?): String? {
@@ -318,6 +327,7 @@ object SystemStealthHook {
 
         if (isSysServer) {
             attachSystemServerLauncherAppsHooks(lpparam, xSharedPrefs)
+            attachSystemServerUserManagerHooks(lpparam, xSharedPrefs)
             attachSystemServerPackageManagerHooks(lpparam, xSharedPrefs)
             attachSystemServerActivitySupervisorHooks(lpparam, xSharedPrefs)
             return
@@ -987,7 +997,7 @@ object SystemStealthHook {
                     } ?: return
                     val rule = rules[targetPkg] ?: return
                     if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
-                    if (rule.iconPreset == DisguiseIconPreset.DEFAULT && rule.customIconBase64.isBlank()) return
+                    if (rule.customIconBase64.isBlank()) return
 
                     // For getDrawable(String packageName, int resId, ApplicationInfo appInfo), only intercept
                     // when loading the app's icon resource (not arbitrary internal UI drawables inside the app itself)
@@ -1100,7 +1110,7 @@ object SystemStealthHook {
                 val rule = rules[targetPkg]
                 if (rule != null &&
                     shouldSpoofInCurrentClient(currentPkg, rule) &&
-                    (rule.iconPreset != DisguiseIconPreset.DEFAULT || rule.customIconBase64.isNotBlank())
+                    rule.customIconBase64.isNotBlank()
                 ) {
                     param.result = resolveDisguiseDrawable(rule)
                     return
@@ -1152,7 +1162,7 @@ object SystemStealthHook {
                 val rules = getStealthRules(xSharedPrefs)
                 val rule = rules[targetPkg] ?: return
                 if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
-                if (rule.iconPreset == DisguiseIconPreset.DEFAULT && rule.customIconBase64.isBlank()) return
+                if (rule.customIconBase64.isBlank()) return
 
                 isInResDrawableHook.set(true)
                 try {
@@ -1193,7 +1203,7 @@ object SystemStealthHook {
                             if (targetPkg == currentPkg) return
                             val rule = rules[targetPkg] ?: return
                             if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
-                            if (rule.iconPreset == DisguiseIconPreset.DEFAULT && rule.customIconBase64.isBlank()) return
+                            if (rule.customIconBase64.isBlank()) return
                             param.result = resolveDisguiseDrawable(rule)
                         }
                     }
@@ -1481,10 +1491,12 @@ object SystemStealthHook {
                         val callingPkg = param.args.firstOrNull { it is String } as? String
                         if (callingPkg == MODULE_PKG) return
 
-                        // Suppress Work Profile activities in launchers when hideWorkProfileInLauncher is enabled
-                        if (cachedHideWorkProfileTab && callingPkg != null && isLauncherPackage(callingPkg)) {
+                        // Suppress Work Profile activities in ANY launcher (including unhooked 3rd-party launchers)
+                        // when hideWorkProfileInLauncher is enabled
+                        if (cachedHideWorkProfileTab && callingPkg != "com.android.systemui" && callingPkg != SETTINGS_PKG) {
                             val requestedUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
-                            if (requestedUser != null && requestedUser.hashCode() != 0) {
+                            val reqUserId = extractUserId(requestedUser)
+                            if (reqUserId > 0 && isWorkProfileUser(reqUserId)) {
                                 val rawRes = param.result ?: return
                                 if (rawRes is List<*>) {
                                     param.result = emptyList<Any?>()
@@ -1525,6 +1537,75 @@ object SystemStealthHook {
                     }
                 }
             )
+
+            // Hook LauncherAppsImpl.getProfiles() in system_server so ANY 3rd-party launcher
+            // (even if not in LSPosed scope) does not receive the Work Profile UserHandle when hidden
+            try {
+                XposedBridge.hookAllMethods(
+                    implCls,
+                    "getProfiles",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            getStealthRules(xSharedPrefs)
+                            if (!cachedHideWorkProfileTab) return
+                            resolveSpecialAppIdsIfNeeded()
+                            val callingAppId = Binder.getCallingUid() % 100_000
+                            if (callingAppId < Process.FIRST_APPLICATION_UID ||
+                                callingAppId == cachedHollowAppId ||
+                                callingAppId == cachedSystemUiAppId
+                            ) {
+                                return
+                            }
+                            val list = param.result as? List<*> ?: return
+                            val filtered = list.filter { u ->
+                                val uid = extractUserId(u)
+                                uid == 0 || !isWorkProfileUser(uid)
+                            }
+                            if (filtered.size != list.size) {
+                                param.result = ArrayList(filtered)
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+
+            // Hook LauncherAppsImpl.getLauncherUserInfo(UserHandle) (Android 14/15 API 34+) in system_server
+            // so 3rd-party launchers using Launcher3/iconloaderlib never see MANAGED or CLONE userType badges
+            try {
+                XposedBridge.hookAllMethods(
+                    implCls,
+                    "getLauncherUserInfo",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            getStealthRules(xSharedPrefs)
+                            val info = param.result ?: return
+                            resolveSpecialAppIdsIfNeeded()
+                            val callingAppId = Binder.getCallingUid() % 100_000
+                            if (callingAppId < Process.FIRST_APPLICATION_UID ||
+                                callingAppId == cachedHollowAppId ||
+                                callingAppId == cachedSystemUiAppId
+                            ) {
+                                return
+                            }
+                            val userArg = param.args.firstOrNull { it is android.os.UserHandle }
+                            val userId = extractUserId(userArg)
+                            if (userId <= 0) return
+                            val shouldStrip = when {
+                                isWorkProfileUser(userId) -> cachedRemoveWorkBadge || cachedHideWorkProfileTab
+                                isClonedProfileUser(userId) -> cachedRemoveClonedBadge
+                                else -> false
+                            }
+                            if (shouldStrip) {
+                                try {
+                                    XposedHelpers.setObjectField(info, "mUserType", "android.os.usertype.full.SYSTEM")
+                                } catch (_: Throwable) {
+                                    param.result = null
+                                }
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
 
             // Also hook single activity resolution in LauncherAppsService for unhooked 3rd-party launchers
             val resolveHook = object : XC_MethodHook() {
@@ -1579,6 +1660,138 @@ object SystemStealthHook {
                     XposedBridge.hookAllMethods(implCls, m, resolveHook)
                 } catch (_: Throwable) {}
             }
+        } catch (_: Throwable) {}
+    }
+
+    /**
+     * System Server (`android`) hooks on `com.android.server.pm.UserManagerService` so that ANY
+     * 3rd-party launcher installed by a user (even if NOT enabled in LSPosed scope!) receives
+     * `hasBadge = false`, `getUserIconBadgeResId = 0`, `isManagedProfile = false`, and `isCloneProfile = false`
+     * over Binder IPC when Work/Cloned badge removal or Work Profile tab hiding is enabled.
+     */
+    private fun attachSystemServerUserManagerHooks(
+        lpparam: XC_LoadPackage.LoadPackageParam,
+        xSharedPrefs: XSharedPreferences?
+    ) {
+        val umsCls = XposedHelpers.findClassIfExists(
+            "com.android.server.pm.UserManagerService",
+            lpparam.classLoader
+        ) ?: return
+
+        fun isExternalAppCaller(): Boolean {
+            resolveSpecialAppIdsIfNeeded()
+            val callingAppId = Binder.getCallingUid() % 100_000
+            return callingAppId >= Process.FIRST_APPLICATION_UID &&
+                    callingAppId != cachedHollowAppId &&
+                    callingAppId != cachedSystemUiAppId
+        }
+
+        // 1. Suppress badge resource IDs in UserManagerService (called by ApplicationPackageManager.getUserBadgedIcon)
+        val badgeResZeroHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                getStealthRules(xSharedPrefs)
+                if (!isExternalAppCaller()) return
+                val userId = (param.args.firstOrNull() as? Number)?.toInt() ?: return
+                if (userId <= 0) return
+                val shouldStrip = when {
+                    isWorkProfileUser(userId) -> cachedRemoveWorkBadge || cachedHideWorkProfileTab
+                    isClonedProfileUser(userId) -> cachedRemoveClonedBadge
+                    else -> false
+                }
+                if (shouldStrip) {
+                    param.result = 0
+                }
+            }
+        }
+        for (m in listOf(
+            "getUserIconBadgeResId",
+            "getUserBadgeResId",
+            "getUserBadgeNoBackgroundResId",
+            "getUserBadgeLabelResId"
+        )) {
+            try {
+                XposedBridge.hookAllMethods(umsCls, m, badgeResZeroHook)
+            } catch (_: Throwable) {}
+        }
+
+        // 2. Suppress hasBadge / isManagedProfile / isProfile / isCloneProfile in UserManagerService
+        val badgeBoolFalseHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                getStealthRules(xSharedPrefs)
+                if (!isExternalAppCaller()) return
+                val userId = (param.args.firstOrNull() as? Number)?.toInt() ?: return
+                if (userId <= 0) return
+                val mName = param.method.name
+                val shouldStrip = when {
+                    mName == "isManagedProfile" -> isWorkProfileUser(userId) && (cachedRemoveWorkBadge || cachedHideWorkProfileTab)
+                    mName == "isCloneProfile" || mName == "isMultiAppUser" || mName == "isParallelUser" ->
+                        isClonedProfileUser(userId) && cachedRemoveClonedBadge
+                    else -> { // hasBadge, isProfile
+                        (isWorkProfileUser(userId) && (cachedRemoveWorkBadge || cachedHideWorkProfileTab)) ||
+                                (isClonedProfileUser(userId) && cachedRemoveClonedBadge)
+                    }
+                }
+                if (shouldStrip) {
+                    param.result = false
+                }
+            }
+        }
+        for (m in listOf(
+            "hasBadge",
+            "isManagedProfile",
+            "isProfile",
+            "isCloneProfile",
+            "isMultiAppUser",
+            "isParallelUser"
+        )) {
+            try {
+                XposedBridge.hookAllMethods(umsCls, m, badgeBoolFalseHook)
+            } catch (_: Throwable) {}
+        }
+
+        // 3. Filter Work Profile from UserManagerService.getProfiles / getProfileIds when hideWorkProfileInLauncher is enabled
+        try {
+            XposedBridge.hookAllMethods(
+                umsCls,
+                "getProfiles",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        getStealthRules(xSharedPrefs)
+                        if (!cachedHideWorkProfileTab || !isExternalAppCaller()) return
+                        val list = param.result as? List<*> ?: return
+                        val filtered = list.filter { item ->
+                            if (item == null) return@filter false
+                            val uid = try {
+                                (XposedHelpers.getIntField(item, "id") as? Number)?.toInt() ?: extractUserId(item)
+                            } catch (_: Throwable) {
+                                extractUserId(item)
+                            }
+                            uid == 0 || !isWorkProfileUser(uid)
+                        }
+                        if (filtered.size != list.size) {
+                            param.result = ArrayList(filtered)
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
+
+        try {
+            XposedBridge.hookAllMethods(
+                umsCls,
+                "getProfileIds",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        getStealthRules(xSharedPrefs)
+                        if (!cachedHideWorkProfileTab || !isExternalAppCaller()) return
+                        val arr = param.result as? IntArray ?: return
+                        val filtered = arr.filter { uid -> uid == 0 || !isWorkProfileUser(uid) }.toIntArray()
+                        if (filtered.size != arr.size) {
+                            param.result = filtered
+                        }
+                    }
+                }
+            )
         } catch (_: Throwable) {}
     }
 

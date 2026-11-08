@@ -310,12 +310,7 @@ object IsolationRuleManager {
             val active = (cfg.isHiddenOrDisguised && cfg.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
                     cfg.hideFromPlayStore
             if (active) {
-                val rawLabel = if (cfg.launcherVisibilityMode == LauncherVisibilityMode.DISGUISED && cfg.customLauncherLabel.isBlank()) {
-                    cfg.disguiseIconPreset.suggestedName.ifBlank { "Calculator" }
-                } else {
-                    cfg.customLauncherLabel
-                }
-                val safeLabel = rawLabel.replace("|", " ").replace("\n", " ").trim()
+                val safeLabel = cfg.customLauncherLabel.replace("|", " ").replace("\n", " ").trim()
                 val (donorSrc, donorRes) = resolveDonorResourceInfo(
                     app,
                     cfg.disguiseIconPreset,
@@ -747,10 +742,8 @@ object IsolationRuleManager {
 
             if (visMode == LauncherVisibilityMode.VISIBLE && !hidePlayStore) continue
 
-            val cleanLabel = if (visMode == LauncherVisibilityMode.DISGUISED &&
-                (customLabel.isBlank() || customLabel == "0" || customLabel == "1" || (customLabel.length >= 8 && customLabel.all { it.isDigit() }))
-            ) {
-                preset.suggestedName.ifBlank { "Calculator" }
+            val cleanLabel = if (customLabel == "0" || customLabel == "1" || (customLabel.length >= 8 && customLabel.all { it.isDigit() })) {
+                ""
             } else {
                 customLabel
             }
