@@ -1038,6 +1038,7 @@ object DeviceIdentitySpoofHook {
                     val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                     if (!rule.hideRootAndXposed) return
                     val queriedPkg = param.args.firstOrNull { it is String } as? String ?: return
+                    if (queriedPkg == currentPkg) return
                     if (queriedPkg in ROOT_AND_XPOSED_PACKAGES) {
                         param.throwable = PackageManager.NameNotFoundException(queriedPkg)
                     }
@@ -1707,8 +1708,9 @@ object DeviceIdentitySpoofHook {
         currentPkg: String,
         xSharedPrefs: XSharedPreferences?
     ) {
+        // Never block /proc/cpuinfo (required by Telegram/NagramX/AyuGram native libraries, WebRTC, and Unity)
+        // and NEVER call Process.killProcess! Redirect hardware MAC/serial sysfs leak paths to /dev/null instead.
         val sensitivePaths = listOf(
-            "/proc/cpuinfo",
             "/sys/class/net/wlan0/address",
             "/sys/devices/soc0/serial_number",
             "/sys/class/net/eth0/address",
@@ -1719,16 +1721,13 @@ object DeviceIdentitySpoofHook {
                 File::class.java,
                 String::class.java,
                 object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
                         val path = param.args.firstOrNull() as? String ?: return
                         val norm = path.replace("\\", "/").trim()
                         if (sensitivePaths.any { norm.startsWith(it) }) {
                             val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                            if (rule.deadmanSwitchEnabled) {
-                                XposedBridge.log("[IsoVault DEADMAN] Intercepted identity leak attempt in $currentPkg: $norm")
-                                try {
-                                    android.os.Process.killProcess(android.os.Process.myPid())
-                                } catch (_: Throwable) {}
+                            if (rule.isIdentitySpoofed && rule.deadmanSwitchEnabled) {
+                                param.args[0] = "/dev/null"
                             }
                         }
                     }

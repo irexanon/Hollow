@@ -235,6 +235,35 @@ object MountManager {
     }
 
     /**
+     * Synchronizes `isovault_rules.xml` to `/data/system/isovault_rules.xml` and `/data/local/tmp/isovault_rules.xml`
+     * in the background whenever rules are updated or disabled, ensuring `system_server` and hooked apps
+     * never read stale rule mirrors after a toggle is turned off.
+     */
+    fun syncRulesToSystemMirrorsAsync(context: Context) {
+        Thread {
+            try {
+                if (!isRootAvailable()) return@Thread
+                val dataPath = context.dataDir?.absolutePath ?: "/data/data/${context.packageName}"
+                val prefsXml = "$dataPath/shared_prefs/isovault_rules.xml"
+                val script = """
+                    chmod 755 '$dataPath' '$dataPath/shared_prefs' 2>/dev/null || true
+                    chmod 644 '$prefsXml' 2>/dev/null || true
+                    if [ -f '$prefsXml' ]; then
+                      cp -f '$prefsXml' /data/system/isovault_rules.xml 2>/dev/null || true
+                      chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true
+                      chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true
+                      cp -f '$prefsXml' /data/local/tmp/isovault_rules.xml 2>/dev/null || true
+                      chmod 644 /data/local/tmp/isovault_rules.xml 2>/dev/null || true
+                    fi
+                    chmod -R 755 /data/misc/*/prefs/${context.packageName} 2>/dev/null || true
+                    chmod -R 644 /data/misc/*/prefs/${context.packageName}/*.xml 2>/dev/null || true
+                """.trimIndent()
+                runAsRoot(script, timeoutSeconds = 4L)
+            } catch (_: Throwable) {}
+        }.apply { isDaemon = true }.start()
+    }
+
+    /**
      * Returns a map of userId -> isCloneProfile (`true` = Phone App Cloner / Parallel Apps, `false` = Managed Work Profile)
      * by inspecting `pm list users` and `dumpsys user` via Root.
      * Note: On OxygenOS/ColorOS/RealmeUI or custom Island setups, user 999 can be either a Managed Work Profile OR Multi-App Clone

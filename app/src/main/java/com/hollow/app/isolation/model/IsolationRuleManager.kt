@@ -810,6 +810,7 @@ object IsolationRuleManager {
                     prefsFile.setReadable(true, false)
                 }
             }
+            com.hollow.app.isolation.mount.MountManager.syncRulesToSystemMirrorsAsync(context)
         } catch (_: Throwable) {
         }
     }
