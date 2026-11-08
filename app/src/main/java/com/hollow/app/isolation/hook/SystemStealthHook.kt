@@ -330,6 +330,7 @@ object SystemStealthHook {
             attachSystemServerUserManagerHooks(lpparam, xSharedPrefs)
             attachSystemServerPackageManagerHooks(lpparam, xSharedPrefs)
             attachSystemServerActivitySupervisorHooks(lpparam, xSharedPrefs)
+            attachSystemServerNotificationHooks(lpparam, xSharedPrefs)
             return
         }
 
@@ -2294,6 +2295,51 @@ object SystemStealthHook {
                 break
             } catch (_: Throwable) {}
         }
+    }
+
+    /**
+     * System Server (`android`) hook on `NotificationManagerService.enqueueNotificationInternal`
+     * so Completely Hidden (`HIDDEN`) apps never leak notifications on the lock screen or status bar,
+     * and Disguised (`DISGUISED`) apps use their custom disguised name in notification headers.
+     */
+    private fun attachSystemServerNotificationHooks(
+        lpparam: XC_LoadPackage.LoadPackageParam,
+        xSharedPrefs: XSharedPreferences?
+    ) {
+        try {
+            val nmsCls = XposedHelpers.findClassIfExists(
+                "com.android.server.notification.NotificationManagerService",
+                lpparam.classLoader
+            ) ?: return
+
+            XposedBridge.hookAllMethods(
+                nmsCls,
+                "enqueueNotificationInternal",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rules = getStealthRules(xSharedPrefs)
+                        if (rules.isEmpty()) return
+                        val pkg = param.args.firstOrNull { it is String } as? String ?: return
+                        val rule = rules[pkg] ?: return
+
+                        if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
+                            // Suppress notification completely when app is set to Hide Completely
+                            param.result = null
+                            return
+                        }
+
+                        if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED && rule.customLabel.isNotBlank()) {
+                            val notif = param.args.firstOrNull { it is android.app.Notification } as? android.app.Notification
+                            if (notif != null) {
+                                try {
+                                    notif.extras?.putString("android.substName", rule.customLabel)
+                                } catch (_: Throwable) {}
+                            }
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
     }
 
     /**
