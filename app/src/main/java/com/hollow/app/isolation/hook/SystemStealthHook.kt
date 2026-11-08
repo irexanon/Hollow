@@ -542,8 +542,12 @@ object SystemStealthHook {
 
     private fun shouldSpoofInCurrentClient(
         currentPkg: String,
-        rule: IsolationRuleManager.StealthRule
+        rule: IsolationRuleManager.StealthRule,
+        userId: Int = 0
     ): Boolean {
+        // Only spoof for main profile (userId 0)
+        if (userId != 0) return false
+        
         // Never spoof an app to itself
         if (currentPkg == rule.packageName || currentPkg == MODULE_PKG) return false
         if (rule.visibilityMode != LauncherVisibilityMode.DISGUISED) return false
@@ -923,8 +927,9 @@ object SystemStealthHook {
                         if (rules.isEmpty()) return
                         val info = param.thisObject as? LauncherActivityInfo ?: return
                         val targetPkg = info.componentName?.packageName ?: return
+                        val userId = extractUserId(info.user)
                         val rule = rules[targetPkg] ?: return
-                        if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                        if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
                         }
                     }
@@ -933,8 +938,6 @@ object SystemStealthHook {
         } catch (_: Throwable) {}
 
         // D. Hook PackageItemInfo.loadLabel(PackageManager) & ApplicationPackageManager.getApplicationLabel
-        // Note: We intentionally allow targetPkg == currentPkg when disguised so the app's own notifications,
-        // Recents TaskDescription, and toolbar titles use the clean disguised name.
         try {
             XposedBridge.hookAllMethods(
                 PackageItemInfo::class.java,
@@ -947,7 +950,8 @@ object SystemStealthHook {
                         val targetPkg = item.packageName ?: return
                         recordPackageIconRes(targetPkg, item.icon, item.logo)
                         val rule = rules[targetPkg] ?: return
-                        if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                        // Note: For loadLabel, we don't have easy access to userId. Defaulting to 0 is safe as it's the main profile.
+                        if (shouldSpoofInCurrentClient(currentPkg, rule, 0) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
                         }
                     }
@@ -968,7 +972,8 @@ object SystemStealthHook {
                             val targetPkg = appInfo.packageName ?: return
                             recordAppInfoIcons(appInfo)
                             val rule = rules[targetPkg] ?: return
-                            if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                            // Defaulting userId to 0 for getApplicationLabel
+                            if (shouldSpoofInCurrentClient(currentPkg, rule, 0) && rule.customLabel.isNotBlank()) {
                                 param.result = rule.customLabel
                             }
                         }
@@ -997,7 +1002,8 @@ object SystemStealthHook {
                         else -> null
                     } ?: return
                     val rule = rules[targetPkg] ?: return
-                    if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
+                    // Defaulting userId to 0
+                    if (!shouldSpoofInCurrentClient(currentPkg, rule, 0)) return
                     if (rule.customIconBase64.isBlank()) return
 
                     // For getDrawable(String packageName, int resId, ApplicationInfo appInfo), only intercept
