@@ -110,7 +110,15 @@ data class InstalledAppInfo(
     val deadmanSwitchEnabled: Boolean = true,
     val spoofDrmWidevine: Boolean = true,
     val sensorBiasNeutralizer: Boolean = true,
-    val spoofWifiBssid: Boolean = true
+    val spoofWifiBssid: Boolean = true,
+    // Network & Wi-Fi Spoofing Suite
+    val spoofNetworkType: String = "REAL",
+    val spoofWifiSsid: String = "",
+    val spoofWifiBssidValue: String = "",
+    val spoofWifiRssi: Int = -45,
+    val spoofWifiLinkSpeed: Int = 866,
+    val spoofNetworkCountryIso: String = "us",
+    val spoofNetworkOperatorNumeric: String = "310260"
 )
 
 class AppPackageRepository(private val context: Context) {
@@ -208,7 +216,14 @@ class AppPackageRepository(private val context: Context) {
             deadmanSwitchEnabled = config?.deadmanSwitchEnabled ?: true,
             spoofDrmWidevine = config?.spoofDrmWidevine ?: true,
             sensorBiasNeutralizer = config?.sensorBiasNeutralizer ?: true,
-            spoofWifiBssid = config?.spoofWifiBssid ?: true
+            spoofWifiBssid = config?.spoofWifiBssid ?: true,
+            spoofNetworkType = config?.spoofNetworkType ?: "REAL",
+            spoofWifiSsid = config?.spoofWifiSsid ?: "",
+            spoofWifiBssidValue = config?.spoofWifiBssidValue ?: "",
+            spoofWifiRssi = config?.spoofWifiRssi ?: -45,
+            spoofWifiLinkSpeed = config?.spoofWifiLinkSpeed ?: 866,
+            spoofNetworkCountryIso = config?.spoofNetworkCountryIso ?: "us",
+            spoofNetworkOperatorNumeric = config?.spoofNetworkOperatorNumeric ?: "310260"
         )
     }
 

@@ -16,6 +16,7 @@ import android.location.Location
 import android.location.LocationManager
 import android.media.MediaDrm
 import android.net.NetworkCapabilities
+import android.net.NetworkInfo
 import android.net.Uri
 import android.net.wifi.WifiInfo
 import android.opengl.GLES20
@@ -315,6 +316,7 @@ object DeviceIdentitySpoofHook {
                                 "ro.serialno", "ro.boot.serialno" -> if (isIdentityOn) rule.serial else null
                                 "gsm.sim.operator.alpha", "gsm.operator.alpha" -> if (isIdentityOn) rule.carrierName else null
                                 "gsm.sim.operator.numeric", "gsm.operator.numeric" -> if (isIdentityOn) rule.simOperator else null
+                                "gsm.sim.operator.iso-country", "gsm.operator.iso-country" -> if (isIdentityOn && rule.spoofNetworkCountryIso.isNotBlank()) rule.spoofNetworkCountryIso else null
                                 "ro.boot.warranty_bit", "ro.warranty_bit" -> if (rule.knoxWarrantyBitSpoof) "0" else null
                                 "ro.build.tags" -> if (rule.hideRootAndXposed) "release-keys" else null
                                 "ro.build.type" -> if (rule.hideRootAndXposed) "user" else null
@@ -330,6 +332,7 @@ object DeviceIdentitySpoofHook {
                                     else -> null
                                 }
                                 "persist.sys.locale", "ro.product.locale" -> if (isIdentityOn && rule.localeTag.isNotBlank()) rule.localeTag else null
+                                "net.hostname", "dhcp.wlan0.hostname", "dhcp.eth0.hostname" -> if (isIdentityOn && rule.model.isNotBlank()) rule.model.replace(" ", "-") else null
                                 else -> null
                             }
                             if (spoofed != null) {
@@ -433,6 +436,20 @@ object DeviceIdentitySpoofHook {
                 XposedBridge.hookAllMethods(tmCls, m, imeiHook)
             } catch (_: Throwable) {}
         }
+        
+        // Hook slot-specific IMEI/DeviceId
+        try {
+            XposedBridge.hookAllMethods(
+                tmCls,
+                "getImei",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed && rule.imei.isNotBlank()) param.result = rule.imei
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
 
         // IMSI (getSubscriberId)
         try {
@@ -468,6 +485,21 @@ object DeviceIdentitySpoofHook {
             )
         } catch (_: Throwable) {}
 
+        try {
+            XposedBridge.hookAllMethods(
+                tmCls,
+                "getGroupIdLevel1",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = ""
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
+
         // Phone number protection (getLine1Number / getMsisdn) -> empty string so apps can't harvest phone number
         for (m in listOf("getLine1Number", "getMsisdn")) {
             try {
@@ -485,6 +517,23 @@ object DeviceIdentitySpoofHook {
                 )
             } catch (_: Throwable) {}
         }
+
+        // SubscriptionInfo protection
+        try {
+            val subInfoCls = XposedHelpers.findClassIfExists("android.telephony.SubscriptionInfo", lpparam.classLoader)
+            if (subInfoCls != null) {
+                XposedBridge.hookAllMethods(
+                    subInfoCls,
+                    "getIccId",
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.isIdentitySpoofed) param.result = "89000000000000000000"
+                        }
+                    }
+                )
+            }
+        } catch (_: Throwable) {}
 
         // Carrier Name & SIM Operator
         for (m in listOf("getNetworkOperatorName", "getSimOperatorName")) {
@@ -509,12 +558,82 @@ object DeviceIdentitySpoofHook {
                     object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
                             val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                            if (rule.isIdentitySpoofed && rule.simOperator.isNotBlank()) param.result = rule.simOperator
+                            if (rule.isIdentitySpoofed) {
+                                val op = rule.spoofNetworkOperatorNumeric.ifBlank { rule.simOperator }
+                                if (op.isNotBlank()) param.result = op
+                            }
                         }
                     }
                 )
             } catch (_: Throwable) {}
         }
+
+        // Mobile Data Network Type (5G NR / 4G LTE)
+        for (m in listOf("getDataNetworkType", "getNetworkType")) {
+            try {
+                XposedBridge.hookAllMethods(
+                    tmCls,
+                    m,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.isIdentitySpoofed) {
+                                when (rule.spoofNetworkType) {
+                                    "5G_MOBILE" -> param.result = 20 // TelephonyManager.NETWORK_TYPE_NR (5G)
+                                    "4G_LTE" -> param.result = 13 // TelephonyManager.NETWORK_TYPE_LTE (4G)
+                                }
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+        }
+
+        // Country ISO (Network & SIM)
+        for (m in listOf("getNetworkCountryIso", "getSimCountryIso")) {
+            try {
+                XposedBridge.hookAllMethods(
+                    tmCls,
+                    m,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.isIdentitySpoofed && rule.spoofNetworkCountryIso.isNotBlank()) {
+                                param.result = rule.spoofNetworkCountryIso.lowercase()
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+        }
+
+        // Block Cell Tower Tracking (return empty/null so apps cannot triangulate device via base stations)
+        try {
+            XposedBridge.hookAllMethods(
+                tmCls,
+                "getAllCellInfo",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.blockCellTowerTracking || rule.isIdentitySpoofed) {
+                            param.result = emptyList<Any>()
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                tmCls,
+                "getCellLocation",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.blockCellTowerTracking || rule.isIdentitySpoofed) {
+                            param.result = null
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
     }
 
     @Suppress("UNUSED_PARAMETER")
@@ -523,7 +642,7 @@ object DeviceIdentitySpoofHook {
         currentPkg: String,
         xSharedPrefs: XSharedPreferences?
     ) {
-        // 1. WifiInfo.getMacAddress / getSSID / getBSSID
+        // 1. WifiInfo full details (SSID, BSSID, RSSI, LinkSpeed, Frequency, IP, MAC)
         try {
             XposedBridge.hookAllMethods(
                 WifiInfo::class.java,
@@ -542,7 +661,8 @@ object DeviceIdentitySpoofHook {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.isIdentitySpoofed) {
-                            param.result = "\"${rule.brand.replaceFirstChar { it.uppercase() }}-5G\""
+                            val ssid = rule.spoofWifiSsid.ifBlank { "${rule.brand.replaceFirstChar { it.uppercase() }}-5G" }
+                            param.result = "\"$ssid\""
                         }
                     }
                 }
@@ -553,8 +673,140 @@ object DeviceIdentitySpoofHook {
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                        if (rule.isIdentitySpoofed && rule.macAddress.isNotBlank()) {
-                            param.result = rule.macAddress.dropLast(2) + "01"
+                        if (rule.isIdentitySpoofed) {
+                            val bssid = rule.spoofWifiBssidValue.ifBlank {
+                                if (rule.macAddress.isNotBlank()) rule.macAddress.dropLast(2) + "01" else "02:00:00:00:00:00"
+                            }
+                            param.result = bssid
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                WifiInfo::class.java,
+                "getRssi",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = rule.spoofWifiRssi
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                WifiInfo::class.java,
+                "getLinkSpeed",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = rule.spoofWifiLinkSpeed
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                WifiInfo::class.java,
+                "getFrequency",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = 5180 // 5.0 GHz
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                WifiInfo::class.java,
+                "getIpAddress",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = 0x6401A8C0 // 192.168.1.100 in integer
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
+
+        // 1b. NetworkInfo hooks (legacy & app analytics network type detection)
+        try {
+            XposedBridge.hookAllMethods(
+                NetworkInfo::class.java,
+                "getType",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            when (rule.spoofNetworkType) {
+                                "5G_MOBILE", "4G_LTE" -> param.result = 0 // ConnectivityManager.TYPE_MOBILE
+                                "WIFI" -> param.result = 1 // ConnectivityManager.TYPE_WIFI
+                                "ETHERNET" -> param.result = 9 // ConnectivityManager.TYPE_ETHERNET
+                            }
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                NetworkInfo::class.java,
+                "getSubtype",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            when (rule.spoofNetworkType) {
+                                "5G_MOBILE" -> param.result = 20 // TelephonyManager.NETWORK_TYPE_NR (5G)
+                                "4G_LTE" -> param.result = 13 // TelephonyManager.NETWORK_TYPE_LTE (4G)
+                            }
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                NetworkInfo::class.java,
+                "getSubtypeName",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            when (rule.spoofNetworkType) {
+                                "5G_MOBILE" -> param.result = "NR"
+                                "4G_LTE" -> param.result = "LTE"
+                                "WIFI" -> param.result = "WIFI"
+                                "ETHERNET" -> param.result = "ETHERNET"
+                            }
+                        }
+                    }
+                }
+            )
+            for (m in listOf("isConnected", "isConnectedOrConnecting")) {
+                XposedBridge.hookAllMethods(
+                    NetworkInfo::class.java,
+                    m,
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                                param.result = true
+                            }
+                        }
+                    }
+                )
+            }
+            XposedBridge.hookAllMethods(
+                NetworkInfo::class.java,
+                "getExtraInfo",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            when (rule.spoofNetworkType) {
+                                "5G_MOBILE", "4G_LTE" -> param.result = "internet"
+                                "WIFI" -> param.result = "\"${rule.spoofWifiSsid.ifBlank { "Home-5G" }}\""
+                            }
                         }
                     }
                 }
@@ -709,11 +961,66 @@ object DeviceIdentitySpoofHook {
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val transport = param.args.firstOrNull() as? Int ?: return
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (transport == NetworkCapabilities.TRANSPORT_VPN) {
-                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                             if (rule.hideVpnAndProxy) {
                                 param.result = false
                             }
+                        } else if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            when (rule.spoofNetworkType) {
+                                "5G_MOBILE", "4G_LTE" -> {
+                                    if (transport == NetworkCapabilities.TRANSPORT_CELLULAR) param.result = true
+                                    else if (transport == NetworkCapabilities.TRANSPORT_WIFI) param.result = false
+                                }
+                                "WIFI" -> {
+                                    if (transport == NetworkCapabilities.TRANSPORT_WIFI) param.result = true
+                                    else if (transport == NetworkCapabilities.TRANSPORT_CELLULAR) param.result = false
+                                }
+                                "ETHERNET" -> {
+                                    if (transport == NetworkCapabilities.TRANSPORT_ETHERNET) param.result = true
+                                }
+                            }
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                NetworkCapabilities::class.java,
+                "hasCapability",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val cap = param.args.firstOrNull() as? Int ?: return
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (cap == 15 && rule.hideVpnAndProxy) { // NET_CAPABILITY_NOT_VPN
+                            param.result = true
+                        } else if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
+                            if (cap == 12 || cap == 16) { // NET_CAPABILITY_INTERNET, NET_CAPABILITY_VALIDATED
+                                param.result = true
+                            }
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                NetworkCapabilities::class.java,
+                "getLinkDownstreamBandwidthKbps",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = 500000 // 500 Mbps high speed
+                        }
+                    }
+                }
+            )
+            XposedBridge.hookAllMethods(
+                NetworkCapabilities::class.java,
+                "getLinkUpstreamBandwidthKbps",
+                object : XC_MethodHook() {
+                    override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                        if (rule.isIdentitySpoofed) {
+                            param.result = 100000 // 100 Mbps high speed
                         }
                     }
                 }

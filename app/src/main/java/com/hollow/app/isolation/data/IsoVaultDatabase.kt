@@ -61,7 +61,7 @@ class IsoVaultConverters {
         AppIsolationConfig::class,
         AccessAuditLog::class
     ],
-    version = 9,
+    version = 10,
     exportSchema = false
 )
 @TypeConverters(IsoVaultConverters::class)

@@ -94,7 +94,14 @@ class DeviceSpooferViewModel(
         deadmanSwitchEnabled: Boolean = appInfo.deadmanSwitchEnabled,
         spoofDrmWidevine: Boolean = appInfo.spoofDrmWidevine,
         sensorBiasNeutralizer: Boolean = appInfo.sensorBiasNeutralizer,
-        spoofWifiBssid: Boolean = appInfo.spoofWifiBssid
+        spoofWifiBssid: Boolean = appInfo.spoofWifiBssid,
+        spoofNetworkType: String = appInfo.spoofNetworkType,
+        spoofWifiSsid: String = appInfo.spoofWifiSsid,
+        spoofWifiBssidValue: String = appInfo.spoofWifiBssidValue,
+        spoofWifiRssi: Int = appInfo.spoofWifiRssi,
+        spoofWifiLinkSpeed: Int = appInfo.spoofWifiLinkSpeed,
+        spoofNetworkCountryIso: String = appInfo.spoofNetworkCountryIso,
+        spoofNetworkOperatorNumeric: String = appInfo.spoofNetworkOperatorNumeric
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
@@ -165,6 +172,13 @@ class DeviceSpooferViewModel(
                 spoofDrmWidevine = spoofDrmWidevine,
                 sensorBiasNeutralizer = sensorBiasNeutralizer,
                 spoofWifiBssid = spoofWifiBssid,
+                spoofNetworkType = spoofNetworkType,
+                spoofWifiSsid = spoofWifiSsid.trim(),
+                spoofWifiBssidValue = spoofWifiBssidValue.trim(),
+                spoofWifiRssi = spoofWifiRssi,
+                spoofWifiLinkSpeed = spoofWifiLinkSpeed,
+                spoofNetworkCountryIso = spoofNetworkCountryIso.trim(),
+                spoofNetworkOperatorNumeric = spoofNetworkOperatorNumeric.trim(),
                 lastAccessedTimestamp = System.currentTimeMillis()
             )
             configRepository.insertOrUpdateConfig(updated)
