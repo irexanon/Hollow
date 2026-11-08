@@ -1447,20 +1447,16 @@ object SystemStealthHook {
             appInfo.nonLocalizedLabel = rule.customLabel
             appInfo.labelRes = 0
         }
+        // CRITICAL ANDROID INTEGRITY RULE: Never overwrite appInfo.sourceDir, publicSourceDir,
+        // or splitSourceDirs with a donor APK! Doing so corrupts the app's base ClassLoader/Resources,
+        // preventing the app from launching and causing immediate Resources$NotFoundException or ClassNotFoundException crashes.
         val swapRes = allowDonorResourceSwap &&
                 rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                rule.donorSourceDir.isNotBlank() &&
                 rule.donorIconRes != 0
         if (swapRes) {
             appInfo.icon = rule.donorIconRes
             appInfo.logo = rule.donorIconRes
             try { XposedHelpers.setIntField(appInfo, "roundIconRes", 0) } catch (_: Throwable) {}
-            appInfo.sourceDir = rule.donorSourceDir
-            appInfo.publicSourceDir = rule.donorSourceDir
-            appInfo.splitSourceDirs = null
-            appInfo.splitPublicSourceDirs = null
-            try { XposedHelpers.setObjectField(appInfo, "resourceDirs", null) } catch (_: Throwable) {}
-            try { XposedHelpers.setObjectField(appInfo, "overlayPaths", null) } catch (_: Throwable) {}
         }
     }
 
@@ -1564,18 +1560,10 @@ object SystemStealthHook {
                     }
                     if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED && activityInfo != null) {
                         if (item is ActivityInfo) {
-                            val swapRes = allowDonorResourceSwap &&
-                                    rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                                    rule.donorSourceDir.isNotBlank() &&
-                                    rule.donorIconRes != 0
                             param.result = ActivityInfo(activityInfo).apply {
                                 if (rule.customLabel.isNotBlank()) {
                                     nonLocalizedLabel = rule.customLabel
                                     labelRes = 0
-                                }
-                                if (swapRes) {
-                                    icon = rule.donorIconRes
-                                    logo = rule.donorIconRes
                                 }
                                 if (applicationInfo != null) {
                                     applicationInfo = ApplicationInfo(applicationInfo).also {
@@ -1628,18 +1616,10 @@ object SystemStealthHook {
                     }
                     if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED && activityInfo != null) {
                         if (item is ActivityInfo) {
-                            val swapRes = allowDonorResourceSwap &&
-                                    rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                                    rule.donorSourceDir.isNotBlank() &&
-                                    rule.donorIconRes != 0
                             val clonedAi = ActivityInfo(activityInfo).apply {
                                 if (rule.customLabel.isNotBlank()) {
                                     nonLocalizedLabel = rule.customLabel
                                     labelRes = 0
-                                }
-                                if (swapRes) {
-                                    icon = rule.donorIconRes
-                                    logo = rule.donorIconRes
                                 }
                                 if (applicationInfo != null) {
                                     applicationInfo = ApplicationInfo(applicationInfo).also {
@@ -1667,19 +1647,10 @@ object SystemStealthHook {
         allowDonorResourceSwap: Boolean
     ) {
         try {
-            val swapRes = allowDonorResourceSwap &&
-                    rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                    rule.donorSourceDir.isNotBlank() &&
-                    rule.donorIconRes != 0
-
             val clonedActivityInfo = ActivityInfo(originalInfo).apply {
                 if (rule.customLabel.isNotBlank()) {
                     nonLocalizedLabel = rule.customLabel
                     labelRes = 0
-                }
-                if (swapRes) {
-                    icon = rule.donorIconRes
-                    logo = rule.donorIconRes
                 }
                 if (applicationInfo != null) {
                     applicationInfo = ApplicationInfo(applicationInfo).also {
@@ -1704,13 +1675,6 @@ object SystemStealthHook {
         if (rule.customLabel.isNotBlank()) {
             ri.nonLocalizedLabel = rule.customLabel
             ri.labelRes = 0
-        }
-        if (allowDonorResourceSwap &&
-            rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-            rule.donorSourceDir.isNotBlank() &&
-            rule.donorIconRes != 0
-        ) {
-            ri.icon = rule.donorIconRes
         }
     }
 
@@ -1991,18 +1955,10 @@ object SystemStealthHook {
                                     val rule = rules[pkg] ?: return
                                     if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
                                         val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                        val swapRes = allowSwap &&
-                                                rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                                                rule.donorSourceDir.isNotBlank() &&
-                                                rule.donorIconRes != 0
                                         param.result = ActivityInfo(res).apply {
                                             if (rule.customLabel.isNotBlank()) {
                                                 nonLocalizedLabel = rule.customLabel
                                                 labelRes = 0
-                                            }
-                                            if (swapRes) {
-                                                icon = rule.donorIconRes
-                                                logo = rule.donorIconRes
                                             }
                                             if (applicationInfo != null) {
                                                 applicationInfo = ApplicationInfo(applicationInfo).also {

@@ -410,8 +410,9 @@ class AppPackageRepository(private val context: Context) {
                 if (pkg == context.packageName) continue
                 val workKey = "work_${workUserId}_$pkg"
                 if (!resultMap.containsKey(workKey)) {
+                    val cfg = configMap[pkg]
                     val existingMain = resultMap["main_$pkg"]
-                    val fallbackName = configMap[pkg]?.appName?.takeIf { it.isNotBlank() }
+                    val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
                         ?: existingMain?.appName
                         ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
                     val icon = existingMain?.icon
@@ -422,7 +423,7 @@ class AppPackageRepository(private val context: Context) {
                         isSystem = existingMain?.isSystemApp ?: false,
                         targetSdk = existingMain?.targetSdkVersion ?: 35,
                         icon = icon,
-                        config = configMap[pkg],
+                        config = cfg,
                         isWorkProfileApp = true,
                         isClonedApp = false,
                         userId = workUserId
@@ -439,8 +440,9 @@ class AppPackageRepository(private val context: Context) {
                 if (pkg == context.packageName) continue
                 val cloneKey = "clone_${cloneUserId}_$pkg"
                 if (!resultMap.containsKey(cloneKey)) {
+                    val cfg = configMap[pkg]
                     val existingMain = resultMap["main_$pkg"]
-                    val fallbackName = configMap[pkg]?.appName?.takeIf { it.isNotBlank() }
+                    val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
                         ?: existingMain?.appName
                         ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
                     val icon = existingMain?.icon
@@ -451,7 +453,7 @@ class AppPackageRepository(private val context: Context) {
                         isSystem = existingMain?.isSystemApp ?: false,
                         targetSdk = existingMain?.targetSdkVersion ?: 35,
                         icon = icon,
-                        config = configMap[pkg],
+                        config = cfg,
                         isWorkProfileApp = false,
                         isClonedApp = true,
                         userId = cloneUserId
