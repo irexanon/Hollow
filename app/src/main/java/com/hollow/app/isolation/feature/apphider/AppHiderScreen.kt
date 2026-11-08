@@ -781,11 +781,9 @@ private fun StealthAppCard(
                         append("Cloned App (User ${appInfo.userId}) • ")
                     }
                     when (appInfo.launcherVisibilityMode) {
-                        LauncherVisibilityMode.HIDDEN -> append("Hidden from launchers")
+                        LauncherVisibilityMode.HIDDEN -> append("Hidden from launchers • Tap Open to launch")
                         LauncherVisibilityMode.DISGUISED -> {
-                            val shownName = appInfo.customLauncherLabel.ifBlank {
-                                appInfo.disguiseIconPreset.suggestedName.ifBlank { "Calculator" }
-                            }
+                            val shownName = appInfo.customLauncherLabel.ifBlank { appInfo.appName }
                             append("As \"$shownName\"")
                             if (appInfo.spoofInSettings) append(" • Settings")
                         }
@@ -812,17 +810,27 @@ private fun StealthAppCard(
             }
 
             if (isActive) {
-                IconButton(
+                OutlinedButton(
                     onClick = onLaunch,
+                    shape = RoundedCornerShape(50),
+                    contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
-                        .size(36.dp)
+                        .padding(end = 6.dp)
                         .testTag("btn_launch_${appInfo.packageName}")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
                         contentDescription = "Launch ${appInfo.appName}",
                         tint = scheme.primary,
-                        modifier = Modifier.size(18.dp)
+                        modifier = Modifier.size(14.dp)
+                    )
+                    Spacer(modifier = Modifier.width(4.dp))
+                    Text(
+                        text = "Open",
+                        fontSize = 11.sp,
+                        fontFamily = JakartaFontFamily,
+                        fontWeight = FontWeight.SemiBold,
+                        color = scheme.primary
                     )
                 }
             }
@@ -884,11 +892,14 @@ private fun AppStealthConfigDialog(
         )
     }
     var customName by remember {
+        mutableStateOf(appInfo.customLauncherLabel)
+    }
+    var iconPreset by remember {
         mutableStateOf(
-            appInfo.customLauncherLabel.ifBlank { "Calculator" }
+            if (appInfo.customIconBase64.isNotBlank()) appInfo.disguiseIconPreset
+            else DisguiseIconPreset.DEFAULT
         )
     }
-    var iconPreset by remember { mutableStateOf(appInfo.disguiseIconPreset) }
     var hideInRecents by remember { mutableStateOf(appInfo.hideInSystemUiRecents) }
     var hideFromPlayStore by remember { mutableStateOf(appInfo.hideFromPlayStore) }
     var spoofInSettings by remember { mutableStateOf(appInfo.spoofInSettings) }
@@ -909,8 +920,6 @@ private fun AppStealthConfigDialog(
             }
         }
     }
-
-    val quickSuggestions = listOf("Calculator", "Notes", "Calendar", "Clock", "Weather", "System Service")
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -1125,7 +1134,7 @@ private fun AppStealthConfigDialog(
                         OutlinedTextField(
                             value = customName,
                             onValueChange = { customName = it },
-                            placeholder = { Text("e.g. Calculator, Notes", color = Color(0xFF555555), fontSize = 13.sp) },
+                            placeholder = { Text("Enter custom name (or leave blank to keep ${appInfo.appName})", color = Color(0xFF555555), fontSize = 13.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1140,33 +1149,6 @@ private fun AppStealthConfigDialog(
                                 .fillMaxWidth()
                                 .testTag("input_custom_launcher_name")
                         )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                        ) {
-                            quickSuggestions.forEach { presetName ->
-                                val isChosen = customName.equals(presetName, ignoreCase = true)
-                                Surface(
-                                    color = if (isChosen) Color.White else Color(0xFF212121),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { customName = presetName }
-                                ) {
-                                    Text(
-                                        text = presetName,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isChosen) Color(0xFF090909) else Color(0xFFCCCCCC),
-                                        fontFamily = JakartaFontFamily,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
 
                         HorizontalDivider(color = Color(0xFF212121))
 
@@ -1349,56 +1331,21 @@ private fun AppStealthConfigDialog(
                             }
                         }
 
-                        Text(
-                            text = "BUILT-IN PRESETS",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = Color(0xFF8A8A8A),
-                            fontFamily = JakartaFontFamily
-                        )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        ) {
-                            DisguiseIconPreset.entries
-                                .filter { it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
-                                .forEach { preset ->
-                                    val isPresetSelected = iconPreset == preset
-                                    Surface(
-                                        color = if (isPresetSelected) Color.White else Color(0xFF212121),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable {
-                                                iconPreset = preset
-                                                if (preset.suggestedName.isNotBlank()) {
-                                                    customName = preset.suggestedName
-                                                }
-                                            }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = presetIconVector(preset),
-                                                contentDescription = null,
-                                                tint = if (isPresetSelected) Color(0xFF090909) else Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = preset.label,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isPresetSelected) Color(0xFF090909) else Color.White,
-                                                fontFamily = JakartaFontFamily
-                                            )
-                                        }
-                                    }
+                        if (customIconBase64.isNotBlank() || customIconDonorPkg.isNotBlank()) {
+                            TextButton(
+                                onClick = {
+                                    customIconBase64 = ""
+                                    customIconDonorPkg = ""
+                                    iconPreset = DisguiseIconPreset.DEFAULT
                                 }
+                            ) {
+                                Text(
+                                    text = "Reset to Original App Icon",
+                                    fontSize = 12.sp,
+                                    color = Color(0xFFCCCCCC),
+                                    fontFamily = JakartaFontFamily
+                                )
+                            }
                         }
                     }
                 }
@@ -1794,7 +1741,7 @@ internal fun HollowSelfStealthDialog(
                         OutlinedTextField(
                             value = customName,
                             onValueChange = { customName = it },
-                            placeholder = { Text("e.g. Calculator, Notes", color = Color(0xFF555555), fontSize = 13.sp) },
+                            placeholder = { Text("Enter custom app name...", color = Color(0xFF555555), fontSize = 13.sp) },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
@@ -1807,33 +1754,6 @@ internal fun HollowSelfStealthDialog(
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(6.dp),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState())
-                        ) {
-                            quickSuggestions.forEach { presetName ->
-                                val isChosen = customName.equals(presetName, ignoreCase = true)
-                                Surface(
-                                    color = if (isChosen) Color.White else Color(0xFF212121),
-                                    shape = RoundedCornerShape(50),
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .clickable { customName = presetName }
-                                ) {
-                                    Text(
-                                        text = presetName,
-                                        fontSize = 11.5.sp,
-                                        fontWeight = if (isChosen) FontWeight.Bold else FontWeight.Medium,
-                                        color = if (isChosen) Color(0xFF090909) else Color(0xFFCCCCCC),
-                                        fontFamily = JakartaFontFamily,
-                                        modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                    )
-                                }
-                            }
-                        }
 
                         if (onDecodeImageUri != null) {
                             HorizontalDivider(color = Color(0xFF212121))
@@ -1861,58 +1781,6 @@ internal fun HollowSelfStealthDialog(
                                 Spacer(modifier = Modifier.width(6.dp))
                                 Text("Pick Custom Icon from Gallery", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
                             }
-                        }
-
-                        Text(
-                            text = "BUILT-IN PRESETS",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = Color(0xFF8A8A8A),
-                            fontFamily = JakartaFontFamily
-                        )
-
-                        Row(
-                            horizontalArrangement = Arrangement.spacedBy(8.dp),
-                            modifier = Modifier.fillMaxWidth().horizontalScroll(rememberScrollState())
-                        ) {
-                            DisguiseIconPreset.entries
-                                .filter { it != DisguiseIconPreset.DEFAULT && it != DisguiseIconPreset.CUSTOM_IMAGE && it != DisguiseIconPreset.CLONED_APP }
-                                .forEach { preset ->
-                                    val isPresetSelected = iconPreset == preset
-                                    Surface(
-                                        color = if (isPresetSelected) Color.White else Color(0xFF212121),
-                                        shape = RoundedCornerShape(50),
-                                        modifier = Modifier
-                                            .clip(RoundedCornerShape(50))
-                                            .clickable {
-                                                iconPreset = preset
-                                                if (preset.suggestedName.isNotBlank()) {
-                                                    customName = preset.suggestedName
-                                                }
-                                            }
-                                    ) {
-                                        Row(
-                                            verticalAlignment = Alignment.CenterVertically,
-                                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
-                                        ) {
-                                            Icon(
-                                                imageVector = presetIconVector(preset),
-                                                contentDescription = null,
-                                                tint = if (isPresetSelected) Color(0xFF090909) else Color.White,
-                                                modifier = Modifier.size(14.dp)
-                                            )
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text(
-                                                text = preset.label,
-                                                fontSize = 12.sp,
-                                                fontWeight = if (isPresetSelected) FontWeight.Bold else FontWeight.Medium,
-                                                color = if (isPresetSelected) Color(0xFF090909) else Color.White,
-                                                fontFamily = JakartaFontFamily
-                                            )
-                                        }
-                                    }
-                                }
                         }
                     }
                 }

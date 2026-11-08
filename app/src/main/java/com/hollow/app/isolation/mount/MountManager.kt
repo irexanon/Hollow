@@ -218,7 +218,7 @@ object MountManager {
 
         for (lPkg in safeLaunchers) {
             sb.appendLine("if [ -d '/data/data/$lPkg' ]; then")
-            sb.appendLine("  rm -f /data/data/$lPkg/databases/app_icons.db* /data/user_de/0/$lPkg/databases/app_icons.db* 2>/dev/null || true")
+            sb.appendLine("  rm -f /data/data/$lPkg/databases/*icon*.db* /data/user_de/0/$lPkg/databases/*icon*.db* /data/data/$lPkg/cache/*icon* 2>/dev/null || true")
             sb.appendLine("  am force-stop '$lPkg' 2>/dev/null || true")
             sb.appendLine("fi")
         }
