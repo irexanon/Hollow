@@ -130,6 +130,33 @@ fun AppHiderScreen(
         allApps.count { it.isClonedApp }
     }
 
+    val mainStealthCount = remember(allApps) {
+        allApps.count { app ->
+            !app.isWorkProfileApp && !app.isClonedApp && (
+                (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
+                    app.hideFromPlayStore
+                )
+        }
+    }
+
+    val workStealthCount = remember(allApps) {
+        allApps.count { app ->
+            app.isWorkProfileApp && (
+                (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
+                    app.hideFromPlayStore
+                )
+        }
+    }
+
+    val clonedStealthCount = remember(allApps) {
+        allApps.count { app ->
+            app.isClonedApp && (
+                (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
+                    app.hideFromPlayStore
+                )
+        }
+    }
+
     val effectiveProfileTab = when {
         selectedProfileTab == AppHiderProfileTab.WORK && workProfileAppsCount == 0 -> AppHiderProfileTab.MAIN
         selectedProfileTab == AppHiderProfileTab.CLONED && clonedAppsCount == 0 -> AppHiderProfileTab.MAIN
@@ -167,7 +194,7 @@ fun AppHiderScreen(
                     AppHiderProfileTab.WORK -> app.isWorkProfileApp
                     AppHiderProfileTab.CLONED -> app.isClonedApp
                 }
-                val sysMatch = includeSystemApps || !app.isSystemApp || app.isWorkProfileApp || app.isClonedApp
+                val sysMatch = includeSystemApps || !app.isSystemApp
                 profileMatch && sysMatch
             }
         } else {
@@ -324,7 +351,7 @@ fun AppHiderScreen(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Text(
-                                text = "Main",
+                                text = if (mainStealthCount > 0) "Main ($mainStealthCount)" else "Main",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
@@ -351,7 +378,7 @@ fun AppHiderScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Work ($workProfileAppsCount)",
+                                    text = if (workStealthCount > 0) "Work ($workStealthCount)" else "Work",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
@@ -379,7 +406,7 @@ fun AppHiderScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Cloned ($clonedAppsCount)",
+                                    text = if (clonedStealthCount > 0) "Cloned ($clonedStealthCount)" else "Cloned",
                                     fontSize = 13.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,

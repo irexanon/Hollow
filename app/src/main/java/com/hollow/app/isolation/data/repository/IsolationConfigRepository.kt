@@ -123,7 +123,14 @@ class IsolationConfigRepository(
                 deadmanSwitchEnabled = cfg?.deadmanSwitchEnabled ?: true,
                 spoofDrmWidevine = cfg?.spoofDrmWidevine ?: true,
                 sensorBiasNeutralizer = cfg?.sensorBiasNeutralizer ?: true,
-                spoofWifiBssid = cfg?.spoofWifiBssid ?: true
+                spoofWifiBssid = cfg?.spoofWifiBssid ?: true,
+                spoofNetworkType = cfg?.spoofNetworkType ?: "REAL",
+                spoofWifiSsid = cfg?.spoofWifiSsid ?: "",
+                spoofWifiBssidValue = cfg?.spoofWifiBssidValue ?: "",
+                spoofWifiRssi = cfg?.spoofWifiRssi ?: -45,
+                spoofWifiLinkSpeed = cfg?.spoofWifiLinkSpeed ?: 866,
+                spoofNetworkCountryIso = cfg?.spoofNetworkCountryIso ?: "us",
+                spoofNetworkOperatorNumeric = cfg?.spoofNetworkOperatorNumeric ?: "310260"
             )
         }
     }.stateIn(appScope, SharingStarted.Eagerly, emptyList())
