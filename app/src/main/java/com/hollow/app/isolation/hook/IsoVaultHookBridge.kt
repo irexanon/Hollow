@@ -17,28 +17,28 @@ object IsoVaultHookBridge {
     const val HOOK_SPEC_VERSION = 3
 
     /**
-     * Hooked at runtime by StorageIsolationHook in zygote / app process.
+     * Hooked at runtime by HollowLsposedEntry in zygote / app process.
      * Returns true when the LSPosed module is loaded and actively intercepting calls.
      */
     @JvmStatic
     fun isHookActive(): Boolean {
-        return false // Hooked by StorageIsolationHook to return true
+        return false // Hooked by HollowLsposedEntry to return true
     }
 
     /**
-     * Hooked at runtime by StorageIsolationHook to return the active module build version.
+     * Hooked at runtime by HollowLsposedEntry to return the active module build version.
      */
     @JvmStatic
     fun getHookVersion(): Int {
-        return 0 // Hooked by StorageIsolationHook to return HOOK_SPEC_VERSION
+        return 0 // Hooked by HollowLsposedEntry to return HOOK_SPEC_VERSION
     }
 
     /**
-     * Hooked at runtime by StorageIsolationHook to return heartbeat millisecond timestamp.
+     * Hooked at runtime by HollowLsposedEntry to return heartbeat millisecond timestamp.
      */
     @JvmStatic
     fun getHeartbeatTimestamp(): Long {
-        return 0L // Hooked by StorageIsolationHook to return System.currentTimeMillis()
+        return 0L // Hooked by HollowLsposedEntry to return System.currentTimeMillis()
     }
 
     data class FrameworkStatus(

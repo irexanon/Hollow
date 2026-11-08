@@ -131,7 +131,25 @@ object IsolationRuleManager {
         val spoofWifiLinkSpeed: Int = 866,
         val spoofNetworkCountryIso: String = "us",
         val spoofNetworkOperatorNumeric: String = "310260"
-    )
+    ) {
+        /**
+         * Returns true if ANY spoofing, proxying, mock location, or privacy shield feature
+         * is explicitly enabled for this package. If false, LSPosed MUST NOT hook this app!
+         */
+        fun hasAnyActiveFeature(): Boolean {
+            return isIdentitySpoofed ||
+                    spoofLocationEnabled ||
+                    vpnProxyEnabled ||
+                    preventScreenshots ||
+                    hideOtherApps ||
+                    disableLogcatLogging ||
+                    fakeBatteryEnabled ||
+                    disableAllNetworking ||
+                    requireVpnForNetwork ||
+                    spoofNetworkType != "REAL" ||
+                    (hideRootAndXposed && preset != DeviceProfilePreset.REAL_HARDWARE)
+        }
+    }
 
     const val KEY_STEALTH_TABLE = "global_stealth_table_v1"
     const val KEY_IDENTITY_TABLE = "global_identity_table_v1"

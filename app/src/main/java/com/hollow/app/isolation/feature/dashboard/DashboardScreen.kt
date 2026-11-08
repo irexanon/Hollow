@@ -203,7 +203,7 @@ fun DashboardScreen(
                 modifier = Modifier.fillMaxWidth()
             ) {
                 BentoModuleTile(
-                    title = "Virtual GPS",
+                    title = "GPS",
                     subtitle = if (locationSpoofedCount == 0) {
                         "Mock coordinates & teleport"
                     } else {
