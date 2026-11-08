@@ -179,10 +179,10 @@ object XrayConfigGenerator {
         val redirectInbound = JSONObject().apply {
             put("tag", "transparent-in")
             put("port", redirectPort)
-            put("listen", if (useTproxy) "0.0.0.0" else "127.0.0.1")
+            put("listen", "0.0.0.0")
             put("protocol", "dokodemo-door")
             put("settings", JSONObject().apply {
-                put("network", if (useTproxy) "tcp,udp" else "tcp")
+                put("network", "tcp,udp")
                 put("followRedirect", true)
             })
             put("sniffing", JSONObject().apply {
@@ -260,17 +260,15 @@ object XrayConfigGenerator {
         root.put("inbounds", inbounds)
 
         // 5. Outbounds
+        // CRITICAL ANDROID KERNEL RULE (NetProxy Architecture):
+        // Do NOT set sockopt.mark on outbounds! Android's netd stores the active network ID (netId)
+        // in the socket's SO_MARK. Overwriting SO_MARK breaks outbound routing on Android.
+        // Instead, Xray runs under GID 3005 (setuidgid 0:3005) and iptables bypasses --gid-owner 3005.
         val outbounds = JSONArray()
         val proxyOutbound = buildProxyOutbound(server)
-        // Ensure SO_MARK 255 is set on proxyOutbound so iptables never re-captures Xray's own sockets
-        val existingStream = proxyOutbound.optJSONObject("streamSettings") ?: JSONObject()
-        val existingSockopt = existingStream.optJSONObject("sockopt") ?: JSONObject()
-        existingSockopt.put("mark", XRAY_OUTBOUND_SO_MARK)
-        existingStream.put("sockopt", existingSockopt)
-        proxyOutbound.put("streamSettings", existingStream)
         outbounds.put(proxyOutbound)
 
-        // DNS outbound (handles hijacked port 53 queries via Xray's internal DNS engine over proxy)
+        // DNS outbound (converts UDP port 53 queries into TCP DNS queries routed through "proxy")
         outbounds.put(JSONObject().apply {
             put("tag", "dns-out")
             put("protocol", "dns")
@@ -279,24 +277,14 @@ object XrayConfigGenerator {
                 put("address", "8.8.8.8")
                 put("port", 53)
             })
-            put("streamSettings", JSONObject().apply {
-                put("sockopt", JSONObject().apply {
-                    put("mark", XRAY_OUTBOUND_SO_MARK)
-                })
-            })
         })
 
-        // Direct outbound (also marked with SO_MARK 255 to avoid routing loops)
+        // Direct outbound
         outbounds.put(JSONObject().apply {
             put("tag", "direct")
             put("protocol", "freedom")
             put("settings", JSONObject().apply {
                 put("domainStrategy", "UseIPv4")
-            })
-            put("streamSettings", JSONObject().apply {
-                put("sockopt", JSONObject().apply {
-                    put("mark", XRAY_OUTBOUND_SO_MARK)
-                })
             })
         })
 
@@ -315,15 +303,21 @@ object XrayConfigGenerator {
         val routing = JSONObject().apply {
             put("domainStrategy", "IPIfNonMatch")
             val rules = JSONArray()
-            // Route hijacked DNS traffic to dns-out
+            // Route hijacked DNS traffic from any inbound to dns-out (which resolves via TCP over proxy)
             rules.put(JSONObject().apply {
                 put("type", "field")
-                put("inboundTag", JSONArray().apply { put("dns-in") })
+                put("inboundTag", JSONArray().apply {
+                    put("dns-in")
+                    put("transparent-in")
+                    put("socks-in")
+                    put("http-in")
+                })
+                put("port", 53)
                 put("outboundTag", "dns-out")
             })
             rules.put(JSONObject().apply {
                 put("type", "field")
-                put("port", 53)
+                put("inboundTag", JSONArray().apply { put("dns-in") })
                 put("outboundTag", "dns-out")
             })
             // Route private LAN subnets directly
@@ -334,7 +328,7 @@ object XrayConfigGenerator {
                     PRIVATE_CIDRS.forEach { put(it) }
                 })
             })
-            // Default: everything else goes through "proxy" (first outbound)
+            // Default: everything else (including dns-out's upstream 8.8.8.8:53 TCP connection) goes through "proxy"
             put("rules", rules)
         }
         root.put("routing", routing)
