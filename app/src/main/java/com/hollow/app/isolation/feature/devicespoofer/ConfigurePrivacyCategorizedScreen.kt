@@ -172,14 +172,48 @@ fun ConfigurePrivacyCategorizedScreen(
         mutableStateOf(appInfo.anonymizeSensors)
     }
 
+    // Network & Wi-Fi Spoofing Suite
+    var spoofNetworkType by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofNetworkType.ifBlank { "REAL" })
+    }
+    var spoofWifiSsid by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofWifiSsid)
+    }
+    var spoofWifiBssidValue by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofWifiBssidValue)
+    }
+    var spoofWifiRssi by remember(appInfo.packageName) {
+        mutableFloatStateOf(appInfo.spoofWifiRssi.toFloat().coerceIn(-90f, -35f))
+    }
+    var spoofWifiLinkSpeed by remember(appInfo.packageName) {
+        mutableStateOf(if (appInfo.spoofWifiLinkSpeed > 0) appInfo.spoofWifiLinkSpeed else 866)
+    }
+    var carrierName by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofCarrierName.ifBlank { realHw.carrierName.ifBlank { "T-Mobile" } })
+    }
+    var simOperator by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofSimOperator.ifBlank { realHw.simOperator.ifBlank { "310260" } })
+    }
+    var countryIso by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.spoofNetworkCountryIso.ifBlank { "us" })
+    }
+    var blockCellTowerTracking by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.blockCellTowerTracking)
+    }
+    var hideVpnAndProxy by remember(appInfo.packageName) {
+        mutableStateOf(appInfo.hideVpnAndProxy)
+    }
+
     // Emergency Lock
     var deadmanSwitchEnabled by remember(appInfo.packageName) {
         mutableStateOf(appInfo.deadmanSwitchEnabled)
     }
 
     val saveConfiguration = {
+        val isNetworkSpoofed = spoofNetworkType != "REAL" || spoofWifiSsid.isNotBlank() ||
+                spoofWifiBssidValue.isNotBlank() || blockCellTowerTracking
         val effectiveEnabled = isSpoofEnabled || spoofModelEnabled || spoofIdsEnabled ||
-                hideRootAndXposed || spoofGpuFingerprint || deadmanSwitchEnabled
+                hideRootAndXposed || spoofGpuFingerprint || deadmanSwitchEnabled || isNetworkSpoofed
 
         viewModel.saveAppIdentitySpoofConfig(
             appInfo = appInfo,
@@ -192,12 +226,12 @@ fun ConfigurePrivacyCategorizedScreen(
             imei = if (spoofIdsEnabled) imei else "",
             advertisingId = if (spoofIdsEnabled) advertisingId else "",
             macAddress = if (spoofIdsEnabled) macAddress else "",
-            carrierName = realHw.carrierName,
-            simOperator = realHw.simOperator,
+            carrierName = carrierName.trim(),
+            simOperator = simOperator.trim(),
             serial = if (spoofIdsEnabled) serial else realHw.serial,
             hideRootAndXposed = hideRootAndXposed,
             hideAdbAndDevOptions = hideAdbAndDevOptions,
-            hideVpnAndProxy = appInfo.hideVpnAndProxy,
+            hideVpnAndProxy = hideVpnAndProxy,
             blockClipboardRead = blockClipboardRead,
             spoofLocationEnabled = appInfo.spoofLocationEnabled,
             spoofLatitude = appInfo.spoofLatitude,
@@ -213,7 +247,7 @@ fun ConfigurePrivacyCategorizedScreen(
             spoofGpuFingerprint = spoofGpuFingerprint,
             spoofBrowserUserAgent = appInfo.spoofBrowserUserAgent,
             anonymizeSensors = anonymizeSensors,
-            blockCellTowerTracking = appInfo.blockCellTowerTracking,
+            blockCellTowerTracking = blockCellTowerTracking,
             autoSyncTimezone = appInfo.autoSyncTimezone,
             spoofManufacturer = if (spoofModelEnabled) manufacturer else realHw.manufacturer,
             spoofProduct = if (spoofModelEnabled) selectedPreset.product else realHw.product,
@@ -239,7 +273,14 @@ fun ConfigurePrivacyCategorizedScreen(
             deadmanSwitchEnabled = deadmanSwitchEnabled,
             spoofDrmWidevine = false,
             sensorBiasNeutralizer = anonymizeSensors,
-            spoofWifiBssid = false
+            spoofWifiBssid = true,
+            spoofNetworkType = spoofNetworkType,
+            spoofWifiSsid = spoofWifiSsid.trim(),
+            spoofWifiBssidValue = spoofWifiBssidValue.trim(),
+            spoofWifiRssi = spoofWifiRssi.toInt(),
+            spoofWifiLinkSpeed = spoofWifiLinkSpeed,
+            spoofNetworkCountryIso = countryIso.trim(),
+            spoofNetworkOperatorNumeric = simOperator.trim()
         )
         onBack()
     }
@@ -353,8 +394,9 @@ fun ConfigurePrivacyCategorizedScreen(
             contentPadding = PaddingValues(bottom = 32.dp)
         ) {
             // SECTION 1: PHONE MODEL
+            // SECTION: IDENTITY & HARDWARE
             item {
-                NativeSectionHeader(title = "PHONE MODEL")
+                NativeSectionHeader(title = "IDENTITY & HARDWARE")
             }
             item {
                 NativeSwitchRow(
@@ -423,21 +465,20 @@ fun ConfigurePrivacyCategorizedScreen(
                     NativeInputField(label = "Device Codename", value = device, onValueChange = { device = it })
                 }
             }
-
-            item {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // SECTION 2: DEVICE IDENTIFIERS
             item {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp, top = 12.dp)
                 ) {
-                    NativeSectionHeader(title = "DEVICE IDENTIFIERS")
+                    Text(
+                        text = "DEVICE IDENTIFIERS",
+                        fontSize = 11.sp,
+                        fontWeight = FontWeight.Bold,
+                        letterSpacing = 0.8.sp,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily
+                    )
                     if (spoofIdsEnabled) {
                         OutlinedButton(
                             onClick = {
@@ -512,9 +553,203 @@ fun ConfigurePrivacyCategorizedScreen(
                 Spacer(modifier = Modifier.height(14.dp))
             }
 
-            // SECTION 3: DISPLAY & BROWSER
+            // SECTION: NETWORK & WI-FI
             item {
-                NativeSectionHeader(title = "SCREEN & BROWSER")
+                NativeSectionHeader(title = "NETWORK & WI-FI")
+            }
+            item {
+                Text(
+                    text = "Forced Network Connection",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceVariant,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val networkTypes = listOf(
+                        "REAL" to "Auto / Real",
+                        "5G_MOBILE" to "5G NR Mobile",
+                        "4G_LTE" to "4G LTE",
+                        "WIFI" to "Wi-Fi 6",
+                        "ETHERNET" to "Ethernet"
+                    )
+                    networkTypes.forEach { (typeKey, label) ->
+                        val isSelected = spoofNetworkType == typeKey
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { spoofNetworkType = typeKey },
+                            label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = scheme.primaryContainer,
+                                selectedLabelColor = scheme.onPrimaryContainer
+                            )
+                        )
+                    }
+                }
+            }
+            item {
+                NativeIdentifierRow(
+                    label = "Wi-Fi SSID (Network Name)",
+                    value = spoofWifiSsid,
+                    onRandomize = {
+                        val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
+                        spoofWifiSsid = names.random()
+                    },
+                    onValueChange = { spoofWifiSsid = it }
+                )
+            }
+            item {
+                NativeIdentifierRow(
+                    label = "Router BSSID (MAC)",
+                    value = spoofWifiBssidValue,
+                    onRandomize = { spoofWifiBssidValue = IsolationRuleManager.generateMacAddress() },
+                    onValueChange = { spoofWifiBssidValue = it }
+                )
+            }
+            item {
+                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                    Row(
+                        modifier = Modifier.fillMaxWidth(),
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        verticalAlignment = Alignment.CenterVertically
+                    ) {
+                        Text(
+                            text = "Wi-Fi Signal Strength (RSSI)",
+                            fontSize = 11.5.sp,
+                            fontWeight = FontWeight.Medium,
+                            color = scheme.onSurfaceVariant,
+                            fontFamily = JakartaFontFamily
+                        )
+                        val signalQuality = if (spoofWifiRssi > -55f) "Excellent" else if (spoofWifiRssi > -70f) "Good" else "Weak"
+                        Text(
+                            text = "${spoofWifiRssi.toInt()} dBm • $signalQuality",
+                            fontSize = 12.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.primary,
+                            fontFamily = JakartaFontFamily
+                        )
+                    }
+                    Slider(
+                        value = spoofWifiRssi,
+                        onValueChange = { spoofWifiRssi = it },
+                        valueRange = -90f..-35f,
+                        steps = 54,
+                        modifier = Modifier.fillMaxWidth()
+                    )
+                }
+            }
+            item {
+                Text(
+                    text = "Wi-Fi Link Speed",
+                    fontSize = 12.sp,
+                    fontWeight = FontWeight.Medium,
+                    color = scheme.onSurfaceVariant,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                )
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    val linkSpeeds = listOf(
+                        433 to "433 Mbps",
+                        866 to "866 Mbps (AC)",
+                        1200 to "1.2 Gbps (AX)",
+                        2400 to "2.4 Gbps (Wi-Fi 7)"
+                    )
+                    linkSpeeds.forEach { (speedValue, label) ->
+                        val isSelected = spoofWifiLinkSpeed == speedValue
+                        FilterChip(
+                            selected = isSelected,
+                            onClick = { spoofWifiLinkSpeed = speedValue },
+                            label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                            colors = FilterChipDefaults.filterChipColors(
+                                selectedContainerColor = scheme.primaryContainer,
+                                selectedLabelColor = scheme.onPrimaryContainer
+                            )
+                        )
+                    }
+                }
+            }
+            item {
+                NativeIdentifierRow(
+                    label = "Carrier Name",
+                    value = carrierName,
+                    onRandomize = {
+                        val carriers = listOf("T-Mobile", "Verizon", "AT&T", "Vodafone", "EE UK", "Jio 5G", "Orange")
+                        carrierName = carriers.random()
+                    },
+                    onValueChange = { carrierName = it }
+                )
+            }
+            item {
+                NativeIdentifierRow(
+                    label = "Operator Numeric (MCC+MNC)",
+                    value = simOperator,
+                    onRandomize = {
+                        val operators = listOf("310260", "310410", "311480", "23415", "20801", "40445")
+                        simOperator = operators.random()
+                    },
+                    onValueChange = { simOperator = it }
+                )
+            }
+            item {
+                NativeIdentifierRow(
+                    label = "Network Country ISO",
+                    value = countryIso,
+                    onRandomize = {
+                        val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
+                        countryIso = countries.random()
+                    },
+                    onValueChange = { countryIso = it }
+                )
+            }
+            item {
+                NativeSwitchRow(
+                    title = "Block Cell Tower Geolocation",
+                    subtitle = "Return blank cell info & location to prevent triangulation",
+                    checked = blockCellTowerTracking,
+                    onCheckedChange = { blockCellTowerTracking = it }
+                )
+            }
+            item {
+                NativeSwitchRow(
+                    title = "Anti-VPN Cloak (Mask VPN)",
+                    subtitle = "Hide VPN transport & report connection as direct Wi-Fi/Cellular",
+                    checked = hideVpnAndProxy,
+                    onCheckedChange = { hideVpnAndProxy = it }
+                )
+            }
+
+            item {
+                Spacer(modifier = Modifier.height(14.dp))
+                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                Spacer(modifier = Modifier.height(14.dp))
+            }
+
+            // SECTION: PRIVACY SHIELDS
+            item {
+                NativeSectionHeader(title = "PRIVACY SHIELDS")
+            }
+            // SECTION 3: DISPLAY & BROWSER (Moved under Privacy Shields)
+            item {
+                Text(
+                    text = "SCREEN & BROWSER",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = scheme.onSurfaceVariant,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
+                )
             }
             item {
                 NativeSwitchRow(
@@ -540,16 +775,18 @@ fun ConfigurePrivacyCategorizedScreen(
                     onCheckedChange = { spoofCanvasNoise = it }
                 )
             }
-
+            
+            // SECTION 4: APP SHIELDS (Merged under Privacy Shields)
             item {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // SECTION 4: APP SHIELDS
-            item {
-                NativeSectionHeader(title = "APP SHIELDS")
+                Text(
+                    text = "APP SHIELDS",
+                    fontSize = 11.sp,
+                    fontWeight = FontWeight.Bold,
+                    letterSpacing = 0.8.sp,
+                    color = scheme.onSurfaceVariant,
+                    fontFamily = JakartaFontFamily,
+                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
+                )
             }
             item {
                 NativeSwitchRow(
@@ -626,7 +863,7 @@ fun ConfigurePrivacyCategorizedScreen(
 }
 
 @Composable
-private fun NativeSectionHeader(title: String) {
+internal fun NativeSectionHeader(title: String) {
     val scheme = MaterialTheme.colorScheme
     Text(
         text = title,
@@ -639,7 +876,7 @@ private fun NativeSectionHeader(title: String) {
 }
 
 @Composable
-private fun NativeSwitchRow(
+internal fun NativeSwitchRow(
     title: String,
     subtitle: String,
     checked: Boolean,
@@ -719,7 +956,7 @@ private fun NativeInputField(
 }
 
 @Composable
-private fun NativeIdentifierRow(
+internal fun NativeIdentifierRow(
     label: String,
     value: String,
     onRandomize: () -> Unit,

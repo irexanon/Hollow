@@ -122,7 +122,15 @@ object IsolationRuleManager {
         val deadmanSwitchEnabled: Boolean = true,
         val spoofDrmWidevine: Boolean = true,
         val sensorBiasNeutralizer: Boolean = true,
-        val spoofWifiBssid: Boolean = true
+        val spoofWifiBssid: Boolean = true,
+        // Network & Wi-Fi Spoofing Suite
+        val spoofNetworkType: String = "REAL",
+        val spoofWifiSsid: String = "",
+        val spoofWifiBssidValue: String = "",
+        val spoofWifiRssi: Int = -45,
+        val spoofWifiLinkSpeed: Int = 866,
+        val spoofNetworkCountryIso: String = "us",
+        val spoofNetworkOperatorNumeric: String = "310260"
     )
 
     const val KEY_STEALTH_TABLE = "global_stealth_table_v1"
@@ -468,7 +476,14 @@ object IsolationRuleManager {
                         if (cfg.deadmanSwitchEnabled) "1" else "0",                                // 64
                         if (cfg.spoofDrmWidevine) "1" else "0",                                    // 65
                         if (cfg.sensorBiasNeutralizer) "1" else "0",                               // 66
-                        if (cfg.spoofWifiBssid) "1" else "0"                                       // 67
+                        if (cfg.spoofWifiBssid) "1" else "0",                                      // 67
+                        cfg.spoofNetworkType.ifBlank { "REAL" },                                   // 68
+                        cfg.spoofWifiSsid.replace("|", " ").trim(),                                // 69
+                        cfg.spoofWifiBssidValue.replace("|", "").trim(),                            // 70
+                        cfg.spoofWifiRssi.toString(),                                              // 71
+                        cfg.spoofWifiLinkSpeed.toString(),                                         // 72
+                        cfg.spoofNetworkCountryIso.ifBlank { "us" }.replace("|", "").trim(),       // 73
+                        cfg.spoofNetworkOperatorNumeric.ifBlank { "310260" }.replace("|", "").trim() // 74
                     ).joinToString("|")
                 )
             }
@@ -572,7 +587,14 @@ object IsolationRuleManager {
                 deadmanSwitchEnabled = if (p.size > 64) p[64] == "1" else true,
                 spoofDrmWidevine = if (p.size > 65) p[65] == "1" else true,
                 sensorBiasNeutralizer = if (p.size > 66) p[66] == "1" else true,
-                spoofWifiBssid = if (p.size > 67) p[67] == "1" else true
+                spoofWifiBssid = if (p.size > 67) p[67] == "1" else true,
+                spoofNetworkType = if (p.size > 68) p[68] else "REAL",
+                spoofWifiSsid = if (p.size > 69) p[69] else "",
+                spoofWifiBssidValue = if (p.size > 70) p[70] else "",
+                spoofWifiRssi = if (p.size > 71) p[71].toIntOrNull() ?: -45 else -45,
+                spoofWifiLinkSpeed = if (p.size > 72) p[72].toIntOrNull() ?: 866 else 866,
+                spoofNetworkCountryIso = if (p.size > 73) p[73] else "us",
+                spoofNetworkOperatorNumeric = if (p.size > 74) p[74] else "310260"
             )
         }
         return out

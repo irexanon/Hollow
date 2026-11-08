@@ -95,5 +95,13 @@ data class AppIsolationConfig(
     val deadmanSwitchEnabled: Boolean = true,
     val spoofDrmWidevine: Boolean = true,
     val sensorBiasNeutralizer: Boolean = true,
-    val spoofWifiBssid: Boolean = true
+    val spoofWifiBssid: Boolean = true,
+    // Network & Wi-Fi Spoofing Suite
+    val spoofNetworkType: String = "REAL", // REAL, 5G_MOBILE, 4G_LTE, WIFI, ETHERNET
+    val spoofWifiSsid: String = "",
+    val spoofWifiBssidValue: String = "",
+    val spoofWifiRssi: Int = -45,
+    val spoofWifiLinkSpeed: Int = 866,
+    val spoofNetworkCountryIso: String = "us",
+    val spoofNetworkOperatorNumeric: String = "310260"
 )
