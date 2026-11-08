@@ -38,6 +38,8 @@ object HollowV2RayCore {
     data class StartResult(
         val isSuccess: Boolean,
         val isBinaryMissing: Boolean = false,
+        val isDeadProxyNode: Boolean = false,
+        val verifiedTunnelPingMs: Int = 0,
         val errorMessage: String = ""
     )
 
@@ -124,13 +126,15 @@ object HollowV2RayCore {
 
     /**
      * Validates generated `config.json` with `xray run -test -c config.json`, launches the Xray daemon,
-     * and verifies that local proxy port 10808 / 10810 is actively listening before returning success.
+     * verifies that local proxy port 10808 / 10809 is actively listening, AND performs a real end-to-end
+     * HTTP 204 connectivity probe through the tunnel before returning success.
      */
     suspend fun start(
         context: Context,
         server: VpnProxyServer,
         scope: CoroutineScope,
-        useTproxy: Boolean = false
+        useTproxy: Boolean = false,
+        verifyEndToEndTunnel: Boolean = true
     ): StartResult = withContext(Dispatchers.IO) {
         stop()
 
@@ -145,13 +149,14 @@ object HollowV2RayCore {
             )
         }
 
-        // First probe if the remote server is reachable at all (or at least resolves)
-        val initialRtt = probeLatency(server, timeoutMs = 2500)
+        // First probe if the remote server is reachable at all (TCP handshake)
+        val initialRtt = probeLatency(server, timeoutMs = 2200)
         if (initialRtt <= 0) {
             return@withContext StartResult(
                 isSuccess = false,
                 isBinaryMissing = false,
-                errorMessage = "Server ${server.host}:${server.port} did not respond (Connection timed out). Try another server or Auto-Fetch Working Servers."
+                isDeadProxyNode = true,
+                errorMessage = "Server ${server.host}:${server.port} is unreachable (TCP connection timed out)."
             )
         }
         _liveLatencyMs.value = initialRtt
@@ -192,6 +197,7 @@ object HollowV2RayCore {
             return@withContext StartResult(
                 isSuccess = false,
                 isBinaryMissing = false,
+                isDeadProxyNode = true,
                 errorMessage = "Invalid server configuration:\n$testError"
             )
         }
@@ -202,11 +208,12 @@ object HollowV2RayCore {
         }
 
         val lastDaemonOutput = StringBuilder()
+        _coreLogsFlow.value = emptyList()
 
-        // Launch daemon
+        // Launch daemon (always via root when root is available so SO_MARK 255 is permitted by kernel CAP_NET_ADMIN!)
         xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
-                val pb = if (rootAvailable && (useTproxy || xrayBinPath.startsWith("/data/adb"))) {
+                val pb = if (rootAvailable) {
                     ProcessBuilder(
                         "su", "-c",
                         "export XRAY_LOCATION_ASSET='$assetDir'; exec '$xrayBinPath' run -c '$effectiveConfigPath'"
@@ -223,10 +230,11 @@ object HollowV2RayCore {
                     lines.forEach { line ->
                         Log.d(TAG, "[xray] $line")
                         synchronized(lastDaemonOutput) {
-                            if (lastDaemonOutput.length < 1200) {
+                            if (lastDaemonOutput.length < 1600) {
                                 lastDaemonOutput.appendLine(line)
                             }
                         }
+                        _coreLogsFlow.value = (_coreLogsFlow.value + line).takeLast(25)
                     }
                 }
                 proc.waitFor()
@@ -237,11 +245,11 @@ object HollowV2RayCore {
             }
         }
 
-        // Wait up to 3.2 seconds for local port 10808 or 10810 to start accepting connections
+        // Wait up to 3.2 seconds for local port 10808 or 10809 to start accepting connections
         var portBound = false
         for (attempt in 1..16) {
             delay(200)
-            if (isLocalPortOpen(LOCAL_SOCKS_PORT) || isLocalPortOpen(LOCAL_REDIRECT_PORT)) {
+            if (isLocalPortOpen(LOCAL_SOCKS_PORT) || isLocalPortOpen(LOCAL_HTTP_PORT)) {
                 portBound = true
                 break
             }
@@ -254,15 +262,43 @@ object HollowV2RayCore {
         if (!portBound) {
             stop()
             val errDetails = synchronized(lastDaemonOutput) { lastDaemonOutput.toString().trim() }
-                .ifBlank { "Xray process exited before binding local proxy port $LOCAL_REDIRECT_PORT." }
+                .ifBlank { "Xray process exited before binding local proxy port $LOCAL_SOCKS_PORT." }
             return@withContext StartResult(
                 isSuccess = false,
                 isBinaryMissing = false,
+                isDeadProxyNode = true,
                 errorMessage = "Xray failed to start:\n$errDetails"
             )
         }
 
-        // Verified running and listening!
+        // CRITICAL STEP: Verify that the remote proxy server ACTUALLY passes end-to-end internet traffic
+        // through the local Xray tunnel BEFORE we apply iptables!
+        // Many public V2Ray nodes accept TCP on port 443 (Cloudflare CDN) even when the backend VLESS/VMess/Trojan
+        // server is dead or UUID is invalid. Checking real traffic here guarantees we NEVER blackhole the user's phone!
+        if (verifyEndToEndTunnel) {
+            val tunnelPing = verifyTunnelConnectivity(timeoutMs = 3800)
+            if (tunnelPing <= 0) {
+                val logHint = synchronized(lastDaemonOutput) {
+                    lastDaemonOutput.toString().lines().lastOrNull { it.isNotBlank() } ?: ""
+                }
+                stop()
+                return@withContext StartResult(
+                    isSuccess = false,
+                    isBinaryMissing = false,
+                    isDeadProxyNode = true,
+                    errorMessage = buildString {
+                        append("Proxy server ${server.host}:${server.port} (${server.protocol.badge}) accepted TCP but failed to pass real internet traffic (dead backend or expired UUID/key).")
+                        if (logHint.isNotBlank()) {
+                            append("\n\nXray log: $logHint")
+                        }
+                        append("\n\nUse 'Clean Dead / Slow' or 'Fetch Working Servers' to switch to a live proxy.")
+                    }
+                )
+            }
+            _liveLatencyMs.value = tunnelPing
+        }
+
+        // Verified running, listening, and passing real internet traffic!
         isRunning.set(true)
         _isRunningFlow.value = true
         _isBinaryReadyFlow.value = true
@@ -270,7 +306,7 @@ object HollowV2RayCore {
         // Launch periodic latency & stats monitor
         monitorJob = scope.launch(Dispatchers.IO) {
             while (isActive && isRunning.get()) {
-                val rtt = probeLatency(server)
+                val rtt = verifyTunnelConnectivity(timeoutMs = 2500).takeIf { it > 0 } ?: probeLatency(server)
                 if (rtt > 0) {
                     _liveLatencyMs.value = rtt
                 }
@@ -279,7 +315,88 @@ object HollowV2RayCore {
             }
         }
 
-        StartResult(isSuccess = true)
+        StartResult(
+            isSuccess = true,
+            verifiedTunnelPingMs = _liveLatencyMs.value
+        )
+    }
+
+    /**
+     * Tests real end-to-end HTTP 204 connectivity through Xray's local HTTP (10809) or SOCKS5 (10808) inbound
+     * BEFORE iptables rules are applied. Returns round-trip time in ms if traffic flows through the proxy, or -1 if dead.
+     */
+    fun verifyTunnelConnectivity(timeoutMs: Int = 3800): Int {
+        val testUrls = listOf(
+            "http://cp.cloudflare.com/generate_204",
+            "http://connectivitycheck.gstatic.com/generate_204",
+            "http://www.msftconnecttest.com/connecttest.txt"
+        )
+        // 1. Try via Xray's local HTTP proxy (127.0.0.1:10809)
+        for (urlStr in testUrls) {
+            try {
+                var code = -1
+                val elapsed = measureTimeMillis {
+                    val proxy = java.net.Proxy(
+                        java.net.Proxy.Type.HTTP,
+                        InetSocketAddress("127.0.0.1", LOCAL_HTTP_PORT)
+                    )
+                    val conn = (java.net.URL(urlStr).openConnection(proxy) as java.net.HttpURLConnection).apply {
+                        connectTimeout = timeoutMs
+                        readTimeout = timeoutMs
+                        instanceFollowRedirects = false
+                        useCaches = false
+                        setRequestProperty("Connection", "close")
+                        setRequestProperty("User-Agent", "HollowTunnelCheck/2.0")
+                    }
+                    code = conn.responseCode
+                    conn.disconnect()
+                }
+                if (code in 200..399) {
+                    return elapsed.toInt().coerceAtLeast(1)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // 2. Fallback via Xray's local SOCKS5 proxy (127.0.0.1:10808)
+        for (urlStr in testUrls.take(2)) {
+            try {
+                var code = -1
+                val elapsed = measureTimeMillis {
+                    val proxy = java.net.Proxy(
+                        java.net.Proxy.Type.SOCKS,
+                        InetSocketAddress("127.0.0.1", LOCAL_SOCKS_PORT)
+                    )
+                    val conn = (java.net.URL(urlStr).openConnection(proxy) as java.net.HttpURLConnection).apply {
+                        connectTimeout = timeoutMs
+                        readTimeout = timeoutMs
+                        instanceFollowRedirects = false
+                        useCaches = false
+                        setRequestProperty("Connection", "close")
+                    }
+                    code = conn.responseCode
+                    conn.disconnect()
+                }
+                if (code in 200..399) {
+                    return elapsed.toInt().coerceAtLeast(1)
+                }
+            } catch (_: Throwable) {
+            }
+        }
+
+        // 3. Root curl fallback through local SOCKS5 proxy
+        if (MountManager.isRootAvailable()) {
+            val startMs = System.currentTimeMillis()
+            val res = MountManager.runAsRoot(
+                "curl -s -I -m 3 --socks5-hostname 127.0.0.1:$LOCAL_SOCKS_PORT http://cp.cloudflare.com/generate_204 2>/dev/null | head -n 1",
+                timeoutSeconds = 4
+            )
+            if (res.output.contains("204") || res.output.contains("200") || res.output.contains("HTTP/")) {
+                return (System.currentTimeMillis() - startMs).toInt().coerceAtLeast(1)
+            }
+        }
+
+        return -1
     }
 
     private fun validateConfigWithBinary(

@@ -41,6 +41,13 @@ sealed class PublicFetchState {
     data class Error(val message: String) : PublicFetchState()
 }
 
+data class CleanProxiesResult(
+    val survivingServers: List<VpnProxyServer>,
+    val removedDeadCount: Int,
+    val removedSlowCount: Int,
+    val bestPingMs: Int
+)
+
 /**
  * Fetches public V2Ray servers from EbraSha's list (or any custom subscription URL),
  * parses both JSON V2Ray/Xray configs and URI share links (vless://, vmess://, trojan://, ss://, socks://),
@@ -51,6 +58,8 @@ object PublicV2RayFetcher {
     const val DEFAULT_EBRASHA_URL =
         "https://raw.githubusercontent.com/mirrorrepomagic/free-v2ray-public-list/refs/heads/main/V2Ray-Config-By-EbraSha.txt"
 
+    const val DEFAULT_MAX_PING_MS = 450
+
     private val _fetchState = MutableStateFlow<PublicFetchState>(PublicFetchState.Idle)
     val fetchState: StateFlow<PublicFetchState> = _fetchState.asStateFlow()
 
@@ -58,10 +67,83 @@ object PublicV2RayFetcher {
         _fetchState.value = PublicFetchState.Idle
     }
 
+    fun isServerConfigValid(server: VpnProxyServer): Boolean {
+        if (server.host.isBlank() || server.port !in 1..65535) return false
+        if (server.host == "127.0.0.1" || server.host == "0.0.0.0" || server.host == "localhost") return false
+        when (server.protocol) {
+            VpnProtocol.VLESS, VpnProtocol.VMESS, VpnProtocol.TROJAN -> {
+                if (server.usernameOrUuid.isBlank() && server.rawOutboundJson.isBlank()) return false
+                val isReality = server.security.equals("reality", true) || server.passwordOrSecurity.equals("reality", true)
+                if (isReality && server.pbk.isBlank() && server.rawOutboundJson.isBlank()) return false
+            }
+            VpnProtocol.SHADOWSOCKS -> {
+                if (server.usernameOrUuid.isBlank() && server.passwordOrSecurity.isBlank() && server.rawOutboundJson.isBlank()) return false
+            }
+            else -> {}
+        }
+        return true
+    }
+
+    /**
+     * Probes all servers in [servers] concurrently, removing dead/unreachable nodes (rtt <= 0),
+     * malformed configs, and high-ping / slow nodes (rtt > [maxPingMs]).
+     */
+    suspend fun cleanDeadAndHighPingServers(
+        servers: List<VpnProxyServer>,
+        maxPingMs: Int = DEFAULT_MAX_PING_MS,
+        pingTimeoutMs: Int = 1200
+    ): CleanProxiesResult = withContext(Dispatchers.IO) {
+        if (servers.isEmpty()) {
+            return@withContext CleanProxiesResult(emptyList(), 0, 0, 0)
+        }
+        val semaphore = Semaphore(24)
+        val deadCount = AtomicInteger(0)
+        val slowCount = AtomicInteger(0)
+
+        val probed = coroutineScope {
+            servers.map { srv ->
+                async(Dispatchers.IO) {
+                    semaphore.withPermit {
+                        if (!isServerConfigValid(srv)) {
+                            deadCount.incrementAndGet()
+                            return@withPermit null
+                        }
+                        val rtt = measureTcpPing(srv.host, srv.port, pingTimeoutMs)
+                        when {
+                            rtt <= 0 -> {
+                                deadCount.incrementAndGet()
+                                null
+                            }
+                            rtt > maxPingMs -> {
+                                slowCount.incrementAndGet()
+                                null
+                            }
+                            else -> srv.copy(latencyMs = rtt)
+                        }
+                    }
+                }
+            }.awaitAll()
+        }
+
+        val surviving = probed
+            .filterNotNull()
+            .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
+            .sortedBy { it.latencyMs }
+
+        val best = surviving.firstOrNull()?.latencyMs ?: 0
+        CleanProxiesResult(
+            survivingServers = surviving,
+            removedDeadCount = deadCount.get(),
+            removedSlowCount = slowCount.get(),
+            bestPingMs = best
+        )
+    }
+
     suspend fun fetchAndPingServers(
         sourceUrl: String = DEFAULT_EBRASHA_URL,
-        maxServersToTest: Int = 120,
-        pingTimeoutMs: Int = 1400
+        maxServersToTest: Int = 140,
+        pingTimeoutMs: Int = 1200,
+        maxAllowedPingMs: Int = DEFAULT_MAX_PING_MS
     ): List<VpnProxyServer> = withContext(Dispatchers.IO) {
         try {
             _fetchState.value = PublicFetchState.Fetching("Downloading server list from repository...")
@@ -73,6 +155,7 @@ object PublicV2RayFetcher {
 
             _fetchState.value = PublicFetchState.Fetching("Parsing V2Ray JSON & URI configurations...")
             val parsedServers = parseAnyFormat(rawContent)
+                .filter { isServerConfigValid(it) }
                 .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
                 .take(maxServersToTest)
 
@@ -100,7 +183,7 @@ object PublicV2RayFetcher {
                         semaphore.withPermit {
                             val rtt = measureTcpPing(server.host, server.port, pingTimeoutMs)
                             val done = testedCounter.incrementAndGet()
-                            val working = if (rtt > 0) {
+                            val working = if (rtt in 1..maxAllowedPingMs) {
                                 workingCounter.incrementAndGet()
                                 bestPing.updateAndGet { cur -> minOf(cur, rtt) }
                                 server.copy(latencyMs = rtt)
@@ -123,18 +206,16 @@ object PublicV2RayFetcher {
             }
 
             val workingSorted = results.filterNotNull().sortedBy { it.latencyMs }
-            val finalServers = if (workingSorted.isNotEmpty()) {
-                workingSorted
-            } else {
-                // If strict TCP ping was blocked by local network/firewall, still list parsed nodes
-                parsedServers.take(30)
+            if (workingSorted.isEmpty()) {
+                _fetchState.value = PublicFetchState.Error("All $total tested servers timed out or had high ping (> ${maxAllowedPingMs}ms). Try again.")
+                return@withContext emptyList()
             }
 
             _fetchState.value = PublicFetchState.Completed(
-                workingServers = finalServers,
+                workingServers = workingSorted,
                 totalParsed = total
             )
-            finalServers
+            workingSorted
         } catch (e: Throwable) {
             _fetchState.value = PublicFetchState.Error(
                 "Failed to fetch servers: ${e.localizedMessage ?: e.javaClass.simpleName}"

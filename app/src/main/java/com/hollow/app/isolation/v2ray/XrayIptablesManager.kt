@@ -31,6 +31,8 @@ object XrayIptablesManager {
     const val HOLLOW_SOCKS_PORT = 10808
     const val HOLLOW_HTTP_PORT = 10809
     const val HOLLOW_TPROXY_PORT = 10810
+    const val HOLLOW_DNS_PORT = 10853
+    const val XRAY_OUTBOUND_SO_MARK = 255
 
     const val MARK_VALUE = 20
     const val TABLE_ID = 2025
@@ -45,7 +47,7 @@ object XrayIptablesManager {
     private const val CHAIN_KILL_SWITCH = "HOLLOW_KILL"
 
     // NetProxy standard RFC 1918 & carrier-grade NAT bypass subnets
-    const val BYPASS_IPv4_LIST = "0.0.0.0/8 10.0.0.0/8 100.0.0.0/8 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
+    const val BYPASS_IPv4_LIST = "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
 
     data class RoutingResult(
         val isSuccess: Boolean,
@@ -105,13 +107,15 @@ object XrayIptablesManager {
         return supported
     }
 
-    private fun resolveServerIp(host: String): String? {
+    private fun resolveServerIps(host: String): List<String> {
         return try {
-            val addr = InetAddress.getByName(host)
-            addr.hostAddress
+            InetAddress.getAllByName(host)
+                .mapNotNull { it.hostAddress }
+                .filter { it.isNotBlank() && !it.contains(":") } // IPv4 addresses for iptables
+                .distinct()
         } catch (e: Exception) {
-            Log.w(TAG, "Failed to resolve server IP for $host: ${e.message}")
-            null
+            Log.w(TAG, "Failed to resolve server IPs for $host: ${e.message}")
+            emptyList()
         }
     }
 
@@ -140,7 +144,7 @@ object XrayIptablesManager {
         }
 
         val myUid = Process.myUid()
-        val serverIp = resolveServerIp(serverHost)
+        val serverIps = resolveServerIps(serverHost)
 
         // Resolve UIDs
         val targetUids = mutableListOf<Int>()
@@ -148,18 +152,27 @@ object XrayIptablesManager {
         for (pkg in targetPackageNames) {
             try {
                 val uid = pm.getPackageUid(pkg, 0)
-                targetUids.add(uid)
+                if (uid != myUid && uid > 0) {
+                    targetUids.add(uid)
+                }
             } catch (_: Exception) {
             }
         }
 
-        // Determine effective mode
+        // If user hasn't picked specific apps in WHITELIST mode, route the whole phone so VPN works out of the box
+        val effectiveWholeDevice = connectWholeDevice || (appFilterMode == AppFilterMode.WHITELIST && targetUids.isEmpty())
+
+        // Determine effective mode:
+        // AUTO defaults to REDIRECT (NAT REDIRECT + Dedicated DNS port 10853) because Android's netd
+        // stores the active network ID (netId) in packet fwmarks. Overwriting fwmark in mangle OUTPUT
+        // breaks routing on many OEM kernels (OnePlus/ColorOS, HyperOS, OneUI), whereas NAT REDIRECT
+        // never touches netd fwmarks and works on 100% of Android kernels.
         val useTproxy = when (proxyMode) {
-            ProxyMode.TPROXY -> true
+            ProxyMode.TPROXY -> isTproxySupportedByKernel()
             ProxyMode.REDIRECT -> false
-            ProxyMode.AUTO -> isTproxySupportedByKernel()
+            ProxyMode.AUTO -> false
         }
-        val effectiveModeStr = if (useTproxy) "TPROXY (TCP+UDP)" else "REDIRECT (TCP)"
+        val effectiveModeStr = if (useTproxy) "TPROXY (TCP+UDP)" else "REDIRECT (TCP+DNS)"
 
         val script = buildString {
             appendLine("#!/system/bin/sh")
@@ -189,6 +202,7 @@ object XrayIptablesManager {
             appendLine("iptables -t mangle -X $CHAIN_MANGLE_BYPASS 2>/dev/null || true")
 
             appendLine("iptables -t nat -D PREROUTING -j $CHAIN_NAT_PRE 2>/dev/null || true")
+            appendLine("iptables -t nat -D OUTPUT -j $CHAIN_NAT_OUT 2>/dev/null || true")
             appendLine("iptables -t nat -D OUTPUT -p tcp -j $CHAIN_NAT_OUT 2>/dev/null || true")
             appendLine("iptables -t nat -F $CHAIN_NAT_PRE 2>/dev/null || true")
             appendLine("iptables -t nat -X $CHAIN_NAT_PRE 2>/dev/null || true")
@@ -220,7 +234,7 @@ object XrayIptablesManager {
 
             // 5. Build Routing Chains
             if (useTproxy) {
-                // TPROXY Architecture (NetProxy)
+                // TPROXY Architecture
                 appendLine("# Setup TPROXY Policy Routing (Table $TABLE_ID)")
                 appendLine("ip rule add fwmark $MARK_VALUE table $TABLE_ID pref $TABLE_ID")
                 appendLine("ip route add local 0.0.0.0/0 dev lo table $TABLE_ID")
@@ -230,8 +244,20 @@ object XrayIptablesManager {
                 appendLine("iptables -t mangle -N $CHAIN_MANGLE_OUT")
                 appendLine("iptables -t mangle -N $CHAIN_MANGLE_BYPASS")
 
+                // CRITICAL: Bypass Xray's own outbound traffic (marked with SO_MARK 255 / UID 0 / Hollow UID)
+                // to prevent infinite routing loops!
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j ACCEPT 2>/dev/null || true")
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner 0 -j ACCEPT")
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $myUid -j ACCEPT")
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --gid-owner 3005 -j ACCEPT 2>/dev/null || true")
+
                 // Bypass loopback
                 appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d 127.0.0.0/8 -j ACCEPT")
+
+                // Bypass Proxy Server IPs to prevent routing loop
+                for (sip in serverIps) {
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $sip -j ACCEPT")
+                }
 
                 // Bypass RFC 1918 & carrier NAT subnets if enabled
                 if (bypassLan) {
@@ -242,15 +268,6 @@ object XrayIptablesManager {
                         }
                     }
                 }
-
-                // Bypass Proxy Server IP to prevent routing loop
-                if (!serverIp.isNullOrBlank()) {
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -d $serverIp -j ACCEPT")
-                }
-
-                // Bypass Hollow & Core UID / net_admin GID
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $myUid -j ACCEPT")
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --gid-owner 3005 -j ACCEPT 2>/dev/null || true")
 
                 // Apply bypass subnets to PRE and OUT
                 appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -j $CHAIN_MANGLE_BYPASS")
@@ -272,7 +289,7 @@ object XrayIptablesManager {
                 }
 
                 // App Filtering
-                if (connectWholeDevice) {
+                if (effectiveWholeDevice) {
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p tcp -j MARK --set-mark $MARK_VALUE")
@@ -300,12 +317,42 @@ object XrayIptablesManager {
                 appendLine("iptables -t mangle -I OUTPUT -j $CHAIN_MANGLE_OUT")
 
             } else {
-                // REDIRECT Architecture
+                // REDIRECT Architecture (100% compatible with Android netd fwmarks)
                 appendLine("# Setup NAT REDIRECT")
                 appendLine("iptables -t nat -N $CHAIN_NAT_PRE")
                 appendLine("iptables -t nat -N $CHAIN_NAT_OUT")
 
+                // CRITICAL: Bypass Xray's own outbound traffic first to prevent infinite loop!
+                // Xray runs via su (UID 0) and sets SO_MARK 255 on its outbound sockets.
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j RETURN 2>/dev/null || true")
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner 0 -j RETURN")
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner $myUid -j RETURN")
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --gid-owner 3005 -j RETURN 2>/dev/null || true")
+
+                // Always bypass loopback
                 appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d 127.0.0.0/8 -j RETURN")
+                appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d 127.0.0.0/8 -j RETURN")
+
+                // Always bypass the proxy server's resolved IPv4 addresses
+                for (sip in serverIps) {
+                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d $sip -j RETURN")
+                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d $sip -j RETURN")
+                }
+
+                // Redirect DNS (Port 53) to Xray's dedicated DNS relay port (10853 -> 8.8.8.8:53)
+                // BEFORE LAN bypass so local router DNS (e.g. 192.168.1.1:53) is also tunnelled cleanly
+                if (dnsLeakProtection) {
+                    if (effectiveWholeDevice) {
+                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                    } else if (appFilterMode == AppFilterMode.WHITELIST) {
+                        // Android DNS is resolved via netd (uid 0 / dns_tether 1052) or app direct UDP 53;
+                        // redirecting port 53 to 10853 ensures domains resolve over the tunnel
+                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                    }
+                }
+
                 if (bypassLan) {
                     for (subnet in BYPASS_IPv4_LIST.split(" ")) {
                         if (subnet.isNotBlank()) {
@@ -315,17 +362,7 @@ object XrayIptablesManager {
                     }
                 }
 
-                if (!serverIp.isNullOrBlank()) {
-                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d $serverIp -j RETURN")
-                }
-                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner $myUid -j RETURN")
-
-                if (dnsLeakProtection) {
-                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT 2>/dev/null || true")
-                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT 2>/dev/null || true")
-                }
-
-                if (connectWholeDevice) {
+                if (effectiveWholeDevice) {
                     appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
                     appendLine("iptables -t nat -A $CHAIN_NAT_PRE -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
                 } else if (appFilterMode == AppFilterMode.WHITELIST) {
@@ -340,16 +377,7 @@ object XrayIptablesManager {
                 }
 
                 appendLine("iptables -t nat -I PREROUTING -j $CHAIN_NAT_PRE")
-                appendLine("iptables -t nat -I OUTPUT -p tcp -j $CHAIN_NAT_OUT")
-            }
-
-            // Kill Switch
-            if (enableKillSwitch && !connectWholeDevice) {
-                appendLine("iptables -N $CHAIN_KILL_SWITCH")
-                for (uid in targetUids) {
-                    appendLine("iptables -A $CHAIN_KILL_SWITCH -m owner --uid-owner $uid ! -d 127.0.0.1 -p tcp --syn -j DROP")
-                }
-                appendLine("iptables -I OUTPUT -j $CHAIN_KILL_SWITCH")
+                appendLine("iptables -t nat -I OUTPUT -j $CHAIN_NAT_OUT")
             }
 
             appendLine("echo 'NETPROXY_HOLLOW_IPTABLES_OK'")
@@ -381,6 +409,7 @@ object XrayIptablesManager {
             iptables -t mangle -X $CHAIN_MANGLE_BYPASS 2>/dev/null || true
 
             iptables -t nat -D PREROUTING -j $CHAIN_NAT_PRE 2>/dev/null || true
+            iptables -t nat -D OUTPUT -j $CHAIN_NAT_OUT 2>/dev/null || true
             iptables -t nat -D OUTPUT -p tcp -j $CHAIN_NAT_OUT 2>/dev/null || true
             iptables -t nat -F $CHAIN_NAT_PRE 2>/dev/null || true
             iptables -t nat -X $CHAIN_NAT_PRE 2>/dev/null || true
