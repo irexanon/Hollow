@@ -10,17 +10,20 @@ import de.robv.android.xposed.XposedHelpers
 import de.robv.android.xposed.callbacks.XC_LoadPackage
 
 /**
- * Hollow Xposed framework entry point for LSPosed / Vector. Loaded via assets/xposed_init.
+ * Hollow Core Xposed & LSPosed framework entry point.
+ * Loaded via assets/xposed_init.
  *
- * Attaches:
- *  - Self-status heartbeat hooks for the Hollow manager app;
- *  - System-wide App Hider, Custom Name/Icon Disguise & Direct SystemUI Trigger hooks;
- *  - Per-App Device Identity, Privacy Shield & V2Ray/Proxy routing hooks.
+ * Architecture:
+ *  1. Self-status heartbeat hooks for the Hollow manager app.
+ *  2. System-wide App Hider, Work Badge Suppressor, Custom Disguise & SystemUI Trigger hooks (system_server & UI).
+ *  3. Per-App Device Identity & Privacy Shield with AIRTIGHT ZERO-HOOK EARLY EXIT:
+ *     If an app is NOT configured or has no active features enabled in Hollow,
+ *     it is 100% untouched—ZERO hooks attached!
  */
-class StorageIsolationHook : IXposedHookLoadPackage, IXposedHookZygoteInit {
+class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
 
     companion object {
-        const val TAG = "IsoVaultHook"
+        const val TAG = "HollowHook"
         const val MODULE_PKG = "com.hollow.app"
     }
 
@@ -28,7 +31,7 @@ class StorageIsolationHook : IXposedHookLoadPackage, IXposedHookZygoteInit {
     private var xSharedPrefs: XSharedPreferences? = null
 
     override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam?) {
-        Log.i(TAG, "[Hollow] Zygote initialized on Vector / LSPosed.")
+        Log.i(TAG, "[Hollow] Zygote initialized on LSPosed / Vector.")
     }
 
     private fun isCoreSystemProcessOrPackage(
@@ -73,7 +76,7 @@ class StorageIsolationHook : IXposedHookLoadPackage, IXposedHookZygoteInit {
     override fun handleLoadPackage(lpparam: XC_LoadPackage.LoadPackageParam) {
         val pkg = lpparam.packageName ?: return
 
-        // Self-hook for Manager App to confirm module status (exempted from hiding/spoofing)
+        // 1. Self-hook for Manager App to confirm module status (exempted from hiding/spoofing)
         if (pkg == MODULE_PKG || pkg == IsolationRuleManager.MODULE_PKG) {
             for (cls in listOf("com.hollow.app.MainActivity\$Companion", "com.hollow.app.MainActivity")) {
                 try {
@@ -125,7 +128,7 @@ class StorageIsolationHook : IXposedHookLoadPackage, IXposedHookZygoteInit {
             return
         }
 
-        // Attach System-Wide App Hider, Custom Name/Icon Disguise & Direct SystemUI Injection
+        // 2. Attach System-Wide App Hider, Work Profile Badge Suppressor & Custom Disguise
         try {
             SystemStealthHook.attachForPackage(lpparam, pkg, xSharedPrefs)
         } catch (_: Throwable) {}
@@ -141,7 +144,16 @@ class StorageIsolationHook : IXposedHookLoadPackage, IXposedHookZygoteInit {
             return
         }
 
-        // Attach Per-App Device Identity & Privacy Spoofing hooks
+        // 3. ZERO-HOOK EARLY EXIT GUARD FOR THIRD-PARTY APPS:
+        // Before attaching ANY hooks inside apps (NagramX, AyuGram, Snap, Chrome, etc.),
+        // check if this app has ANY active features enabled in Hollow.
+        // If NOT enabled, DO NOT TOUCH IT! Return immediately.
+        val rule = DeviceIdentitySpoofHook.getRuleForPackage(pkg, xSharedPrefs)
+        if (rule == null || !rule.hasAnyActiveFeature()) {
+            return
+        }
+
+        // 4. Attach Per-App Device Identity & Privacy Spoofing hooks ONLY for active apps
         try {
             DeviceIdentitySpoofHook.attachForPackage(lpparam, pkg, xSharedPrefs)
         } catch (_: Throwable) {}

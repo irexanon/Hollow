@@ -53,10 +53,12 @@ import androidx.compose.material.icons.filled.Speed
 import androidx.compose.material.icons.filled.Warning
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -1750,6 +1752,7 @@ fun VpnProxyScreen(
                     .fillMaxWidth()
                     .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
+                // Header Row: Title & Subtitle with close affordance
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
@@ -1769,78 +1772,116 @@ fun VpnProxyScreen(
                                 isPingingServers -> "Testing live pings..."
                                 else -> "Sorted by lowest ping (ms)"
                             },
-                            fontSize = 11.sp,
+                            fontSize = 11.5.sp,
                             color = if (isPingingServers || isCleaningServers) scheme.primary else scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                     }
+                }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
-                        TextButton(
-                            onClick = { viewModel.cleanDeadOrSlowProxies() },
-                            enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Clean Dead or Slow",
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text(
-                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
-                                fontSize = 11.5.sp,
-                                fontFamily = JakartaFontFamily,
-                                fontWeight = FontWeight.Bold
-                            )
-                        }
+                Spacer(modifier = Modifier.height(10.dp))
 
-                        TextButton(
-                            onClick = { viewModel.retestAllServerPings() },
-                            enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Ping All",
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Ping", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                        }
+                // Action Buttons Row (Clean Dead, Ping, Fetch, Add) in a dedicated horizontal scroll row
+                Row(
+                    modifier = Modifier
+                        .fillMaxWidth()
+                        .horizontalScroll(rememberScrollState()),
+                    horizontalArrangement = Arrangement.spacedBy(8.dp),
+                    verticalAlignment = Alignment.CenterVertically
+                ) {
+                    FilledTonalButton(
+                        onClick = { viewModel.cleanDeadOrSlowProxies() },
+                        enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.errorContainer.copy(alpha = 0.7f),
+                            contentColor = scheme.onErrorContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Clean Dead",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
+                            fontSize = 11.5.sp,
+                            fontFamily = JakartaFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
-                        TextButton(
-                            onClick = {
-                                showServerSheet = false
-                                PublicV2RayFetcher.resetState()
-                                showFetchDialog = true
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(3.dp))
-                            Text("Fetch", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                        }
+                    FilledTonalButton(
+                        onClick = { viewModel.retestAllServerPings() },
+                        enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceVariant,
+                            contentColor = scheme.onSurfaceVariant
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Refresh,
+                            contentDescription = "Ping All",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = if (isPingingServers) "Pinging..." else "Ping All",
+                            fontSize = 11.5.sp,
+                            fontFamily = JakartaFontFamily,
+                            fontWeight = FontWeight.Bold
+                        )
+                    }
 
-                        TextButton(
-                            onClick = {
-                                showServerSheet = false
-                                showImportDialog = true
-                            },
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Add,
-                                contentDescription = null,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(2.dp))
-                            Text("Add", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                        }
+                    FilledTonalButton(
+                        onClick = {
+                            showServerSheet = false
+                            PublicV2RayFetcher.resetState()
+                            showFetchDialog = true
+                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.primaryContainer,
+                            contentColor = scheme.onPrimaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.KeyboardArrowDown,
+                            contentDescription = "Fetch",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text("Fetch", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                    }
+
+                    FilledTonalButton(
+                        onClick = {
+                            showServerSheet = false
+                            showImportDialog = true
+                        },
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.secondaryContainer,
+                            contentColor = scheme.onSecondaryContainer
+                        ),
+                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                        shape = RoundedCornerShape(10.dp),
+                        modifier = Modifier.height(34.dp)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add",
+                            modifier = Modifier.size(14.dp)
+                        )
+                        Spacer(modifier = Modifier.width(3.dp))
+                        Text("Add", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                     }
                 }
 

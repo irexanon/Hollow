@@ -125,8 +125,16 @@ object DeviceIdentitySpoofHook {
         tryLoadFromLocalFiles(xSharedPrefs)
         triggerAsyncRefresh(xSharedPrefs)
 
-        // Apply Build static fields immediately if rule is already loaded
-        getRuleForPackage(currentPkg, xSharedPrefs)?.let { applyBuildStaticFieldsOnce(it) }
+        // ZERO-HOOK GUARD: Inspect rule immediately.
+        // If this app is NOT configured or has NO active spoofing features enabled in Hollow,
+        // EXIT IMMEDIATELY! Do NOT hook any methods inside this process!
+        val rule = getRuleForPackage(currentPkg, xSharedPrefs)
+        if (rule == null || !rule.hasAnyActiveFeature()) {
+            return
+        }
+
+        // Apply Build static fields immediately if rule is active
+        applyBuildStaticFieldsOnce(rule)
 
         attachSettingsAndSystemPropertiesHooks(lpparam, currentPkg, xSharedPrefs)
         attachTelephonyAndHardwareHooks(lpparam, currentPkg, xSharedPrefs)
@@ -213,7 +221,7 @@ object DeviceIdentitySpoofHook {
         }
     }
 
-    private fun getRuleForPackage(
+    fun getRuleForPackage(
         pkg: String,
         xSharedPrefs: XSharedPreferences?
     ): IsolationRuleManager.IdentitySpoofRule? {
@@ -1043,30 +1051,9 @@ object DeviceIdentitySpoofHook {
             }
         }
 
-        // Scrub Xposed/LSPosed stack frames when hideRootAndXposed is enabled
-        try {
-            XposedBridge.hookAllMethods(
-                Throwable::class.java,
-                "getStackTrace",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                        if (!rule.hideRootAndXposed) return
-                        val original = param.result as? Array<*> ?: return
-                        val filtered = original.filterIsInstance<StackTraceElement>().filter { el ->
-                            val cls = el.className
-                            !cls.startsWith("de.robv.android.xposed") &&
-                                    !cls.contains("LSPHooker") &&
-                                    !cls.startsWith("org.lsposed") &&
-                                    !cls.startsWith("com.hollow.app.isolation.hook")
-                        }
-                        if (filtered.size != original.size) {
-                            param.result = filtered.toTypedArray()
-                        }
-                    }
-                }
-            )
-        } catch (_: Throwable) {}
+        // Package name and component hiding handles root/Xposed detection cleanly.
+        // We intentionally do NOT hook Throwable.getStackTrace() globally to avoid ART JIT
+        // recursion, crashlytics interception issues, and SnapEnhance mapping hangs.
 
         // 3. Clipboard Privacy Shield
         try {

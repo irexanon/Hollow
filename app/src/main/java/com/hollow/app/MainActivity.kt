@@ -81,7 +81,7 @@ enum class NavDestination(val label: String) {
     DASHBOARD("Home"),
     APP_HIDER("Hide App"),
     DEVICE_SPOOFER("Identity"),
-    GPS_SPOOFER("Virtual GPS"),
+    GPS_SPOOFER("GPS"),
     AUDIT("Logs"),
     SETTINGS("Settings"),
     MOUNTS("System"),
@@ -92,7 +92,7 @@ class MainActivity : ComponentActivity() {
     companion object {
         @JvmStatic
         fun isLsposedModuleActiveReal(): Boolean {
-            return false // Hooked by StorageIsolationHook on Companion and outer MainActivity
+            return false // Hooked by HollowLsposedEntry on Companion and outer MainActivity
         }
     }
 
