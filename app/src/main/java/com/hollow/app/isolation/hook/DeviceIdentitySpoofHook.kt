@@ -274,14 +274,6 @@ object DeviceIdentitySpoofHook {
                 XposedHelpers.setStaticObjectField(Build::class.java, "TAGS", "release-keys")
                 XposedHelpers.setStaticObjectField(Build::class.java, "TYPE", "user")
             }
-            if (rule.vpnProxyEnabled) {
-                System.setProperty("socksProxyHost", rule.proxyHost)
-                System.setProperty("socksProxyPort", rule.proxyPort.toString())
-                System.setProperty("http.proxyHost", rule.proxyHost)
-                System.setProperty("http.proxyPort", rule.proxyPort.toString())
-                System.setProperty("https.proxyHost", rule.proxyHost)
-                System.setProperty("https.proxyPort", rule.proxyPort.toString())
-            }
         } catch (_: Throwable) {}
     }
 
@@ -1343,12 +1335,35 @@ object DeviceIdentitySpoofHook {
                 java.net.ProxySelector::class.java,
                 "select",
                 object : XC_MethodHook() {
+                    @Volatile
+                    private var lastCheckMs = 0L
+                    @Volatile
+                    private var cachedAlive = false
+
+                    private fun isLocalXrayListening(host: String, port: Int): Boolean {
+                        val now = System.currentTimeMillis()
+                        if (now - lastCheckMs < 3000L) return cachedAlive
+                        lastCheckMs = now
+                        val alive = try {
+                            java.net.Socket().use { s ->
+                                s.connect(java.net.InetSocketAddress(host, port), 120)
+                                true
+                            }
+                        } catch (_: Throwable) {
+                            false
+                        }
+                        cachedAlive = alive
+                        return alive
+                    }
+
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (!rule.vpnProxyEnabled) return
-                        val type = if (rule.proxyProtocol == "HTTP") java.net.Proxy.Type.HTTP else java.net.Proxy.Type.SOCKS
-                        val addr = java.net.InetSocketAddress.createUnresolved(rule.proxyHost, rule.proxyPort)
-                        param.result = listOf(java.net.Proxy(type, addr))
+                        val targetHost = "127.0.0.1"
+                        val targetPort = 10808
+                        if (!isLocalXrayListening(targetHost, targetPort)) return
+                        val addr = java.net.InetSocketAddress(targetHost, targetPort)
+                        param.result = listOf(java.net.Proxy(java.net.Proxy.Type.SOCKS, addr))
                     }
                 }
             )

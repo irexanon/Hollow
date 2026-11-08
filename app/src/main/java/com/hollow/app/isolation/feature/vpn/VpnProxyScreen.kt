@@ -133,6 +133,7 @@ fun VpnProxyScreen(
     val vpnConnectionError by viewModel.vpnConnectionError.collectAsState()
     val publicFetchState by viewModel.publicFetchState.collectAsState()
     val isPingingServers by viewModel.isPingingServers.collectAsState()
+    val isCleaningServers by viewModel.isCleaningServers.collectAsState()
     val isNetProxyDetected by viewModel.isNetProxyModuleDetectedFlow.collectAsState()
     val isTproxySupported by viewModel.isTproxySupportedFlow.collectAsState()
 
@@ -617,6 +618,71 @@ fun VpnProxyScreen(
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(26.dp)
                         )
+                    }
+
+                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
+
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
+                    ) {
+                        OutlinedButton(
+                            onClick = { viewModel.cleanDeadOrSlowProxies() },
+                            enabled = !isCleaningServers && !isPingingServers && allServers.isNotEmpty(),
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_clean_dead_proxies")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Clean Dead or Slow Proxies",
+                                tint = scheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead / Slow",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = JakartaFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+
+                        OutlinedButton(
+                            onClick = {
+                                PublicV2RayFetcher.resetState()
+                                showFetchDialog = true
+                            },
+                            enabled = !isCleaningServers,
+                            shape = RoundedCornerShape(12.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
+                            modifier = Modifier
+                                .weight(1f)
+                                .testTag("btn_quick_fetch_servers")
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.KeyboardArrowDown,
+                                contentDescription = "Fetch Working Servers",
+                                tint = scheme.primary,
+                                modifier = Modifier.size(15.dp)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = "Fetch Servers",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = JakartaFontFamily,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
                     }
                 }
             }
@@ -1698,52 +1764,82 @@ fun VpnProxyScreen(
                             fontFamily = JakartaFontFamily
                         )
                         Text(
-                            text = if (isPingingServers) "Testing live pings..." else "Sorted by lowest ping (ms)",
+                            text = when {
+                                isCleaningServers -> "Removing dead & high-ping (>450ms) proxies..."
+                                isPingingServers -> "Testing live pings..."
+                                else -> "Sorted by lowest ping (ms)"
+                            },
                             fontSize = 11.sp,
-                            color = if (isPingingServers) scheme.primary else scheme.onSurfaceVariant,
+                            color = if (isPingingServers || isCleaningServers) scheme.primary else scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                     }
 
-                    Row(horizontalArrangement = Arrangement.spacedBy(4.dp)) {
+                    Row(horizontalArrangement = Arrangement.spacedBy(2.dp)) {
+                        TextButton(
+                            onClick = { viewModel.cleanDeadOrSlowProxies() },
+                            enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Delete,
+                                contentDescription = "Clean Dead or Slow",
+                                modifier = Modifier.size(14.dp)
+                            )
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text(
+                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
+                                fontSize = 11.5.sp,
+                                fontFamily = JakartaFontFamily,
+                                fontWeight = FontWeight.Bold
+                            )
+                        }
+
                         TextButton(
                             onClick = { viewModel.retestAllServerPings() },
-                            enabled = !isPingingServers && allServers.isNotEmpty()
+                            enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Refresh,
                                 contentDescription = "Ping All",
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Ping All", fontSize = 12.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Ping", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                         }
 
-                        TextButton(onClick = {
-                            showServerSheet = false
-                            PublicV2RayFetcher.resetState()
-                            showFetchDialog = true
-                        }) {
+                        TextButton(
+                            onClick = {
+                                showServerSheet = false
+                                PublicV2RayFetcher.resetState()
+                                showFetchDialog = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Fetch", fontSize = 12.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                            Spacer(modifier = Modifier.width(3.dp))
+                            Text("Fetch", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                         }
 
-                        TextButton(onClick = {
-                            showServerSheet = false
-                            showImportDialog = true
-                        }) {
+                        TextButton(
+                            onClick = {
+                                showServerSheet = false
+                                showImportDialog = true
+                            },
+                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 4.dp)
+                        ) {
                             Icon(
                                 imageVector = Icons.Default.Add,
                                 contentDescription = null,
-                                modifier = Modifier.size(15.dp)
+                                modifier = Modifier.size(14.dp)
                             )
                             Spacer(modifier = Modifier.width(2.dp))
-                            Text("Add", fontSize = 12.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                            Text("Add", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                         }
                     }
                 }

@@ -71,6 +71,9 @@ class SettingsViewModel(
     private val _isPingingServers = MutableStateFlow(false)
     val isPingingServers: StateFlow<Boolean> = _isPingingServers.asStateFlow()
 
+    private val _isCleaningServers = MutableStateFlow(false)
+    val isCleaningServers: StateFlow<Boolean> = _isCleaningServers.asStateFlow()
+
     private val _isNetProxyModuleDetected = MutableStateFlow(false)
     val isNetProxyModuleDetectedFlow: StateFlow<Boolean> = _isNetProxyModuleDetected.asStateFlow()
 
@@ -199,6 +202,60 @@ class SettingsViewModel(
                     else "Ping test finished: No servers responded in time"
                 )
             } finally {
+                _isPingingServers.value = false
+            }
+        }
+    }
+
+    /**
+     * Probes all saved proxy servers concurrently and removes dead (timed-out/invalid) or high-ping (> maxPingMs) nodes,
+     * keeping only fast working proxies and auto-selecting the lowest-ping server.
+     */
+    fun cleanDeadOrSlowProxies(maxPingMs: Int = PublicV2RayFetcher.DEFAULT_MAX_PING_MS) {
+        val currentServers = settings.value.customProxyServers
+        if (currentServers.isEmpty() || _isCleaningServers.value || _isPingingServers.value) {
+            if (currentServers.isEmpty()) {
+                settingsRepository.postStatusMessage("No saved servers to clean. Tap 'Fetch' to load working servers.")
+            }
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            _isCleaningServers.value = true
+            _isPingingServers.value = true
+            try {
+                val res = PublicV2RayFetcher.cleanDeadAndHighPingServers(
+                    servers = currentServers,
+                    maxPingMs = maxPingMs,
+                    pingTimeoutMs = 1200
+                )
+                val surviving = res.survivingServers
+                val totalRemoved = currentServers.size - surviving.size
+                val nextActiveId = when {
+                    surviving.isEmpty() -> ""
+                    surviving.any { it.id == settings.value.activeProxyServerId } -> surviving.first().id
+                    else -> surviving.first().id
+                }
+                val wasConnected = settings.value.vpnTunnelEnabled
+                if (surviving.isEmpty() && wasConnected) {
+                    HollowV2RayCore.stop()
+                    XrayIptablesManager.flushRules()
+                }
+                settingsRepository.updateSettings { cur ->
+                    cur.copy(
+                        customProxyServers = surviving,
+                        activeProxyServerId = nextActiveId,
+                        vpnTunnelEnabled = wasConnected && surviving.isNotEmpty()
+                    )
+                }
+                configRepository.syncStealthRulesToHooks()
+                val msg = if (surviving.isNotEmpty()) {
+                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} >${maxPingMs}ms) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
+                } else {
+                    "Removed all $totalRemoved dead/slow servers. Tap 'Fetch' to get fresh working proxies."
+                }
+                settingsRepository.postStatusMessage(msg)
+            } finally {
+                _isCleaningServers.value = false
                 _isPingingServers.value = false
             }
         }
@@ -390,30 +447,83 @@ class SettingsViewModel(
                     XrayIptablesManager.ProxyMode.AUTO
                 }
                 val useTproxy = when (pMode) {
-                    XrayIptablesManager.ProxyMode.TPROXY -> true
+                    XrayIptablesManager.ProxyMode.TPROXY -> XrayIptablesManager.isTproxySupportedByKernel()
                     XrayIptablesManager.ProxyMode.REDIRECT -> false
-                    XrayIptablesManager.ProxyMode.AUTO -> XrayIptablesManager.isTproxySupportedByKernel()
+                    XrayIptablesManager.ProxyMode.AUTO -> false
                 }
                 _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
 
-                // Step 3: Start Xray daemon and strictly verify port 10808/10810 is listening
-                val startRes = HollowV2RayCore.start(app, srv, viewModelScope, useTproxy = useTproxy)
-                if (!startRes.isSuccess) {
+                // Flush any leftover iptables rules BEFORE starting & verifying Xray tunnel
+                if (rootOk) {
+                    XrayIptablesManager.flushRules()
+                }
+
+                // Step 3: Start Xray daemon and verify end-to-end internet connectivity through the tunnel.
+                // If the primary selected server is dead (common with free public lists), automatically try up to 3
+                // backup low-ping servers from the user's list and prune dead ones!
+                val candidates = buildList {
+                    add(srv)
+                    currentSettings.customProxyServers
+                        .filter { it.id != srv.id }
+                        .sortedBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                        .take(3)
+                        .forEach { add(it) }
+                }
+
+                var connectedServer: VpnProxyServer? = null
+                var lastStartRes: HollowV2RayCore.StartResult? = null
+                val deadServerIds = mutableSetOf<String>()
+
+                for (candidate in candidates) {
+                    val res = HollowV2RayCore.start(
+                        context = app,
+                        server = candidate,
+                        scope = viewModelScope,
+                        useTproxy = useTproxy,
+                        verifyEndToEndTunnel = true
+                    )
+                    lastStartRes = res
+                    if (res.isSuccess) {
+                        connectedServer = if (res.verifiedTunnelPingMs > 0) {
+                            candidate.copy(latencyMs = res.verifiedTunnelPingMs)
+                        } else {
+                            candidate
+                        }
+                        break
+                    } else if (res.isBinaryMissing) {
+                        break
+                    } else if (res.isDeadProxyNode) {
+                        deadServerIds.add(candidate.id)
+                    }
+                }
+
+                // Prune any confirmed dead nodes discovered during connection attempt
+                if (deadServerIds.isNotEmpty()) {
+                    settingsRepository.updateSettings { cur ->
+                        cur.copy(
+                            customProxyServers = cur.customProxyServers.filterNot { it.id in deadServerIds }
+                        )
+                    }
+                }
+
+                val finalServer = connectedServer
+                if (finalServer == null) {
                     HollowV2RayCore.stop()
                     XrayIptablesManager.flushRules()
                     settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = false) }
                     configRepository.syncStealthRulesToHooks()
-                    if (startRes.isBinaryMissing) {
+                    if (lastStartRes?.isBinaryMissing == true) {
                         _pendingConnectAfterDownload.value = true
                         XrayBinaryDownloader.resetState()
                         _showBinaryDownloadDialog.value = true
                     } else {
-                        _vpnConnectionError.value = startRes.errorMessage
+                        _vpnConnectionError.value = lastStartRes?.errorMessage
+                            ?: "Selected proxy server is dead or unreachable. Try 'Clean Dead / Slow' or 'Fetch Working Servers'."
                     }
                     return@launch
                 }
 
-                // Step 4: Only NOW that Xray is confirmed listening on port 10810, apply Root iptables rules
+                // Step 4: Only NOW that Xray is confirmed listening AND passing real end-to-end traffic, apply Root iptables rules
                 val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
                 val afMode = try {
                     XrayIptablesManager.AppFilterMode.valueOf(currentSettings.appFilterMode)
@@ -423,7 +533,7 @@ class SettingsViewModel(
 
                 val iptablesRes = XrayIptablesManager.applyRoutingRules(
                     context = app,
-                    serverHost = srv.host,
+                    serverHost = finalServer.host,
                     connectWholeDevice = currentSettings.connectWholeDevice,
                     targetPackageNames = routedPkgs,
                     enableKillSwitch = currentSettings.vpnKillSwitchEnabled,
@@ -447,8 +557,16 @@ class SettingsViewModel(
                     return@launch
                 }
 
-                // Mark Connected only after both Xray and routing rules succeeded!
-                settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = true) }
+                // Mark Connected and update activeProxyServerId if auto-failover switched to a working backup server
+                settingsRepository.updateSettings { cur ->
+                    cur.copy(
+                        vpnTunnelEnabled = true,
+                        activeProxyServerId = finalServer.id,
+                        customProxyServers = cur.customProxyServers.map {
+                            if (it.id == finalServer.id) finalServer else it
+                        }
+                    )
+                }
                 configRepository.syncStealthRulesToHooks()
 
                 val modeNote = if (iptablesRes.isRootActive && iptablesRes.isSuccess) {
@@ -456,7 +574,8 @@ class SettingsViewModel(
                 } else {
                     " • Local SOCKS5/HTTP (10808/10809)"
                 }
-                settingsRepository.postStatusMessage("Connected to ${srv.name} (${srv.protocol.badge}$modeNote)")
+                val failoverNote = if (finalServer.id != srv.id) " (Auto-switched from dead node)" else ""
+                settingsRepository.postStatusMessage("Connected to ${finalServer.name}$failoverNote (${finalServer.protocol.badge}$modeNote)")
             } finally {
                 _isConnectingVpn.value = false
             }

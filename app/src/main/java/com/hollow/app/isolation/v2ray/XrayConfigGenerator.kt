@@ -14,6 +14,8 @@ import java.io.File
 object XrayConfigGenerator {
 
     const val HOLLOW_API_PORT = 10815
+    const val HOLLOW_DNS_PORT = 10853
+    const val XRAY_OUTBOUND_SO_MARK = 255
 
     private val KNOWN_EXTERNAL_XRAY_PATHS = listOf(
         XrayBinaryDownloader.ROOT_XRAY_BIN,
@@ -26,9 +28,10 @@ object XrayConfigGenerator {
         "/system/xbin/xray"
     )
 
+    // Note: Do NOT include 127.0.0.0/8 here! In NAT REDIRECT mode, redirected UDP/TCP packets
+    // can appear with destination 127.0.0.1; routing them to "direct" causes Xray to loop packets back to itself.
     private val PRIVATE_CIDRS = listOf(
         "10.0.0.0/8",
-        "127.0.0.0/8",
         "172.16.0.0/12",
         "192.168.0.0/16",
         "100.64.0.0/10",
@@ -129,6 +132,7 @@ object XrayConfigGenerator {
         redirectPort: Int = XrayIptablesManager.HOLLOW_REDIRECT_PORT,
         socksPort: Int = XrayIptablesManager.HOLLOW_SOCKS_PORT,
         httpPort: Int = XrayIptablesManager.HOLLOW_HTTP_PORT,
+        dnsPort: Int = HOLLOW_DNS_PORT,
         apiPort: Int = HOLLOW_API_PORT
     ): String {
         val root = JSONObject()
@@ -138,7 +142,17 @@ object XrayConfigGenerator {
             put("loglevel", "warning")
         })
 
-        // 2. Stats + API + Policy for live byte counters
+        // 2. Built-in DNS resolver (prevents DNS poisoning and works seamlessly with dns-out)
+        root.put("dns", JSONObject().apply {
+            put("servers", JSONArray().apply {
+                put("8.8.8.8")
+                put("1.1.1.1")
+                put("8.8.4.4")
+            })
+            put("queryStrategy", "UseIPv4")
+        })
+
+        // 3. Stats + API + Policy for live byte counters
         root.put("stats", JSONObject())
         root.put("api", JSONObject().apply {
             put("tag", "api")
@@ -158,17 +172,17 @@ object XrayConfigGenerator {
             })
         })
 
-        // 3. Inbounds
+        // 4. Inbounds
         val inbounds = JSONArray()
 
-        // Inbound: Transparent Redirect / TPROXY (Dokodemo-door) for root iptables
+        // Inbound 1: Transparent Redirect / TPROXY (Dokodemo-door) for root iptables
         val redirectInbound = JSONObject().apply {
             put("tag", "transparent-in")
             put("port", redirectPort)
             put("listen", if (useTproxy) "0.0.0.0" else "127.0.0.1")
             put("protocol", "dokodemo-door")
             put("settings", JSONObject().apply {
-                put("network", "tcp,udp")
+                put("network", if (useTproxy) "tcp,udp" else "tcp")
                 put("followRedirect", true)
             })
             put("sniffing", JSONObject().apply {
@@ -178,6 +192,7 @@ object XrayConfigGenerator {
                     put("tls")
                     put("quic")
                 })
+                put("routeOnly", false)
             })
             if (useTproxy) {
                 put("streamSettings", JSONObject().apply {
@@ -189,7 +204,22 @@ object XrayConfigGenerator {
         }
         inbounds.put(redirectInbound)
 
-        // Inbound: Local SOCKS5
+        // Inbound 2: Dedicated DNS Relay (Dokodemo-door -> 8.8.8.8:53)
+        // Solves UDP NAT REDIRECT losing original destination IP on port 53!
+        val dnsInbound = JSONObject().apply {
+            put("tag", "dns-in")
+            put("port", dnsPort)
+            put("listen", "127.0.0.1")
+            put("protocol", "dokodemo-door")
+            put("settings", JSONObject().apply {
+                put("address", "8.8.8.8")
+                put("port", 53)
+                put("network", "tcp,udp")
+            })
+        }
+        inbounds.put(dnsInbound)
+
+        // Inbound 3: Local SOCKS5
         val socksInbound = JSONObject().apply {
             put("tag", "socks-in")
             put("port", socksPort)
@@ -210,7 +240,7 @@ object XrayConfigGenerator {
         }
         inbounds.put(socksInbound)
 
-        // Inbound: Local HTTP CONNECT
+        // Inbound 4: Local HTTP CONNECT
         val httpInbound = JSONObject().apply {
             put("tag", "http-in")
             put("port", httpPort)
@@ -229,16 +259,45 @@ object XrayConfigGenerator {
 
         root.put("inbounds", inbounds)
 
-        // 4. Outbounds
+        // 5. Outbounds
         val outbounds = JSONArray()
         val proxyOutbound = buildProxyOutbound(server)
+        // Ensure SO_MARK 255 is set on proxyOutbound so iptables never re-captures Xray's own sockets
+        val existingStream = proxyOutbound.optJSONObject("streamSettings") ?: JSONObject()
+        val existingSockopt = existingStream.optJSONObject("sockopt") ?: JSONObject()
+        existingSockopt.put("mark", XRAY_OUTBOUND_SO_MARK)
+        existingStream.put("sockopt", existingSockopt)
+        proxyOutbound.put("streamSettings", existingStream)
         outbounds.put(proxyOutbound)
 
-        // Direct outbound
+        // DNS outbound (handles hijacked port 53 queries via Xray's internal DNS engine over proxy)
+        outbounds.put(JSONObject().apply {
+            put("tag", "dns-out")
+            put("protocol", "dns")
+            put("settings", JSONObject().apply {
+                put("network", "tcp")
+                put("address", "8.8.8.8")
+                put("port", 53)
+            })
+            put("streamSettings", JSONObject().apply {
+                put("sockopt", JSONObject().apply {
+                    put("mark", XRAY_OUTBOUND_SO_MARK)
+                })
+            })
+        })
+
+        // Direct outbound (also marked with SO_MARK 255 to avoid routing loops)
         outbounds.put(JSONObject().apply {
             put("tag", "direct")
             put("protocol", "freedom")
-            put("settings", JSONObject())
+            put("settings", JSONObject().apply {
+                put("domainStrategy", "UseIPv4")
+            })
+            put("streamSettings", JSONObject().apply {
+                put("sockopt", JSONObject().apply {
+                    put("mark", XRAY_OUTBOUND_SO_MARK)
+                })
+            })
         })
 
         // Block outbound
@@ -252,10 +311,22 @@ object XrayConfigGenerator {
 
         root.put("outbounds", outbounds)
 
-        // 5. Routing (Standalone RFC 1918 & loopback CIDRs — no external geoip.dat required)
+        // 6. Routing (Standalone RFC 1918 CIDRs + DNS routing — no external geoip.dat required)
         val routing = JSONObject().apply {
             put("domainStrategy", "IPIfNonMatch")
             val rules = JSONArray()
+            // Route hijacked DNS traffic to dns-out
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("inboundTag", JSONArray().apply { put("dns-in") })
+                put("outboundTag", "dns-out")
+            })
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("port", 53)
+                put("outboundTag", "dns-out")
+            })
+            // Route private LAN subnets directly
             rules.put(JSONObject().apply {
                 put("type", "field")
                 put("outboundTag", "direct")
@@ -263,6 +334,7 @@ object XrayConfigGenerator {
                     PRIVATE_CIDRS.forEach { put(it) }
                 })
             })
+            // Default: everything else goes through "proxy" (first outbound)
             put("rules", rules)
         }
         root.put("routing", routing)

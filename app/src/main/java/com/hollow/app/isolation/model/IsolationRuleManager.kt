@@ -458,9 +458,9 @@ object IsolationRuleManager {
                         if (cfg.spoofClientHints) "1" else "0",             // 51
                         if (cfg.spoofFontEnumeration) "1" else "0",         // 52
                         if (effectiveVpnActive) "1" else "0",               // 53
-                        server?.host?.replace("|", "") ?: "",               // 54
-                        (server?.port ?: 10808).toString(),                 // 55
-                        server?.protocol?.name ?: "VLESS",                  // 56
+                        "127.0.0.1",                                        // 54 (Local Xray SOCKS5/HTTP host)
+                        "10808",                                            // 55 (Local Xray SOCKS5 port)
+                        "SOCKS5",                                           // 56 (Local Xray inbound protocol)
                         server?.exitIp?.replace("|", "") ?: "",             // 57
                         server?.timezoneId?.replace("|", "") ?: "",         // 58
                         if (cfg.requireVpnForNetwork || (cfg.vpnProxyEnabled && settings.vpnKillSwitchEnabled && !settings.vpnTunnelEnabled)) "1" else "0", // 59
