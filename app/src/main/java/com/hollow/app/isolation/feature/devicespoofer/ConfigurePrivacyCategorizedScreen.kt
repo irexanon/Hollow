@@ -86,12 +86,23 @@ fun ConfigurePrivacyCategorizedScreen(
         mutableStateOf(appInfo.isIdentitySpoofed)
     }
 
-    // Independent Toggles: Phone Model vs Device IDs
+    // Independent Toggles: Phone Model, Device IDs & Network Spoof
     var spoofModelEnabled by remember(appInfo.packageName) {
         mutableStateOf(appInfo.isIdentitySpoofed && appInfo.spoofModel.isNotBlank())
     }
     var spoofIdsEnabled by remember(appInfo.packageName) {
         mutableStateOf(appInfo.isIdentitySpoofed && (appInfo.spoofAndroidId.isNotBlank() || appInfo.spoofImei.isNotBlank()))
+    }
+    var spoofNetworkEnabled by remember(appInfo.packageName) {
+        mutableStateOf(
+            appInfo.isIdentitySpoofed && (
+                appInfo.spoofNetworkType != "REAL" ||
+                appInfo.spoofWifiSsid.isNotBlank() ||
+                appInfo.spoofWifiBssidValue.isNotBlank() ||
+                appInfo.blockCellTowerTracking ||
+                appInfo.spoofCarrierName.isNotBlank()
+            )
+        )
     }
 
     // Hardware Model Preset & Properties
@@ -210,10 +221,8 @@ fun ConfigurePrivacyCategorizedScreen(
     }
 
     val saveConfiguration = {
-        val isNetworkSpoofed = spoofNetworkType != "REAL" || spoofWifiSsid.isNotBlank() ||
-                spoofWifiBssidValue.isNotBlank() || blockCellTowerTracking
         val effectiveEnabled = isSpoofEnabled || spoofModelEnabled || spoofIdsEnabled ||
-                hideRootAndXposed || spoofGpuFingerprint || deadmanSwitchEnabled || isNetworkSpoofed
+                spoofNetworkEnabled || hideRootAndXposed || spoofGpuFingerprint || deadmanSwitchEnabled
 
         viewModel.saveAppIdentitySpoofConfig(
             appInfo = appInfo,
@@ -226,8 +235,8 @@ fun ConfigurePrivacyCategorizedScreen(
             imei = if (spoofIdsEnabled) imei else "",
             advertisingId = if (spoofIdsEnabled) advertisingId else "",
             macAddress = if (spoofIdsEnabled) macAddress else "",
-            carrierName = carrierName.trim(),
-            simOperator = simOperator.trim(),
+            carrierName = if (spoofNetworkEnabled) carrierName.trim() else "",
+            simOperator = if (spoofNetworkEnabled) simOperator.trim() else "",
             serial = if (spoofIdsEnabled) serial else realHw.serial,
             hideRootAndXposed = hideRootAndXposed,
             hideAdbAndDevOptions = hideAdbAndDevOptions,
@@ -247,7 +256,7 @@ fun ConfigurePrivacyCategorizedScreen(
             spoofGpuFingerprint = spoofGpuFingerprint,
             spoofBrowserUserAgent = appInfo.spoofBrowserUserAgent,
             anonymizeSensors = anonymizeSensors,
-            blockCellTowerTracking = blockCellTowerTracking,
+            blockCellTowerTracking = if (spoofNetworkEnabled) blockCellTowerTracking else false,
             autoSyncTimezone = appInfo.autoSyncTimezone,
             spoofManufacturer = if (spoofModelEnabled) manufacturer else realHw.manufacturer,
             spoofProduct = if (spoofModelEnabled) selectedPreset.product else realHw.product,
@@ -273,14 +282,14 @@ fun ConfigurePrivacyCategorizedScreen(
             deadmanSwitchEnabled = deadmanSwitchEnabled,
             spoofDrmWidevine = false,
             sensorBiasNeutralizer = anonymizeSensors,
-            spoofWifiBssid = true,
-            spoofNetworkType = spoofNetworkType,
-            spoofWifiSsid = spoofWifiSsid.trim(),
-            spoofWifiBssidValue = spoofWifiBssidValue.trim(),
+            spoofWifiBssid = spoofNetworkEnabled,
+            spoofNetworkType = if (spoofNetworkEnabled) spoofNetworkType else "REAL",
+            spoofWifiSsid = if (spoofNetworkEnabled) spoofWifiSsid.trim() else "",
+            spoofWifiBssidValue = if (spoofNetworkEnabled) spoofWifiBssidValue.trim() else "",
             spoofWifiRssi = spoofWifiRssi.toInt(),
             spoofWifiLinkSpeed = spoofWifiLinkSpeed,
-            spoofNetworkCountryIso = countryIso.trim(),
-            spoofNetworkOperatorNumeric = simOperator.trim()
+            spoofNetworkCountryIso = if (spoofNetworkEnabled) countryIso.trim() else "us",
+            spoofNetworkOperatorNumeric = if (spoofNetworkEnabled) simOperator.trim() else ""
         )
         onBack()
     }
@@ -555,178 +564,227 @@ fun ConfigurePrivacyCategorizedScreen(
 
             // SECTION: NETWORK & WI-FI
             item {
-                NativeSectionHeader(title = "NETWORK & WI-FI")
-            }
-            item {
-                Text(
-                    text = "Forced Network Connection",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                )
                 Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.SpaceBetween,
+                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
                 ) {
-                    val networkTypes = listOf(
-                        "REAL" to "Auto / Real",
-                        "5G_MOBILE" to "5G NR Mobile",
-                        "4G_LTE" to "4G LTE",
-                        "WIFI" to "Wi-Fi 6",
-                        "ETHERNET" to "Ethernet"
-                    )
-                    networkTypes.forEach { (typeKey, label) ->
-                        val isSelected = spoofNetworkType == typeKey
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { spoofNetworkType = typeKey },
-                            label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = scheme.primaryContainer,
-                                selectedLabelColor = scheme.onPrimaryContainer
+                    NativeSectionHeader(title = "NETWORK & WI-FI")
+                    if (spoofNetworkEnabled) {
+                        OutlinedButton(
+                            onClick = {
+                                val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
+                                spoofWifiSsid = names.random()
+                                spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
+                                val (rndCarrier, rndOp) = IsolationRuleManager.generateRandomCarrier()
+                                carrierName = rndCarrier
+                                simOperator = rndOp
+                                val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
+                                countryIso = countries.random()
+                            },
+                            shape = RoundedCornerShape(50),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
+                            modifier = Modifier.height(28.dp)
+                        ) {
+                            Icon(
+                                imageVector = Icons.Default.Casino,
+                                contentDescription = null,
+                                modifier = Modifier.size(13.dp)
                             )
-                        )
+                            Spacer(modifier = Modifier.width(4.dp))
+                            Text("Randomize All", fontSize = 11.sp, fontFamily = JakartaFontFamily)
+                        }
                     }
                 }
             }
             item {
-                NativeIdentifierRow(
-                    label = "Wi-Fi SSID (Network Name)",
-                    value = spoofWifiSsid,
-                    onRandomize = {
-                        val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
-                        spoofWifiSsid = names.random()
+                NativeSwitchRow(
+                    title = "Spoof Network & Wi-Fi",
+                    subtitle = if (spoofNetworkEnabled) "Active • Custom network type, Wi-Fi SSID/BSSID & Carrier" else "Disabled • Using real network & carrier info",
+                    checked = spoofNetworkEnabled,
+                    onCheckedChange = { enabled ->
+                        spoofNetworkEnabled = enabled
+                        if (enabled && spoofWifiSsid.isBlank()) {
+                            spoofWifiSsid = "Home_Fiber_WiFi6"
+                            spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
+                            if (spoofNetworkType == "REAL") spoofNetworkType = "5G_MOBILE"
+                        }
                     },
-                    onValueChange = { spoofWifiSsid = it }
+                    testTag = "switch_spoof_network"
                 )
             }
-            item {
-                NativeIdentifierRow(
-                    label = "Router BSSID (MAC)",
-                    value = spoofWifiBssidValue,
-                    onRandomize = { spoofWifiBssidValue = IsolationRuleManager.generateMacAddress() },
-                    onValueChange = { spoofWifiBssidValue = it }
-                )
-            }
-            item {
-                Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+            if (spoofNetworkEnabled) {
+                item {
+                    Text(
+                        text = "Forced Network Connection",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
+                    )
                     Row(
-                        modifier = Modifier.fillMaxWidth(),
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
                     ) {
-                        Text(
-                            text = "Wi-Fi Signal Strength (RSSI)",
-                            fontSize = 11.5.sp,
-                            fontWeight = FontWeight.Medium,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
+                        val networkTypes = listOf(
+                            "REAL" to "Auto / Real",
+                            "5G_MOBILE" to "5G NR Mobile",
+                            "4G_LTE" to "4G LTE",
+                            "WIFI" to "Wi-Fi 6",
+                            "ETHERNET" to "Ethernet"
                         )
-                        val signalQuality = if (spoofWifiRssi > -55f) "Excellent" else if (spoofWifiRssi > -70f) "Good" else "Weak"
-                        Text(
-                            text = "${spoofWifiRssi.toInt()} dBm • $signalQuality",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.primary,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                    Slider(
-                        value = spoofWifiRssi,
-                        onValueChange = { spoofWifiRssi = it },
-                        valueRange = -90f..-35f,
-                        steps = 54,
-                        modifier = Modifier.fillMaxWidth()
-                    )
-                }
-            }
-            item {
-                Text(
-                    text = "Wi-Fi Link Speed",
-                    fontSize = 12.sp,
-                    fontWeight = FontWeight.Medium,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-                )
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    val linkSpeeds = listOf(
-                        433 to "433 Mbps",
-                        866 to "866 Mbps (AC)",
-                        1200 to "1.2 Gbps (AX)",
-                        2400 to "2.4 Gbps (Wi-Fi 7)"
-                    )
-                    linkSpeeds.forEach { (speedValue, label) ->
-                        val isSelected = spoofWifiLinkSpeed == speedValue
-                        FilterChip(
-                            selected = isSelected,
-                            onClick = { spoofWifiLinkSpeed = speedValue },
-                            label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
-                            colors = FilterChipDefaults.filterChipColors(
-                                selectedContainerColor = scheme.primaryContainer,
-                                selectedLabelColor = scheme.onPrimaryContainer
+                        networkTypes.forEach { (typeKey, label) ->
+                            val isSelected = spoofNetworkType == typeKey
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { spoofNetworkType = typeKey },
+                                label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = scheme.primaryContainer,
+                                    selectedLabelColor = scheme.onPrimaryContainer
+                                )
                             )
+                        }
+                    }
+                }
+                item {
+                    NativeIdentifierRow(
+                        label = "Wi-Fi SSID (Network Name)",
+                        value = spoofWifiSsid,
+                        onRandomize = {
+                            val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
+                            spoofWifiSsid = names.random()
+                        },
+                        onValueChange = { spoofWifiSsid = it }
+                    )
+                }
+                item {
+                    NativeIdentifierRow(
+                        label = "Router BSSID (MAC)",
+                        value = spoofWifiBssidValue,
+                        onRandomize = { spoofWifiBssidValue = IsolationRuleManager.generateMacAddress() },
+                        onValueChange = { spoofWifiBssidValue = it }
+                    )
+                }
+                item {
+                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
+                        Row(
+                            modifier = Modifier.fillMaxWidth(),
+                            horizontalArrangement = Arrangement.SpaceBetween,
+                            verticalAlignment = Alignment.CenterVertically
+                        ) {
+                            Text(
+                                text = "Wi-Fi Signal Strength (RSSI)",
+                                fontSize = 11.5.sp,
+                                fontWeight = FontWeight.Medium,
+                                color = scheme.onSurfaceVariant,
+                                fontFamily = JakartaFontFamily
+                            )
+                            val signalQuality = if (spoofWifiRssi > -55f) "Excellent" else if (spoofWifiRssi > -70f) "Good" else "Weak"
+                            Text(
+                                text = "${spoofWifiRssi.toInt()} dBm • $signalQuality",
+                                fontSize = 12.sp,
+                                fontWeight = FontWeight.SemiBold,
+                                color = scheme.primary,
+                                fontFamily = JakartaFontFamily
+                            )
+                        }
+                        Slider(
+                            value = spoofWifiRssi,
+                            onValueChange = { spoofWifiRssi = it },
+                            valueRange = -90f..-35f,
+                            steps = 54,
+                            modifier = Modifier.fillMaxWidth()
                         )
                     }
                 }
-            }
-            item {
-                NativeIdentifierRow(
-                    label = "Carrier Name",
-                    value = carrierName,
-                    onRandomize = {
-                        val carriers = listOf("T-Mobile", "Verizon", "AT&T", "Vodafone", "EE UK", "Jio 5G", "Orange")
-                        carrierName = carriers.random()
-                    },
-                    onValueChange = { carrierName = it }
-                )
-            }
-            item {
-                NativeIdentifierRow(
-                    label = "Operator Numeric (MCC+MNC)",
-                    value = simOperator,
-                    onRandomize = {
-                        val operators = listOf("310260", "310410", "311480", "23415", "20801", "40445")
-                        simOperator = operators.random()
-                    },
-                    onValueChange = { simOperator = it }
-                )
-            }
-            item {
-                NativeIdentifierRow(
-                    label = "Network Country ISO",
-                    value = countryIso,
-                    onRandomize = {
-                        val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
-                        countryIso = countries.random()
-                    },
-                    onValueChange = { countryIso = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Block Cell Tower Geolocation",
-                    subtitle = "Return blank cell info & location to prevent triangulation",
-                    checked = blockCellTowerTracking,
-                    onCheckedChange = { blockCellTowerTracking = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Anti-VPN Cloak (Mask VPN)",
-                    subtitle = "Hide VPN transport & report connection as direct Wi-Fi/Cellular",
-                    checked = hideVpnAndProxy,
-                    onCheckedChange = { hideVpnAndProxy = it }
-                )
+                item {
+                    Text(
+                        text = "Wi-Fi Link Speed",
+                        fontSize = 12.sp,
+                        fontWeight = FontWeight.Medium,
+                        color = scheme.onSurfaceVariant,
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
+                    )
+                    Row(
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .horizontalScroll(rememberScrollState()),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    ) {
+                        val linkSpeeds = listOf(
+                            433 to "433 Mbps",
+                            866 to "866 Mbps (AC)",
+                            1200 to "1.2 Gbps (AX)",
+                            2400 to "2.4 Gbps (Wi-Fi 7)"
+                        )
+                        linkSpeeds.forEach { (speedValue, label) ->
+                            val isSelected = spoofWifiLinkSpeed == speedValue
+                            FilterChip(
+                                selected = isSelected,
+                                onClick = { spoofWifiLinkSpeed = speedValue },
+                                label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = scheme.primaryContainer,
+                                    selectedLabelColor = scheme.onPrimaryContainer
+                                )
+                            )
+                        }
+                    }
+                }
+                item {
+                    NativeIdentifierRow(
+                        label = "Carrier Name",
+                        value = carrierName,
+                        onRandomize = {
+                            val carriers = listOf("T-Mobile", "Verizon", "AT&T", "Vodafone", "EE UK", "Jio 5G", "Orange")
+                            carrierName = carriers.random()
+                        },
+                        onValueChange = { carrierName = it }
+                    )
+                }
+                item {
+                    NativeIdentifierRow(
+                        label = "Operator Numeric (MCC+MNC)",
+                        value = simOperator,
+                        onRandomize = {
+                            val operators = listOf("310260", "310410", "311480", "23415", "20801", "40445")
+                            simOperator = operators.random()
+                        },
+                        onValueChange = { simOperator = it }
+                    )
+                }
+                item {
+                    NativeIdentifierRow(
+                        label = "Network Country ISO",
+                        value = countryIso,
+                        onRandomize = {
+                            val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
+                            countryIso = countries.random()
+                        },
+                        onValueChange = { countryIso = it }
+                    )
+                }
+                item {
+                    NativeSwitchRow(
+                        title = "Block Cell Tower Geolocation",
+                        subtitle = "Return blank cell info & location to prevent triangulation",
+                        checked = blockCellTowerTracking,
+                        onCheckedChange = { blockCellTowerTracking = it }
+                    )
+                }
+                item {
+                    NativeSwitchRow(
+                        title = "Anti-VPN Cloak (Mask VPN)",
+                        subtitle = "Hide VPN transport & report connection as direct Wi-Fi/Cellular",
+                        checked = hideVpnAndProxy,
+                        onCheckedChange = { hideVpnAndProxy = it }
+                    )
+                }
             }
 
             item {
