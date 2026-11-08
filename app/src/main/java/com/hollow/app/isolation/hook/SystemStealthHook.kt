@@ -265,6 +265,15 @@ object SystemStealthHook {
         recordPackageIconRes(pkg, appInfo.icon, appInfo.logo, roundRes)
     }
 
+    private fun shouldAttachClientStealthHooks(currentPkg: String): Boolean {
+        if (currentPkg.isBlank() || currentPkg == MODULE_PKG) return false
+        return isLauncherPackage(currentPkg) ||
+                currentPkg == "com.android.systemui" ||
+                currentPkg == SETTINGS_PKG ||
+                currentPkg == PLAY_STORE_PKG ||
+                currentPkg.contains("permissioncontroller", ignoreCase = true)
+    }
+
     fun attachForPackage(
         lpparam: XC_LoadPackage.LoadPackageParam,
         currentPkg: String,
@@ -284,6 +293,13 @@ object SystemStealthHook {
             return
         }
         if (!isSysServer && !lpparam.isFirstApplication && proc != currentPkg) {
+            return
+        }
+
+        // CRITICAL: Never attach launcher/package stealth hooks inside normal 3rd-party apps
+        // (e.g. NagramX, AyuGram, Snapchat, SnapEnhance). Stealth hooks only belong in
+        // system_server, Launchers, SystemUI, Settings/PermissionController, and Play Store.
+        if (!isSysServer && !shouldAttachClientStealthHooks(currentPkg)) {
             return
         }
 
@@ -459,7 +475,7 @@ object SystemStealthHook {
             refreshExecutor.execute {
                 try {
                     val loadedLocal = tryLoadFromLocalFiles(xSharedPrefs)
-                    if (!loadedLocal || cachedStealthMap.isEmpty()) {
+                    if (!loadedLocal) {
                         // In client apps (or in system_server after boot completes), fallback to ContentProvider
                         val canQueryProvider = if (isSysServer) {
                             try {
@@ -492,6 +508,11 @@ object SystemStealthHook {
     }
 
     private fun updateCachesWithRules(parsed: Map<String, IsolationRuleManager.StealthRule>) {
+        if (parsed.isEmpty()) {
+            customBitmapCache.clear()
+            cachedStealthMap = emptyMap()
+            return
+        }
         for ((pkg, rule) in parsed) {
             if (rule.customIconBase64.isNotBlank()) {
                 try {
@@ -512,12 +533,14 @@ object SystemStealthHook {
         currentPkg: String,
         rule: IsolationRuleManager.StealthRule
     ): Boolean {
+        // Never spoof an app to itself
+        if (currentPkg == rule.packageName || currentPkg == MODULE_PKG) return false
         if (rule.visibilityMode != LauncherVisibilityMode.DISGUISED) return false
-        if (currentPkg == "com.android.systemui" && !rule.hideInRecents) return false
-        if ((currentPkg == SETTINGS_PKG || currentPkg.contains("permissioncontroller")) && !rule.spoofInSettings) {
-            return false
+        if (currentPkg == "com.android.systemui") return rule.hideInRecents
+        if (currentPkg == SETTINGS_PKG || currentPkg.contains("permissioncontroller", ignoreCase = true)) {
+            return rule.spoofInSettings
         }
-        return true
+        return isLauncherPackage(currentPkg)
     }
 
     private fun attachOxygenOsWorkAndPositionHooks(
@@ -836,17 +859,12 @@ object SystemStealthHook {
                             val targetPkg = res.packageName ?: return
                             recordAppInfoIcons(res.applicationInfo)
                             val rule = rules[targetPkg] ?: return
-                            if (shouldSpoofInCurrentClient(currentPkg, rule)) {
-                                val ruleHash = (rule.customLabel.hashCode() xor
-                                        rule.iconPreset.name.hashCode() xor
-                                        rule.donorPkg.hashCode() xor
-                                        rule.customIconBase64.hashCode()).toLong() and 0xFFFFL
-                                res.lastUpdateTime = res.lastUpdateTime + 1000L + ruleHash
-                                if (rule.customLabel.isNotBlank()) {
-                                    res.applicationInfo?.let { ai ->
-                                        ai.nonLocalizedLabel = rule.customLabel
-                                        ai.labelRes = 0
-                                    }
+                            // CRITICAL: Never mutate PackageInfo.lastUpdateTime! Tools like SnapEnhance
+                            // and Telegram/NagramX/AyuGram validate caches against lastUpdateTime.
+                            if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                                res.applicationInfo?.let { ai ->
+                                    ai.nonLocalizedLabel = rule.customLabel
+                                    ai.labelRes = 0
                                 }
                             }
                         }
@@ -1183,25 +1201,8 @@ object SystemStealthHook {
             } catch (_: Throwable) {}
         }
 
-        // F. Hook Activity.setTaskDescription so Recents screen cards use the disguised label
-        try {
-            XposedBridge.hookAllMethods(
-                Activity::class.java,
-                "setTaskDescription",
-                object : XC_MethodHook() {
-                    @Suppress("DEPRECATION")
-                    override fun beforeHookedMethod(param: MethodHookParam) {
-                        val rules = getStealthRules(xSharedPrefs)
-                        val rule = rules[currentPkg] ?: return
-                        if (rule.visibilityMode != LauncherVisibilityMode.DISGUISED || rule.customLabel.isBlank()) return
-                        val td = param.args.firstOrNull() as? ActivityManager.TaskDescription ?: return
-                        if (td.label != rule.customLabel) {
-                            param.args[0] = ActivityManager.TaskDescription(rule.customLabel)
-                        }
-                    }
-                }
-            )
-        } catch (_: Throwable) {}
+        // Note: Activity.setTaskDescription is intentionally NOT hooked inside target apps
+        // to preserve target app process integrity and TaskDescription icon/color properties.
     }
 
     private fun isHiddenInPlayStore(
@@ -1438,6 +1439,7 @@ object SystemStealthHook {
                 (targetAppId <= 0 || callingAppId != targetAppId)
     }
 
+    @Suppress("UNUSED_PARAMETER")
     private fun applyDonorSwapToAppInfo(
         appInfo: ApplicationInfo,
         rule: IsolationRuleManager.StealthRule,
@@ -1447,17 +1449,12 @@ object SystemStealthHook {
             appInfo.nonLocalizedLabel = rule.customLabel
             appInfo.labelRes = 0
         }
-        // CRITICAL ANDROID INTEGRITY RULE: Never overwrite appInfo.sourceDir, publicSourceDir,
-        // or splitSourceDirs with a donor APK! Doing so corrupts the app's base ClassLoader/Resources,
-        // preventing the app from launching and causing immediate Resources$NotFoundException or ClassNotFoundException crashes.
-        val swapRes = allowDonorResourceSwap &&
-                rule.iconPreset != DisguiseIconPreset.DEFAULT &&
-                rule.donorIconRes != 0
-        if (swapRes) {
-            appInfo.icon = rule.donorIconRes
-            appInfo.logo = rule.donorIconRes
-            try { XposedHelpers.setIntField(appInfo, "roundIconRes", 0) } catch (_: Throwable) {}
-        }
+        // CRITICAL ANDROID INTEGRITY RULE:
+        // 1. Never overwrite appInfo.sourceDir, publicSourceDir, or splitSourceDirs with a donor APK.
+        // 2. Never overwrite appInfo.icon or appInfo.logo with rule.donorIconRes (which belongs to Hollow's
+        //    or a donor's APK resource table and does NOT exist in the target app's APK Resources,
+        //    causing Resources$NotFoundException crashes in Launchers, SystemUI, or the target app).
+        // Icon Drawable replacement is handled cleanly via Drawable/IconProvider hooks.
     }
 
     /**
@@ -1838,15 +1835,6 @@ object SystemStealthHook {
                                                 modified = true
                                                 continue
                                             }
-                                            if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
-                                                val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                                val cloned = ApplicationInfo(item).also {
-                                                    applyDonorSwapToAppInfo(it, rule, allowSwap)
-                                                }
-                                                out.add(cloned)
-                                                modified = true
-                                                continue
-                                            }
                                         }
                                         out.add(item)
                                     }
@@ -1872,13 +1860,6 @@ object SystemStealthHook {
                                                 callingAppId >= Process.FIRST_APPLICATION_UID &&
                                                 callingAppId != cachedSystemUiAppId
                                             ) {
-                                                modified = true
-                                                continue
-                                            }
-                                            if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
-                                                val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                                val clonedPkg = cloneAndSpoofPackageInfo(item, rule, allowSwap)
-                                                out.add(clonedPkg)
                                                 modified = true
                                                 continue
                                             }
@@ -1912,7 +1893,11 @@ object SystemStealthHook {
                     } catch (_: Throwable) {}
                 }
 
-                // 3. getApplicationInfo / getActivityInfo / getPackageInfo
+                // 3. Play Store single package hiding on public getApplicationInfo / getPackageInfo
+                // CRITICAL: Never hook getApplicationInfoInternal / getActivityInfoInternal / getPackageInfoInternal
+                // and never mutate ApplicationInfo/ActivityInfo for DISGUISED apps in ComputerEngine, because
+                // ActivityTaskSupervisor and ProcessList call those internal methods during app launch on the
+                // caller's Binder thread!
                 val singleInfoHook = object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
@@ -1934,38 +1919,6 @@ object SystemStealthHook {
                                     if (callingAppId == cachedHollowAppId || (targetAppId > 0 && callingAppId == targetAppId)) return
                                     if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
                                         param.result = null
-                                        return
-                                    }
-                                    val rule = rules[pkg] ?: return
-                                    if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
-                                        val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                        param.result = ApplicationInfo(res).also {
-                                            applyDonorSwapToAppInfo(it, rule, allowSwap)
-                                        }
-                                    }
-                                }
-                                is ActivityInfo -> {
-                                    val pkg = res.packageName ?: return
-                                    val uid = res.applicationInfo?.uid ?: -1
-                                    val targetAppId = if (uid > 0) uid % 100_000 else -1
-                                    if (pkg == MODULE_PKG && targetAppId > 0) cachedHollowAppId = targetAppId
-                                    if (pkg == PLAY_STORE_PKG && targetAppId > 0) cachedPlayStoreAppId = targetAppId
-                                    if (pkg == "com.android.systemui" && targetAppId > 0) cachedSystemUiAppId = targetAppId
-                                    if (callingAppId == cachedHollowAppId || (targetAppId > 0 && callingAppId == targetAppId)) return
-                                    val rule = rules[pkg] ?: return
-                                    if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
-                                        val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                        param.result = ActivityInfo(res).apply {
-                                            if (rule.customLabel.isNotBlank()) {
-                                                nonLocalizedLabel = rule.customLabel
-                                                labelRes = 0
-                                            }
-                                            if (applicationInfo != null) {
-                                                applicationInfo = ApplicationInfo(applicationInfo).also {
-                                                    applyDonorSwapToAppInfo(it, rule, allowSwap)
-                                                }
-                                            }
-                                        }
                                     }
                                 }
                                 is PackageInfo -> {
@@ -1978,12 +1931,6 @@ object SystemStealthHook {
                                     if (callingAppId == cachedHollowAppId || (targetAppId > 0 && callingAppId == targetAppId)) return
                                     if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
                                         param.result = null
-                                        return
-                                    }
-                                    val rule = rules[pkg] ?: return
-                                    if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED) {
-                                        val allowSwap = shouldAllowDonorSwapInSystemServer(callingAppId, targetAppId)
-                                        param.result = cloneAndSpoofPackageInfo(res, rule, allowSwap)
                                     }
                                 }
                             }
@@ -1996,11 +1943,7 @@ object SystemStealthHook {
 
                 for (m in listOf(
                     "getApplicationInfo",
-                    "getApplicationInfoInternal",
-                    "getActivityInfo",
-                    "getActivityInfoInternal",
-                    "getPackageInfo",
-                    "getPackageInfoInternal"
+                    "getPackageInfo"
                 )) {
                     try {
                         XposedBridge.hookAllMethods(cls, m, singleInfoHook)
@@ -2089,13 +2032,6 @@ object SystemStealthHook {
             original.writeToParcel(parcel, 0)
             parcel.setDataPosition(0)
             val copy = PackageInfo.CREATOR.createFromParcel(parcel)
-            // Bump lastUpdateTime deterministically based on disguise settings so Launcher3's
-            // SQLite IconCache (app_icons.db) automatically invalidates stale cached icons!
-            val ruleHash = (rule.customLabel.hashCode() xor
-                    rule.iconPreset.name.hashCode() xor
-                    rule.donorPkg.hashCode() xor
-                    rule.customIconBase64.hashCode()).toLong() and 0xFFFFL
-            copy.lastUpdateTime = original.lastUpdateTime + 1000L + ruleHash
             if (copy.applicationInfo != null) {
                 copy.applicationInfo = ApplicationInfo(copy.applicationInfo).also {
                     applyDonorSwapToAppInfo(it, rule, allowDonorResourceSwap)
@@ -2136,14 +2072,6 @@ object SystemStealthHook {
                             if (rule.hideInRecents && rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                                 val copy = ActivityInfo(originalInfo).apply {
                                     flags = flags or ActivityInfo.FLAG_EXCLUDE_FROM_RECENTS
-                                }
-                                param.result = copy
-                            } else if (rule.visibilityMode == LauncherVisibilityMode.DISGUISED &&
-                                rule.customLabel.isNotBlank()
-                            ) {
-                                val copy = ActivityInfo(originalInfo).apply {
-                                    nonLocalizedLabel = rule.customLabel
-                                    labelRes = 0
                                 }
                                 param.result = copy
                             }
