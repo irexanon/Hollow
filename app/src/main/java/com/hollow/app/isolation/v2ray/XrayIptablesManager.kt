@@ -232,7 +232,7 @@ object XrayIptablesManager {
                 appendLine("sysctl -w net.ipv4.tcp_congestion_control=bbr 2>/dev/null || true")
             }
 
-            // 5. Build Routing Chains
+            // 5. Build Routing Chains (NetProxy-Magisk / NetProxy-XTLS-KernelSU Architecture)
             if (useTproxy) {
                 // TPROXY Architecture
                 appendLine("# Setup TPROXY Policy Routing (Table $TABLE_ID)")
@@ -244,54 +244,40 @@ object XrayIptablesManager {
                 appendLine("iptables -t mangle -N $CHAIN_MANGLE_OUT")
                 appendLine("iptables -t mangle -N $CHAIN_MANGLE_BYPASS")
 
-                // CRITICAL: Bypass Xray's own outbound traffic (marked with SO_MARK 255 / UID 0 / Hollow UID)
-                // to prevent infinite routing loops!
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j ACCEPT 2>/dev/null || true")
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner 0 -j ACCEPT")
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $myUid -j ACCEPT")
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --gid-owner 3005 -j ACCEPT 2>/dev/null || true")
-
-                // Bypass loopback
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d 127.0.0.0/8 -j ACCEPT")
-
-                // Bypass Proxy Server IPs to prevent routing loop
+                // Bypass loopback and Proxy Server IPs in HOLLOW_BYPASS
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d 127.0.0.0/8 -j RETURN")
                 for (sip in serverIps) {
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $sip -j ACCEPT")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $sip -j RETURN")
                 }
 
-                // Bypass RFC 1918 & carrier NAT subnets if enabled
+                // Bypass RFC 1918 & carrier NAT subnets (except UDP/TCP port 53 DNS)
                 if (bypassLan) {
                     for (subnet in BYPASS_IPv4_LIST.split(" ")) {
                         if (subnet.isNotBlank()) {
-                            appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $subnet -p udp ! --dport 53 -j ACCEPT")
-                            appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $subnet ! -p udp -j ACCEPT")
+                            appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $subnet -p udp ! --dport 53 -j RETURN")
+                            appendLine("iptables -t mangle -A $CHAIN_MANGLE_BYPASS -d $subnet -p tcp ! --dport 53 -j RETURN")
                         }
                     }
                 }
 
-                // Apply bypass subnets to PRE and OUT
-                appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -j $CHAIN_MANGLE_BYPASS")
+                // === HOLLOW_OUT (Local Device Traffic) ===
+                // 1. Bypass Xray core (--gid-owner 3005, launched via setuidgid 0:3005) and Hollow app UID.
+                //    CRITICAL: Do NOT bypass --uid-owner 0! Android's netd DNS daemon runs as UID 0, GID 0.
+                //    Bypassing only GID 3005 lets Xray's own sockets go direct while capturing netd DNS!
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --gid-owner 3005 -j RETURN")
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $myUid -j RETURN")
+
+                // 2. Apply subnet & server IP bypasses
                 appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -j $CHAIN_MANGLE_BYPASS")
 
-                // DNS Hijack (Port 53 redirect)
+                // 3. DNS Hijack (Mark port 53 from netd / apps so it routes into Xray)
                 if (dnsLeakProtection) {
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp --dport 53 -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p udp --dport 53 -j MARK --set-mark $MARK_VALUE")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp --dport 53 -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p tcp --dport 53 -j MARK --set-mark $MARK_VALUE")
                 }
 
-                // Tethering / Hotspot proxy
-                if (proxyTethering) {
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i wlan2 -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i rndis+ -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -s 192.168.43.0/24 -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
-                }
-
-                // App Filtering
+                // 4. App Traffic Marking in OUTPUT
                 if (effectiveWholeDevice) {
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p tcp -j MARK --set-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p udp -j MARK --set-mark $MARK_VALUE")
                 } else if (appFilterMode == AppFilterMode.WHITELIST) {
@@ -299,17 +285,32 @@ object XrayIptablesManager {
                         appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $uid -p tcp -j MARK --set-mark $MARK_VALUE")
                         appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $uid -p udp -j MARK --set-mark $MARK_VALUE")
                     }
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                 } else {
                     // Blacklist mode: bypass selected UIDs, proxy all others
                     for (uid in targetUids) {
-                        appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $uid -j ACCEPT")
+                        appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $uid -j RETURN")
                     }
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
-                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp -j TPROXY --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p tcp -j MARK --set-mark $MARK_VALUE")
                     appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -p udp -j MARK --set-mark $MARK_VALUE")
+                }
+
+                // === HOLLOW_PRE (PREROUTING) ===
+                // CRITICAL NetProxy Rule:
+                // Only TPROXY packets that were marked with MARK_VALUE in OUTPUT (and looped back via table 2025 lo),
+                // plus optional hotspot/tethering interfaces. NEVER run unconditional TPROXY on unmarked wlan0/rmnet+
+                // packets, otherwise incoming response packets from the proxy server to Xray get hijacked!
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p tcp -m mark --mark $MARK_VALUE -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -p udp -m mark --mark $MARK_VALUE -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE")
+
+                // Tethering / Hotspot proxy
+                if (proxyTethering) {
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -j $CHAIN_MANGLE_BYPASS")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i wlan2 -p tcp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i wlan2 -p udp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i rndis+ -p tcp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -i rndis+ -p udp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -s 192.168.43.0/24 -p tcp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
+                    appendLine("iptables -t mangle -A $CHAIN_MANGLE_PRE -s 192.168.43.0/24 -p udp -j TPROXY --on-ip 127.0.0.1 --on-port $HOLLOW_TPROXY_PORT --tproxy-mark $MARK_VALUE 2>/dev/null || true")
                 }
 
                 // Insert into main mangle chains
@@ -322,49 +323,37 @@ object XrayIptablesManager {
                 appendLine("iptables -t nat -N $CHAIN_NAT_PRE")
                 appendLine("iptables -t nat -N $CHAIN_NAT_OUT")
 
-                // CRITICAL: Bypass Xray's own outbound traffic first to prevent infinite loop!
-                // Xray runs via su (UID 0) and sets SO_MARK 255 on its outbound sockets.
-                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j RETURN 2>/dev/null || true")
-                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner 0 -j RETURN")
+                // 1. CRITICAL: Bypass Xray's own outbound traffic (--gid-owner 3005, launched via setuidgid 0:3005)
+                //    and Hollow app UID. Do NOT bypass --uid-owner 0 so Android's netd DNS (UID 0, GID 0)
+                //    is properly redirected to port 10853!
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --gid-owner 3005 -j RETURN")
                 appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner $myUid -j RETURN")
-                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --gid-owner 3005 -j RETURN 2>/dev/null || true")
 
-                // Always bypass loopback
+                // 2. Always bypass loopback and the proxy server's resolved IPv4 addresses
                 appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d 127.0.0.0/8 -j RETURN")
-                appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d 127.0.0.0/8 -j RETURN")
-
-                // Always bypass the proxy server's resolved IPv4 addresses
                 for (sip in serverIps) {
                     appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d $sip -j RETURN")
-                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d $sip -j RETURN")
                 }
 
-                // Redirect DNS (Port 53) to Xray's dedicated DNS relay port (10853 -> 8.8.8.8:53)
-                // BEFORE LAN bypass so local router DNS (e.g. 192.168.1.1:53) is also tunnelled cleanly
+                // 3. Redirect DNS (Port 53 from netd / apps) to Xray's dedicated DNS relay port (10853 -> 8.8.8.8:53)
+                //    BEFORE LAN bypass so local router DNS (e.g. 192.168.1.1:53) is also tunnelled cleanly!
                 if (dnsLeakProtection) {
-                    if (effectiveWholeDevice) {
-                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
-                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
-                    } else if (appFilterMode == AppFilterMode.WHITELIST) {
-                        // Android DNS is resolved via netd (uid 0 / dns_tether 1052) or app direct UDP 53;
-                        // redirecting port 53 to 10853 ensures domains resolve over the tunnel
-                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
-                        appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
-                    }
+                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                    appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
                 }
 
+                // 4. Bypass LAN & private subnets
                 if (bypassLan) {
                     for (subnet in BYPASS_IPv4_LIST.split(" ")) {
                         if (subnet.isNotBlank()) {
                             appendLine("iptables -t nat -A $CHAIN_NAT_OUT -d $subnet -j RETURN")
-                            appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d $subnet -j RETURN")
                         }
                     }
                 }
 
+                // 5. Redirect App TCP Traffic to port 10810
                 if (effectiveWholeDevice) {
                     appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
-                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
                 } else if (appFilterMode == AppFilterMode.WHITELIST) {
                     for (uid in targetUids) {
                         appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner $uid -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
@@ -376,7 +365,31 @@ object XrayIptablesManager {
                     appendLine("iptables -t nat -A $CHAIN_NAT_OUT -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT")
                 }
 
-                appendLine("iptables -t nat -I PREROUTING -j $CHAIN_NAT_PRE")
+                // 6. Tethering / Hotspot NAT REDIRECT in PREROUTING (only on hotspot interfaces)
+                if (proxyTethering) {
+                    appendLine("echo 1 > /proc/sys/net/ipv4/ip_forward")
+                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d 127.0.0.0/8 -j RETURN")
+                    for (sip in serverIps) {
+                        appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d $sip -j RETURN")
+                    }
+                    if (dnsLeakProtection) {
+                        appendLine("iptables -t nat -A $CHAIN_NAT_PRE -s 192.168.43.0/24 -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                        appendLine("iptables -t nat -A $CHAIN_NAT_PRE -i wlan2 -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                        appendLine("iptables -t nat -A $CHAIN_NAT_PRE -i rndis+ -p udp --dport 53 -j REDIRECT --to-ports $HOLLOW_DNS_PORT 2>/dev/null || true")
+                    }
+                    if (bypassLan) {
+                        for (subnet in BYPASS_IPv4_LIST.split(" ")) {
+                            if (subnet.isNotBlank()) {
+                                appendLine("iptables -t nat -A $CHAIN_NAT_PRE -d $subnet -j RETURN")
+                            }
+                        }
+                    }
+                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -s 192.168.43.0/24 -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT 2>/dev/null || true")
+                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -i wlan2 -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT 2>/dev/null || true")
+                    appendLine("iptables -t nat -A $CHAIN_NAT_PRE -i rndis+ -p tcp -j REDIRECT --to-ports $HOLLOW_REDIRECT_PORT 2>/dev/null || true")
+                    appendLine("iptables -t nat -I PREROUTING -j $CHAIN_NAT_PRE")
+                }
+
                 appendLine("iptables -t nat -I OUTPUT -j $CHAIN_NAT_OUT")
             }
 

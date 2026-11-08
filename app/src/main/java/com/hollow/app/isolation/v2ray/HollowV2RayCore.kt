@@ -210,14 +210,23 @@ object HollowV2RayCore {
         val lastDaemonOutput = StringBuilder()
         _coreLogsFlow.value = emptyList()
 
-        // Launch daemon (always via root when root is available so SO_MARK 255 is permitted by kernel CAP_NET_ADMIN!)
+        // Launch daemon as UID 0, GID 3005 (NetProxy-Magisk / Xray4Magisk standard: setuidgid 0:3005)
+        // Running as UID 0 gives CAP_NET_ADMIN for TPROXY/REDIRECT, while GID 3005 allows iptables
+        // to bypass ONLY Xray's own outbound traffic (-m owner --gid-owner 3005) without bypassing
+        // Android's netd DNS daemon (which runs as UID 0, GID 0) and without overwriting netd fwmarks!
         xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
                 val pb = if (rootAvailable) {
-                    ProcessBuilder(
-                        "su", "-c",
-                        "export XRAY_LOCATION_ASSET='$assetDir'; exec '$xrayBinPath' run -c '$effectiveConfigPath'"
-                    )
+                    val launchCmd = """
+                        export XRAY_LOCATION_ASSET='$assetDir'
+                        for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
+                          if [ -x "${'$'}bb" ]; then
+                            exec "${'$'}bb" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath'
+                          fi
+                        done
+                        exec su 0 -g 3005 -c "exec '$xrayBinPath' run -c '$effectiveConfigPath'" 2>/dev/null || exec '$xrayBinPath' run -c '$effectiveConfigPath'
+                    """.trimIndent()
+                    ProcessBuilder("su", "-c", launchCmd)
                 } else {
                     ProcessBuilder(xrayBinPath, "run", "-c", effectiveConfigPath).apply {
                         environment()["XRAY_LOCATION_ASSET"] = assetDir
