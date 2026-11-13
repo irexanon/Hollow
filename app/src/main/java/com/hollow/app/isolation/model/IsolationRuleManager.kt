@@ -180,7 +180,6 @@ object IsolationRuleManager {
     const val KEY_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
     const val KEY_WORK_USER_IDS = "detected_work_user_ids"
     const val KEY_CLONED_USER_IDS = "detected_cloned_user_ids"
-    const val KEY_SANDBOX_USER_IDS = "detected_sandbox_user_ids"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
     fun publishSystemUiTrigger(enabled: Boolean) {
@@ -211,29 +210,13 @@ object IsolationRuleManager {
 
     fun publishDetectedProfiles(
         workUids: Set<Int>,
-        clonedUids: Set<Int>,
-        sandboxUids: Set<Int> = emptySet()
+        clonedUids: Set<Int>
     ) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
-            val prefs = getReadableSharedPrefs(app)
-            val editor = prefs.edit()
+            getReadableSharedPrefs(app).edit()
                 .putString(KEY_WORK_USER_IDS, workUids.joinToString(","))
                 .putString(KEY_CLONED_USER_IDS, clonedUids.joinToString(","))
-            if (sandboxUids.isNotEmpty() || prefs.contains(KEY_SANDBOX_USER_IDS)) {
-                editor.putString(KEY_SANDBOX_USER_IDS, sandboxUids.joinToString(","))
-            }
-            editor.commit()
-            ensureWorldReadable(app)
-        } catch (_: Throwable) {
-        }
-    }
-
-    fun publishDetectedSandboxUsers(sandboxUids: Set<Int>) {
-        val app = IsoVaultApp.instanceOrNull() ?: return
-        try {
-            getReadableSharedPrefs(app).edit()
-                .putString(KEY_SANDBOX_USER_IDS, sandboxUids.joinToString(","))
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {

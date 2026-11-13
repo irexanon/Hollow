@@ -350,7 +350,6 @@ fun ConfigurePrivacyCategorizedScreen(
                         fontFamily = JakartaFontFamily
                     )
                     val profileSuffix = when {
-                        appInfo.isHollowSandboxApp -> " • Sandbox (User ${appInfo.userId})"
                         appInfo.isClonedApp -> " • Cloned (User ${appInfo.userId})"
                         appInfo.isWorkProfileApp -> " • Work (User ${appInfo.userId})"
                         else -> ""
@@ -867,7 +866,7 @@ fun ConfigurePrivacyCategorizedScreen(
             if (appInfo.userId > 0) {
                 item {
                     NativeSwitchRow(
-                        title = "Hide Clone / Sandbox Environment",
+                        title = "Hide Work / Clone Environment",
                         subtitle = "Spoof UserHandle.myUserId() as User 0 & mask Managed/Clone profile APIs",
                         checked = hideCloneEnvironment,
                         onCheckedChange = { hideCloneEnvironment = it },

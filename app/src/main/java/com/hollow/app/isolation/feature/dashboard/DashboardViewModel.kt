@@ -10,7 +10,6 @@ import com.hollow.app.isolation.model.AppSettings
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
-import kotlinx.coroutines.flow.map
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
 
@@ -54,14 +53,6 @@ class DashboardViewModel(
         SharingStarted.WhileSubscribed(5000),
         0
     )
-
-    val sandboxAppsCount: StateFlow<Int> = allInstalledApps
-        .map { apps -> apps.count { it.isHollowSandboxApp } }
-        .stateIn(
-            viewModelScope,
-            SharingStarted.WhileSubscribed(5000),
-            0
-        )
 
     val recentAuditLogs: StateFlow<List<AccessAuditLog>> = auditRepository.recentAuditLogs.stateIn(
         viewModelScope,

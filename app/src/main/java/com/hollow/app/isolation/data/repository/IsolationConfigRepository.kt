@@ -146,11 +146,9 @@ class IsolationConfigRepository(
     fun loadInstalledApps() {
         appScope.launch(Dispatchers.IO) {
             runHollowCatching("IsolationConfigRepository") {
-                val sandboxIds = settingsRepository.settings.value.hollowSandboxUsers
                 val apps = pkgRepo.getInstalledApps(
                     configs = configs.value,
-                    includeSystemApps = true,
-                    knownSandboxUserIds = sandboxIds
+                    includeSystemApps = true
                 )
                 _rawInstalledApps.value = apps
             }
