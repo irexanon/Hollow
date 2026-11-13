@@ -9,7 +9,9 @@ import com.hollow.app.isolation.model.LauncherVisibilityMode
 @Entity(tableName = "app_isolation_configs")
 data class AppIsolationConfig(
     @PrimaryKey
+    val instanceKey: String,
     val packageName: String,
+    val userId: Int = 0,
     val appName: String,
     val lastAccessedTimestamp: Long = 0L,
     val createdAt: Long = System.currentTimeMillis(),
@@ -103,5 +105,7 @@ data class AppIsolationConfig(
     val spoofWifiRssi: Int = -45,
     val spoofWifiLinkSpeed: Int = 866,
     val spoofNetworkCountryIso: String = "us",
-    val spoofNetworkOperatorNumeric: String = "310260"
+    val spoofNetworkOperatorNumeric: String = "310260",
+    // Multi-user / Sandbox Cloaking
+    val hideCloneEnvironment: Boolean = true
 )

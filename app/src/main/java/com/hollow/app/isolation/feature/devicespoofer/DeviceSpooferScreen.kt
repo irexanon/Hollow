@@ -342,7 +342,7 @@ fun DeviceSpooferScreen(
                 verticalArrangement = Arrangement.spacedBy(8.dp),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
-                items(displayedApps, key = { it.packageName }) { appInfo ->
+                items(displayedApps, key = { it.instanceKey }) { appInfo ->
                     SpoofedAppCard(
                         appInfo = appInfo,
                         onConfigure = { editingApp = appInfo },
@@ -415,7 +415,7 @@ private fun SpoofedAppCard(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onConfigure() }
-            .testTag("spoofed_app_card_${appInfo.packageName}")
+            .testTag("spoofed_app_card_${appInfo.instanceKey}")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -431,7 +431,8 @@ private fun SpoofedAppCard(
                 val iconBitmap = rememberAppIconBitmap(
                     packageName = appInfo.packageName,
                     drawable = appInfo.icon,
-                    sizePx = 96
+                    sizePx = 96,
+                    userId = appInfo.userId
                 )
                 if (iconBitmap != null) {
                     Image(
@@ -458,15 +459,42 @@ private fun SpoofedAppCard(
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = appInfo.appName,
-                        fontSize = 15.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                    ) {
+                        Text(
+                            text = appInfo.appName,
+                            fontSize = 15.sp,
+                            fontWeight = FontWeight.SemiBold,
+                            color = scheme.onSurface,
+                            fontFamily = JakartaFontFamily,
+                            maxLines = 1,
+                            overflow = TextOverflow.Ellipsis,
+                            modifier = Modifier.weight(1f, fill = false)
+                        )
+                        if (appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) {
+                            val badgeLabel = when {
+                                appInfo.isHollowSandboxApp -> "SANDBOX"
+                                appInfo.isClonedApp -> "CLONED"
+                                else -> "WORK"
+                            }
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(6.dp))
+                                    .background(scheme.tertiaryContainer)
+                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                            ) {
+                                Text(
+                                    text = badgeLabel,
+                                    fontSize = 9.sp,
+                                    fontWeight = FontWeight.Bold,
+                                    color = scheme.onTertiaryContainer,
+                                    fontFamily = JakartaFontFamily
+                                )
+                            }
+                        }
+                    }
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = subtitleText,
@@ -528,7 +556,7 @@ private fun SpoofedAppCard(
                         checkedThumbColor = scheme.onPrimary,
                         checkedTrackColor = scheme.primary
                     ),
-                    modifier = Modifier.testTag("switch_spoof_${appInfo.packageName}")
+                    modifier = Modifier.testTag("switch_spoof_${appInfo.instanceKey}")
                 )
                 Spacer(modifier = Modifier.width(6.dp))
                 Icon(

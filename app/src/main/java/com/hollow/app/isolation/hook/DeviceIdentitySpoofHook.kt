@@ -234,7 +234,8 @@ object DeviceIdentitySpoofHook {
         if ((now - lastFetchMs) > 2000L) {
             triggerAsyncRefresh(xSharedPrefs)
         }
-        val rule = cachedIdentityMap[pkg]
+        val myUserId = android.os.Process.myUid() / 100_000
+        val rule = cachedIdentityMap[IsolationRuleManager.instanceKey(pkg, myUserId)]
         if (rule != null) {
             applyBuildStaticFieldsOnce(rule)
         }
@@ -1355,6 +1356,60 @@ object DeviceIdentitySpoofHook {
                 }
             )
         } catch (_: Throwable) {}
+
+        // 6. Anti-MultiUser / Sandbox Cloaking (only inside secondary profiles userId > 0)
+        val myUserId = android.os.Process.myUid() / 100_000
+        if (myUserId > 0) {
+            try {
+                val uhCls = android.os.UserHandle::class.java
+                XposedBridge.hookAllMethods(
+                    uhCls,
+                    "myUserId",
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.hideCloneEnvironment) {
+                                param.result = 0
+                            }
+                        }
+                    }
+                )
+                XposedBridge.hookAllMethods(
+                    uhCls,
+                    "getCallingUserId",
+                    object : XC_MethodHook() {
+                        override fun beforeHookedMethod(param: MethodHookParam) {
+                            val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                            if (rule.hideCloneEnvironment) {
+                                param.result = 0
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
+
+            try {
+                val umCls = android.os.UserManager::class.java
+                for (methodName in listOf("isManagedProfile", "isCloneProfile")) {
+                    try {
+                        XposedBridge.hookAllMethods(
+                            umCls,
+                            methodName,
+                            object : XC_MethodHook() {
+                                override fun beforeHookedMethod(param: MethodHookParam) {
+                                    val argUid = param.args.firstOrNull() as? Int
+                                    if (argUid != null && argUid != myUserId) return
+                                    val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
+                                    if (rule.hideCloneEnvironment) {
+                                        param.result = false
+                                    }
+                                }
+                            }
+                        )
+                    } catch (_: Throwable) {}
+                }
+            } catch (_: Throwable) {}
+        }
     }
 
     @Suppress("UNUSED_PARAMETER", "DEPRECATION")

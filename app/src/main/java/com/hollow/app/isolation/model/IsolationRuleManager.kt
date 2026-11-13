@@ -27,12 +27,28 @@ object IsolationRuleManager {
     const val MODULE_PKG = "com.hollow.app"
     const val PREFS_NAME = "isovault_rules"
 
+    fun instanceKey(packageName: String, userId: Int): String =
+        if (userId <= 0) packageName else "$packageName@$userId"
+
+    fun splitInstanceKey(rawKey: String): Pair<String, Int> {
+        val atIdx = rawKey.lastIndexOf('@')
+        if (atIdx > 0) {
+            val uid = rawKey.substring(atIdx + 1).toIntOrNull()
+            if (uid != null && uid >= 0) {
+                return Pair(rawKey.substring(0, atIdx), uid)
+            }
+        }
+        return Pair(rawKey, 0)
+    }
+
     /**
      * System-wide stealth rule read by Android System Framework (`android`), `com.android.systemui`,
      * `com.android.settings`, `com.android.vending`, and any existing or newly installed launcher.
      */
     data class StealthRule(
         val packageName: String,
+        val userId: Int = 0,
+        val instanceKey: String = instanceKey(packageName, userId),
         val visibilityMode: LauncherVisibilityMode,
         val customLabel: String,
         val iconPreset: DisguiseIconPreset,
@@ -50,6 +66,8 @@ object IsolationRuleManager {
      */
     data class IdentitySpoofRule(
         val packageName: String,
+        val userId: Int = 0,
+        val instanceKey: String = instanceKey(packageName, userId),
         val preset: DeviceProfilePreset = DeviceProfilePreset.REAL_HARDWARE,
         val brand: String,
         val manufacturer: String,
@@ -130,13 +148,15 @@ object IsolationRuleManager {
         val spoofWifiRssi: Int = -45,
         val spoofWifiLinkSpeed: Int = 866,
         val spoofNetworkCountryIso: String = "us",
-        val spoofNetworkOperatorNumeric: String = "310260"
+        val spoofNetworkOperatorNumeric: String = "310260",
+        val hideCloneEnvironment: Boolean = true
     ) {
         /**
          * Returns true if ANY spoofing, proxying, mock location, or privacy shield feature
-         * is explicitly enabled for this package. If false, LSPosed MUST NOT hook this app!
+         * is explicitly enabled for this package instance. If false, LSPosed MUST NOT hook this app!
          */
         fun hasAnyActiveFeature(): Boolean {
+            val myUserId = android.os.Process.myUid() / 100_000
             return isIdentitySpoofed ||
                     spoofLocationEnabled ||
                     vpnProxyEnabled ||
@@ -147,7 +167,8 @@ object IsolationRuleManager {
                     disableAllNetworking ||
                     requireVpnForNetwork ||
                     spoofNetworkType != "REAL" ||
-                    (hideRootAndXposed && preset != DeviceProfilePreset.REAL_HARDWARE)
+                    (hideRootAndXposed && preset != DeviceProfilePreset.REAL_HARDWARE) ||
+                    (hideCloneEnvironment && myUserId > 0)
         }
     }
 
@@ -159,6 +180,7 @@ object IsolationRuleManager {
     const val KEY_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
     const val KEY_WORK_USER_IDS = "detected_work_user_ids"
     const val KEY_CLONED_USER_IDS = "detected_cloned_user_ids"
+    const val KEY_SANDBOX_USER_IDS = "detected_sandbox_user_ids"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
     fun publishSystemUiTrigger(enabled: Boolean) {
@@ -187,19 +209,38 @@ object IsolationRuleManager {
         }
     }
 
-    fun publishDetectedProfiles(workUids: Set<Int>, clonedUids: Set<Int>) {
+    fun publishDetectedProfiles(
+        workUids: Set<Int>,
+        clonedUids: Set<Int>,
+        sandboxUids: Set<Int> = emptySet()
+    ) {
+        val app = IsoVaultApp.instanceOrNull() ?: return
+        try {
+            val prefs = getReadableSharedPrefs(app)
+            val editor = prefs.edit()
+                .putString(KEY_WORK_USER_IDS, workUids.joinToString(","))
+                .putString(KEY_CLONED_USER_IDS, clonedUids.joinToString(","))
+            if (sandboxUids.isNotEmpty() || prefs.contains(KEY_SANDBOX_USER_IDS)) {
+                editor.putString(KEY_SANDBOX_USER_IDS, sandboxUids.joinToString(","))
+            }
+            editor.commit()
+            ensureWorldReadable(app)
+        } catch (_: Throwable) {
+        }
+    }
+
+    fun publishDetectedSandboxUsers(sandboxUids: Set<Int>) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
             getReadableSharedPrefs(app).edit()
-                .putString(KEY_WORK_USER_IDS, workUids.joinToString(","))
-                .putString(KEY_CLONED_USER_IDS, clonedUids.joinToString(","))
+                .putString(KEY_SANDBOX_USER_IDS, sandboxUids.joinToString(","))
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
         }
     }
 
-    fun customIconKey(packageName: String): String = "$PREFIX_CUSTOM_ICON$packageName"
+    fun customIconKey(instanceOrPkgKey: String): String = "$PREFIX_CUSTOM_ICON$instanceOrPkgKey"
 
     fun presetDrawableResId(preset: DisguiseIconPreset): Int {
         return when (preset) {
@@ -323,10 +364,18 @@ object IsolationRuleManager {
             editor.remove(customIconKey(MODULE_PKG))
         }
 
-        // 2. All apps enrolled in Hide App
+        // 2. All apps enrolled in Hide App (strictly keyed by instanceKey: packageName@userId)
+        val activeIconKeys = HashSet<String>()
+        if (settings.hollowVisibilityMode != LauncherVisibilityMode.VISIBLE &&
+            settings.hollowCustomIconBase64.isNotBlank()
+        ) {
+            activeIconKeys.add(customIconKey(MODULE_PKG))
+        }
         for (cfg in configs) {
             val active = (cfg.isHiddenOrDisguised && cfg.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
                     cfg.hideFromPlayStore
+            val key = cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }
+            val iconKey = customIconKey(key)
             if (active) {
                 val safeLabel = cfg.customLauncherLabel.replace("|", " ").replace("\n", " ").trim()
                 val (donorSrc, donorRes) = resolveDonorResourceInfo(
@@ -336,7 +385,7 @@ object IsolationRuleManager {
                 )
                 entries.add(
                     listOf(
-                        cfg.packageName,
+                        key,
                         cfg.launcherVisibilityMode.name,
                         cfg.disguiseIconPreset.name,
                         if (cfg.hideInSystemUiRecents) "1" else "0",
@@ -349,12 +398,19 @@ object IsolationRuleManager {
                     ).joinToString("|")
                 )
                 if (cfg.customIconBase64.isNotBlank()) {
-                    editor.putString(customIconKey(cfg.packageName), cfg.customIconBase64)
+                    editor.putString(iconKey, cfg.customIconBase64)
+                    activeIconKeys.add(iconKey)
                 } else {
-                    editor.remove(customIconKey(cfg.packageName))
+                    editor.remove(iconKey)
                 }
             } else {
-                editor.remove(customIconKey(cfg.packageName))
+                editor.remove(iconKey)
+            }
+        }
+        // Clean up any stale custom icon entries for deleted/uncloned instances
+        for (existingKey in prefs.all.keys) {
+            if (existingKey.startsWith(PREFIX_CUSTOM_ICON) && existingKey !in activeIconKeys) {
+                editor.remove(existingKey)
             }
         }
 
@@ -373,7 +429,8 @@ object IsolationRuleManager {
                     !cfg.hideRootAndXposed ||
                     !cfg.hideAdbAndDevOptions ||
                     !cfg.hideVpnAndProxy ||
-                    cfg.blockClipboardRead
+                    cfg.blockClipboardRead ||
+                    (cfg.userId > 0 && cfg.hideCloneEnvironment)
 
             if (hasActivePrivacy) {
                 val preset = cfg.deviceProfilePreset
@@ -420,9 +477,10 @@ object IsolationRuleManager {
                     else -> realHw.localeTag
                 }.replace("|", "").trim()
 
+                val instKey = cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }
                 identityEntries.add(
                     listOf(
-                        cfg.packageName,                                    // 0
+                        instKey,                                            // 0
                         preset.name,                                        // 1
                         brand,                                              // 2
                         manufacturer,                                       // 3
@@ -496,7 +554,8 @@ object IsolationRuleManager {
                         cfg.spoofWifiRssi.toString(),                                              // 71
                         cfg.spoofWifiLinkSpeed.toString(),                                         // 72
                         cfg.spoofNetworkCountryIso.ifBlank { "us" }.replace("|", "").trim(),       // 73
-                        cfg.spoofNetworkOperatorNumeric.ifBlank { "310260" }.replace("|", "").trim() // 74
+                        cfg.spoofNetworkOperatorNumeric.ifBlank { "310260" }.replace("|", "").trim(), // 74
+                        if (cfg.hideCloneEnvironment) "1" else "0"                                 // 75
                     ).joinToString("|")
                 )
             }
@@ -526,14 +585,17 @@ object IsolationRuleManager {
             if (trimmed.isEmpty()) continue
             val p = trimmed.split("|")
             if (p.size < 20) continue
-            val pkg = p[0]
+            val rawKey = p[0]
+            val (pkg, uid) = splitInstanceKey(rawKey)
             val preset = try {
                 DeviceProfilePreset.valueOf(p[1])
             } catch (_: Exception) {
                 DeviceProfilePreset.REAL_HARDWARE
             }
-            out[pkg] = IdentitySpoofRule(
+            out[rawKey] = IdentitySpoofRule(
                 packageName = pkg,
+                userId = uid,
+                instanceKey = rawKey,
                 preset = preset,
                 brand = p[2].ifBlank { preset.brand },
                 manufacturer = p[3].ifBlank { preset.manufacturer },
@@ -607,7 +669,8 @@ object IsolationRuleManager {
                 spoofWifiRssi = if (p.size > 71) p[71].toIntOrNull() ?: -45 else -45,
                 spoofWifiLinkSpeed = if (p.size > 72) p[72].toIntOrNull() ?: 866 else 866,
                 spoofNetworkCountryIso = if (p.size > 73) p[73] else "us",
-                spoofNetworkOperatorNumeric = if (p.size > 74) p[74] else "310260"
+                spoofNetworkOperatorNumeric = if (p.size > 74) p[74] else "310260",
+                hideCloneEnvironment = if (p.size > 75) p[75] == "1" else true
             )
         }
         return out
@@ -704,7 +767,8 @@ object IsolationRuleManager {
             if (trimmed.isEmpty()) continue
             val parts = trimmed.split("|")
             if (parts.size < 4) continue
-            val pkg = parts[0]
+            val rawKey = parts[0]
+            val (pkg, uid) = splitInstanceKey(rawKey)
             val visMode = try {
                 LauncherVisibilityMode.valueOf(parts[1])
             } catch (_: Exception) {
@@ -766,10 +830,12 @@ object IsolationRuleManager {
                 customLabel
             }
 
-            val iconB64 = customIconLookup?.invoke(pkg).orEmpty()
+            val iconB64 = customIconLookup?.invoke(rawKey).orEmpty()
 
-            out[pkg] = StealthRule(
+            out[rawKey] = StealthRule(
                 packageName = pkg,
+                userId = uid,
+                instanceKey = rawKey,
                 visibilityMode = visMode,
                 customLabel = cleanLabel,
                 iconPreset = preset,

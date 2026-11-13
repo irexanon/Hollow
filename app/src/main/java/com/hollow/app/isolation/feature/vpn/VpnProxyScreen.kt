@@ -2211,7 +2211,7 @@ fun VpnProxyScreen(
                         .height(380.dp),
                     verticalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
-                    items(filteredApps, key = { it.packageName }) { appInfo ->
+                    items(filteredApps, key = { it.instanceKey }) { appInfo ->
                         val isAppRouted = appInfo.vpnProxyEnabled
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
@@ -2227,7 +2227,7 @@ fun VpnProxyScreen(
                                 }
                                 .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 72)
+                            val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 72, appInfo.userId)
                             if (iconBitmap != null) {
                                 Image(
                                     bitmap = iconBitmap,
@@ -2239,17 +2239,44 @@ fun VpnProxyScreen(
                                 Spacer(modifier = Modifier.width(10.dp))
                             }
                             Column(modifier = Modifier.weight(1f)) {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                ) {
+                                    Text(
+                                        text = appInfo.appName,
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis,
+                                        fontFamily = JakartaFontFamily,
+                                        modifier = Modifier.weight(1f, fill = false)
+                                    )
+                                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) {
+                                        val badgeLabel = when {
+                                            appInfo.isHollowSandboxApp -> "SANDBOX"
+                                            appInfo.isClonedApp -> "CLONED"
+                                            else -> "WORK"
+                                        }
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(6.dp))
+                                                .background(scheme.tertiaryContainer)
+                                                .padding(horizontal = 5.dp, vertical = 1.dp)
+                                        ) {
+                                            Text(
+                                                text = badgeLabel,
+                                                fontSize = 9.sp,
+                                                fontWeight = FontWeight.Bold,
+                                                color = scheme.onTertiaryContainer,
+                                                fontFamily = JakartaFontFamily
+                                            )
+                                        }
+                                    }
+                                }
                                 Text(
-                                    text = appInfo.appName,
-                                    fontSize = 13.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = scheme.onSurface,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = appInfo.packageName,
+                                    text = if (appInfo.userId > 0) "${appInfo.packageName} • User ${appInfo.userId}" else appInfo.packageName,
                                     fontSize = 10.sp,
                                     color = scheme.onSurfaceVariant,
                                     maxLines = 1,

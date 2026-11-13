@@ -524,7 +524,9 @@ class SettingsViewModel(
                 }
 
                 // Step 4: Only NOW that Xray is confirmed listening AND passing real end-to-end traffic, apply Root iptables rules
-                val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
+                val routedInstances = allInstalledApps.value.filter { it.vpnProxyEnabled }
+                val routedPkgs = routedInstances.map { it.packageName }.toSet()
+                val routedUids = resolveTargetInstanceUids(routedInstances)
                 val afMode = try {
                     XrayIptablesManager.AppFilterMode.valueOf(currentSettings.appFilterMode)
                 } catch (_: Exception) {
@@ -545,7 +547,8 @@ class SettingsViewModel(
                     blockQuic = currentSettings.blockQuic,
                     proxyTethering = currentSettings.proxyTethering,
                     disableIpv6 = currentSettings.disableIpv6OnVpn,
-                    applyOemFix = currentSettings.onePlusA16FixEnabled
+                    applyOemFix = currentSettings.onePlusA16FixEnabled,
+                    targetInstanceUids = routedUids
                 )
 
                 if (rootOk && !iptablesRes.isSuccess) {
@@ -841,11 +844,41 @@ class SettingsViewModel(
         output
     }
 
+    private fun resolveTargetInstanceUids(instances: List<InstalledAppInfo>): Set<Int> {
+        if (instances.isEmpty()) return emptySet()
+        val pm = app.packageManager
+        val out = LinkedHashSet<Int>()
+        for (inst in instances) {
+            val baseUid = try {
+                pm.getPackageUid(inst.packageName, 0)
+            } catch (_: Exception) {
+                try {
+                    pm.getPackageInfo(
+                        inst.packageName,
+                        android.content.pm.PackageManager.MATCH_UNINSTALLED_PACKAGES
+                    ).applicationInfo?.uid ?: 0
+                } catch (_: Exception) {
+                    0
+                }
+            }
+            if (baseUid > 0) {
+                val appId = baseUid % 100_000
+                val instanceUid = inst.userId * 100_000 + appId
+                if (instanceUid > 0) {
+                    out.add(instanceUid)
+                }
+            }
+        }
+        return out
+    }
+
     private fun reapplyRoutingIfActive(next: AppSettings) {
         if (next.vpnTunnelEnabled && HollowV2RayCore.isRunningFlow.value) {
             val srv = next.activeServer ?: return
             viewModelScope.launch(Dispatchers.IO) {
-                val routedPkgs = allInstalledApps.value.filter { it.vpnProxyEnabled }.map { it.packageName }.toSet()
+                val routedInstances = allInstalledApps.value.filter { it.vpnProxyEnabled }
+                val routedPkgs = routedInstances.map { it.packageName }.toSet()
+                val routedUids = resolveTargetInstanceUids(routedInstances)
                 val pMode = when (next.proxyMode) {
                     "TPROXY" -> XrayIptablesManager.ProxyMode.TPROXY
                     "REDIRECT" -> XrayIptablesManager.ProxyMode.REDIRECT
@@ -869,7 +902,8 @@ class SettingsViewModel(
                     blockQuic = next.blockQuic,
                     proxyTethering = next.proxyTethering,
                     disableIpv6 = next.disableIpv6OnVpn,
-                    applyOemFix = next.onePlusA16FixEnabled
+                    applyOemFix = next.onePlusA16FixEnabled,
+                    targetInstanceUids = routedUids
                 )
             }
         }
@@ -885,10 +919,13 @@ class SettingsViewModel(
         trustAllCerts: Boolean = appInfo.trustAllCerts
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                packageName = appInfo.packageName,
-                appName = appInfo.appName
-            )
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: AppIsolationConfig(
+                    instanceKey = appInfo.instanceKey,
+                    packageName = appInfo.packageName,
+                    userId = appInfo.userId,
+                    appName = appInfo.appName
+                )
             val updated = existing.copy(
                 vpnProxyEnabled = enabled,
                 proxyServerId = serverId,
@@ -915,10 +952,13 @@ class SettingsViewModel(
             val activeServerId = settings.value.activeProxyServerId
             val targets = allInstalledApps.value.filter { if (userAppsOnly) !it.isSystemApp else true }
             targets.forEach { appInfo ->
-                val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                    packageName = appInfo.packageName,
-                    appName = appInfo.appName
-                )
+                val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                    ?: AppIsolationConfig(
+                        instanceKey = appInfo.instanceKey,
+                        packageName = appInfo.packageName,
+                        userId = appInfo.userId,
+                        appName = appInfo.appName
+                    )
                 configRepository.insertOrUpdateConfig(
                     existing.copy(
                         vpnProxyEnabled = enabled,

@@ -101,13 +101,17 @@ class DeviceSpooferViewModel(
         spoofWifiRssi: Int = appInfo.spoofWifiRssi,
         spoofWifiLinkSpeed: Int = appInfo.spoofWifiLinkSpeed,
         spoofNetworkCountryIso: String = appInfo.spoofNetworkCountryIso,
-        spoofNetworkOperatorNumeric: String = appInfo.spoofNetworkOperatorNumeric
+        spoofNetworkOperatorNumeric: String = appInfo.spoofNetworkOperatorNumeric,
+        hideCloneEnvironment: Boolean = appInfo.hideCloneEnvironment
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                packageName = appInfo.packageName,
-                appName = appInfo.appName
-            )
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: AppIsolationConfig(
+                    instanceKey = appInfo.instanceKey,
+                    packageName = appInfo.packageName,
+                    userId = appInfo.userId,
+                    appName = appInfo.appName
+                )
             val resolvedAndroidId = androidId.trim().ifBlank { IsolationRuleManager.generateAndroidId() }
             val resolvedImei = imei.trim().ifBlank { IsolationRuleManager.generateLuhnImei() }
             val resolvedAdId = advertisingId.trim().ifBlank { IsolationRuleManager.generateAdvertisingId() }
@@ -116,6 +120,7 @@ class DeviceSpooferViewModel(
 
             val updated = existing.copy(
                 isIdentitySpoofed = enabled,
+                hideCloneEnvironment = hideCloneEnvironment,
                 deviceProfilePreset = preset,
                 spoofBrand = brand.trim(),
                 spoofModel = model.trim(),
@@ -194,7 +199,8 @@ class DeviceSpooferViewModel(
 
     fun removeAppIdentitySpoof(appInfo: InstalledAppInfo) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: return@launch
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: return@launch
             val updated = existing.copy(
                 isIdentitySpoofed = false,
                 lastAccessedTimestamp = System.currentTimeMillis()

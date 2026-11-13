@@ -86,12 +86,18 @@ import com.hollow.app.ui.theme.JakartaFontFamily
 object AppIconBitmapCache {
     private val cache = object : LruCache<String, ImageBitmap>(180) {}
 
-    fun getOrDecode(packageName: String, drawable: Drawable?, sizePx: Int = 96): ImageBitmap? {
+    fun getOrDecode(
+        packageName: String,
+        drawable: Drawable?,
+        sizePx: Int = 96,
+        userId: Int = 0
+    ): ImageBitmap? {
         if (drawable == null) return null
-        cache.get(packageName)?.let { return it }
+        val cacheKey = if (userId == 0) packageName else "$packageName@$userId"
+        cache.get(cacheKey)?.let { return it }
         return try {
             val bmp = drawable.toBitmap(sizePx, sizePx).asImageBitmap()
-            cache.put(packageName, bmp)
+            cache.put(cacheKey, bmp)
             bmp
         } catch (_: Throwable) {
             null
@@ -100,9 +106,14 @@ object AppIconBitmapCache {
 }
 
 @Composable
-fun rememberAppIconBitmap(packageName: String, drawable: Drawable?, sizePx: Int = 96): ImageBitmap? {
-    return remember(packageName) {
-        AppIconBitmapCache.getOrDecode(packageName, drawable, sizePx)
+fun rememberAppIconBitmap(
+    packageName: String,
+    drawable: Drawable?,
+    sizePx: Int = 96,
+    userId: Int = 0
+): ImageBitmap? {
+    return remember(packageName, userId) {
+        AppIconBitmapCache.getOrDecode(packageName, drawable, sizePx, userId)
     }
 }
 

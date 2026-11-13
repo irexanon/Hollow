@@ -66,6 +66,7 @@ import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.feature.apphider.AppHiderScreen
 import com.hollow.app.isolation.feature.audit.AuditLogsScreen
+import com.hollow.app.isolation.feature.cloner.AppClonerScreen
 import com.hollow.app.isolation.feature.dashboard.DashboardScreen
 import com.hollow.app.isolation.feature.devicespoofer.DeviceSpooferScreen
 import com.hollow.app.isolation.feature.settings.SettingsScreen
@@ -82,6 +83,7 @@ enum class NavDestination(val label: String) {
     APP_HIDER("Hide App"),
     DEVICE_SPOOFER("Identity"),
     GPS_SPOOFER("GPS"),
+    APP_CLONER("App Cloner"),
     AUDIT("Logs"),
     SETTINGS("Settings"),
     MOUNTS("System"),
@@ -245,6 +247,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                 onNavigateToAppHider = { currentScreen = NavDestination.APP_HIDER },
                                 onNavigateToDeviceSpoofer = { currentScreen = NavDestination.DEVICE_SPOOFER },
                                 onNavigateToGpsSpoofer = { currentScreen = NavDestination.GPS_SPOOFER },
+                                onNavigateToAppCloner = { currentScreen = NavDestination.APP_CLONER },
                                 onNavigateToTerminal = { currentScreen = NavDestination.MOUNTS },
                                 onNavigateToAudit = { currentScreen = NavDestination.AUDIT },
                                 onNavigateToVpnProxy = { currentScreen = NavDestination.VPN_PROXY }
@@ -256,6 +259,9 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                 onBack = { currentScreen = NavDestination.DASHBOARD }
                             )
                             NavDestination.GPS_SPOOFER -> com.hollow.app.isolation.feature.gps.GpsSpooferScreen(
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.APP_CLONER -> AppClonerScreen(
                                 onBack = { currentScreen = NavDestination.DASHBOARD }
                             )
                             NavDestination.VPN_PROXY -> VpnProxyScreen(

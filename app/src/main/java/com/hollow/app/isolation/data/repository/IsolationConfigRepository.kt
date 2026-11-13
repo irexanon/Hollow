@@ -48,10 +48,13 @@ class IsolationConfigRepository(
         configs,
         settingsRepository.settings
     ) { apps, cfgList, currentSettings ->
-        val cfgMap = cfgList.associateBy { it.packageName }
+        val cfgMap = cfgList.associateBy {
+            it.instanceKey.ifBlank { IsolationRuleManager.instanceKey(it.packageName, it.userId) }
+        }
         apps.map { app ->
-            val cfg = cfgMap[app.packageName]
+            val cfg = cfgMap[app.instanceKey]
             app.copy(
+                hideCloneEnvironment = cfg?.hideCloneEnvironment ?: true,
                 isHiddenOrDisguised = cfg?.isHiddenOrDisguised ?: false,
                 launcherVisibilityMode = cfg?.launcherVisibilityMode ?: LauncherVisibilityMode.VISIBLE,
                 customLauncherLabel = cfg?.customLauncherLabel ?: "",
@@ -143,7 +146,12 @@ class IsolationConfigRepository(
     fun loadInstalledApps() {
         appScope.launch(Dispatchers.IO) {
             runHollowCatching("IsolationConfigRepository") {
-                val apps = pkgRepo.getInstalledApps(configs.value, includeSystemApps = true)
+                val sandboxIds = settingsRepository.settings.value.hollowSandboxUsers
+                val apps = pkgRepo.getInstalledApps(
+                    configs = configs.value,
+                    includeSystemApps = true,
+                    knownSandboxUserIds = sandboxIds
+                )
                 _rawInstalledApps.value = apps
             }
         }
@@ -156,17 +164,42 @@ class IsolationConfigRepository(
             }.getOrNull() ?: emptyList()
         }
 
-    suspend fun getConfigForPackage(packageName: String): AppIsolationConfig? =
+    suspend fun getConfigForInstance(packageName: String, userId: Int): AppIsolationConfig? =
         withContext(Dispatchers.IO) {
             runHollowCatching("IsolationConfigRepository") {
-                dao.getConfigForPackage(packageName)
+                val key = IsolationRuleManager.instanceKey(packageName, userId)
+                dao.getConfigForInstance(key)
             }.getOrNull()
         }
+
+    suspend fun getConfigForPackage(packageName: String): AppIsolationConfig? =
+        getConfigForInstance(packageName, 0)
 
     suspend fun insertOrUpdateConfig(config: AppIsolationConfig) {
         withContext(Dispatchers.IO) {
             runHollowCatching("IsolationConfigRepository") {
-                dao.insertOrUpdateConfig(config)
+                val normalized = config.copy(
+                    instanceKey = config.instanceKey.ifBlank {
+                        IsolationRuleManager.instanceKey(config.packageName, config.userId)
+                    }
+                )
+                dao.insertOrUpdateConfig(normalized)
+            }
+        }
+    }
+
+    suspend fun deleteConfigForInstance(packageName: String, userId: Int) {
+        withContext(Dispatchers.IO) {
+            runHollowCatching("IsolationConfigRepository") {
+                dao.deleteConfigForInstance(IsolationRuleManager.instanceKey(packageName, userId))
+            }
+        }
+    }
+
+    suspend fun deleteConfigsForUser(userId: Int) {
+        withContext(Dispatchers.IO) {
+            runHollowCatching("IsolationConfigRepository") {
+                dao.deleteConfigsForUser(userId)
             }
         }
     }
