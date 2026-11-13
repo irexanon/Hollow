@@ -127,10 +127,6 @@ class IsoVaultConfigProvider : ContentProvider() {
                 "clonedUserIds",
                 prefs.getString(IsolationRuleManager.KEY_CLONED_USER_IDS, "") ?: ""
             )
-            result.putString(
-                "sandboxUserIds",
-                prefs.getString(IsolationRuleManager.KEY_SANDBOX_USER_IDS, "") ?: ""
-            )
             val iconsBundle = Bundle()
             for ((k, v) in prefs.all) {
                 if (k.startsWith("stealth_icon_b64_") && v is String && v.isNotBlank()) {

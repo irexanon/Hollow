@@ -6,7 +6,6 @@ import androidx.lifecycle.viewmodel.initializer
 import androidx.lifecycle.viewmodel.viewModelFactory
 import com.hollow.app.IsoVaultApp
 import com.hollow.app.isolation.feature.apphider.AppHiderViewModel
-import com.hollow.app.isolation.feature.cloner.AppClonerViewModel
 import com.hollow.app.isolation.feature.dashboard.DashboardViewModel
 import com.hollow.app.isolation.feature.devicespoofer.DeviceSpooferViewModel
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
@@ -41,13 +40,6 @@ object AppViewModelProvider {
             val app = isoVaultApplication()
             com.hollow.app.isolation.feature.gps.GpsSpooferViewModel(
                 app = app,
-                configRepository = app.configRepository,
-                settingsRepository = app.settingsRepository
-            )
-        }
-        initializer {
-            val app = isoVaultApplication()
-            AppClonerViewModel(
                 configRepository = app.configRepository,
                 settingsRepository = app.settingsRepository
             )

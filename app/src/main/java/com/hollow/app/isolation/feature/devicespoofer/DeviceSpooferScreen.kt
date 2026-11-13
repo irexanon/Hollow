@@ -473,12 +473,8 @@ private fun SpoofedAppCard(
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
                         )
-                        if (appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) {
-                            val badgeLabel = when {
-                                appInfo.isHollowSandboxApp -> "SANDBOX"
-                                appInfo.isClonedApp -> "CLONED"
-                                else -> "WORK"
-                            }
+                        if (appInfo.isWorkProfileApp || appInfo.isClonedApp) {
+                            val badgeLabel = if (appInfo.isClonedApp) "CLONED" else "WORK"
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
