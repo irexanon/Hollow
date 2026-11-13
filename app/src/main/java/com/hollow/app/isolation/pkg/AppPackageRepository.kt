@@ -27,7 +27,9 @@ data class InstalledAppInfo(
     val icon: Drawable? = null,
     val isWorkProfileApp: Boolean = false,
     val isClonedApp: Boolean = false,
+    val isHollowSandboxApp: Boolean = false,
     val userId: Int = 0,
+    val hideCloneEnvironment: Boolean = true,
     // Independent App Hider & Disguise fields
     val isHiddenOrDisguised: Boolean = false,
     val launcherVisibilityMode: LauncherVisibilityMode = LauncherVisibilityMode.VISIBLE,
@@ -119,7 +121,10 @@ data class InstalledAppInfo(
     val spoofWifiLinkSpeed: Int = 866,
     val spoofNetworkCountryIso: String = "us",
     val spoofNetworkOperatorNumeric: String = "310260"
-)
+) {
+    val instanceKey: String
+        get() = IsolationRuleManager.instanceKey(packageName, userId)
+}
 
 class AppPackageRepository(private val context: Context) {
 
@@ -134,6 +139,7 @@ class AppPackageRepository(private val context: Context) {
         config: AppIsolationConfig?,
         isWorkProfileApp: Boolean = false,
         isClonedApp: Boolean = false,
+        isHollowSandboxApp: Boolean = false,
         userId: Int = 0
     ): InstalledAppInfo {
         return InstalledAppInfo(
@@ -144,7 +150,9 @@ class AppPackageRepository(private val context: Context) {
             icon = icon,
             isWorkProfileApp = isWorkProfileApp,
             isClonedApp = isClonedApp,
+            isHollowSandboxApp = isHollowSandboxApp,
             userId = userId,
+            hideCloneEnvironment = config?.hideCloneEnvironment ?: true,
             isHiddenOrDisguised = config?.isHiddenOrDisguised ?: false,
             launcherVisibilityMode = config?.launcherVisibilityMode ?: LauncherVisibilityMode.VISIBLE,
             customLauncherLabel = config?.customLauncherLabel ?: "",
@@ -229,9 +237,12 @@ class AppPackageRepository(private val context: Context) {
 
     suspend fun getInstalledApps(
         configs: List<AppIsolationConfig>,
-        includeSystemApps: Boolean = false
+        includeSystemApps: Boolean = false,
+        knownSandboxUserIds: Set<Int> = emptySet()
     ): List<InstalledAppInfo> = withContext(Dispatchers.IO) {
-        val configMap = configs.associateBy { it.packageName }
+        val configMap = configs.associateBy {
+            it.instanceKey.ifBlank { IsolationRuleManager.instanceKey(it.packageName, it.userId) }
+        }
         val resultMap = mutableMapOf<String, InstalledAppInfo>()
 
         try {
@@ -266,7 +277,7 @@ class AppPackageRepository(private val context: Context) {
                     isSystem = isSystem,
                     targetSdk = appInfo.targetSdkVersion,
                     icon = icon,
-                    config = configMap[pkg],
+                    config = configMap[IsolationRuleManager.instanceKey(pkg, 0)],
                     isWorkProfileApp = false,
                     isClonedApp = false,
                     userId = 0
@@ -303,7 +314,7 @@ class AppPackageRepository(private val context: Context) {
                     isSystem = isSystem,
                     targetSdk = appInfo.targetSdkVersion,
                     icon = icon,
-                    config = configMap[pkg],
+                    config = configMap[IsolationRuleManager.instanceKey(pkg, 0)],
                     isWorkProfileApp = false,
                     isClonedApp = false,
                     userId = 0
@@ -311,15 +322,29 @@ class AppPackageRepository(private val context: Context) {
             }
         } catch (_: Exception) {}
 
-        // Discover Managed Work Profile (Island / Shelter, including user 999 if Work) AND Phone Cloned Apps across all UserHandles
-        val rootUserTypes: Map<Int, Boolean> = try {
-            MountManager.detectSecondaryUserTypes()
+        // Discover Managed Work Profile (Island / Shelter), Phone Cloned Apps, and Hollow Sandbox Users
+        val detailedUsers = try {
+            MountManager.detectDetailedSecondaryUsers(knownSandboxUserIds)
         } catch (_: Throwable) {
-            emptyMap()
+            emptyList()
         }
-
         val detectedWorkUids = LinkedHashSet<Int>()
         val detectedClonedUids = LinkedHashSet<Int>()
+        val detectedSandboxUids = LinkedHashSet<Int>(knownSandboxUserIds)
+        val rootUserTypes = LinkedHashMap<Int, Boolean>()
+        for (u in detailedUsers) {
+            when (u.type) {
+                MountManager.SecondaryUserType.HOLLOW_SANDBOX -> detectedSandboxUids.add(u.userId)
+                MountManager.SecondaryUserType.WORK -> {
+                    detectedWorkUids.add(u.userId)
+                    rootUserTypes[u.userId] = false
+                }
+                MountManager.SecondaryUserType.OEM_CLONE -> {
+                    detectedClonedUids.add(u.userId)
+                    rootUserTypes[u.userId] = true
+                }
+            }
+        }
 
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -340,7 +365,7 @@ class AppPackageRepository(private val context: Context) {
                 } catch (_: Exception) {
                     10
                 }
-                if (profileUserId <= 0) continue
+                if (profileUserId <= 0 || profileUserId in detectedSandboxUids) continue
 
                 val isClonedProfile = rootUserTypes[profileUserId] ?: try {
                     if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
@@ -393,7 +418,7 @@ class AppPackageRepository(private val context: Context) {
                         isSystem = isSystem,
                         targetSdk = appInfo.targetSdkVersion,
                         icon = icon,
-                        config = configMap[pkg],
+                        config = configMap[IsolationRuleManager.instanceKey(pkg, profileUserId)],
                         isWorkProfileApp = !isClonedProfile,
                         isClonedApp = isClonedProfile,
                         userId = profileUserId
@@ -404,13 +429,13 @@ class AppPackageRepository(private val context: Context) {
 
         // Root fallback for Work Profile apps (e.g. when Island profile is paused or cross-profile query is restricted)
         try {
-            val rootWorkMap = MountManager.listWorkProfilePackages()
+            val rootWorkMap = MountManager.listWorkProfilePackages(detectedSandboxUids)
             for ((pkg, workUserId) in rootWorkMap) {
                 detectedWorkUids.add(workUserId)
                 if (pkg == context.packageName) continue
                 val workKey = "work_${workUserId}_$pkg"
                 if (!resultMap.containsKey(workKey)) {
-                    val cfg = configMap[pkg]
+                    val cfg = configMap[IsolationRuleManager.instanceKey(pkg, workUserId)]
                     val existingMain = resultMap["main_$pkg"]
                     val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
                         ?: existingMain?.appName
@@ -434,13 +459,13 @@ class AppPackageRepository(private val context: Context) {
 
         // Root fallback for Cloned / Parallel / Dual Apps (e.g. user 999)
         try {
-            val rootCloneMap = MountManager.listClonedProfilePackages()
+            val rootCloneMap = MountManager.listClonedProfilePackages(detectedSandboxUids)
             for ((pkg, cloneUserId) in rootCloneMap) {
                 detectedClonedUids.add(cloneUserId)
                 if (pkg == context.packageName) continue
                 val cloneKey = "clone_${cloneUserId}_$pkg"
                 if (!resultMap.containsKey(cloneKey)) {
-                    val cfg = configMap[pkg]
+                    val cfg = configMap[IsolationRuleManager.instanceKey(pkg, cloneUserId)]
                     val existingMain = resultMap["main_$pkg"]
                     val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
                         ?: existingMain?.appName
@@ -462,23 +487,62 @@ class AppPackageRepository(private val context: Context) {
             }
         } catch (_: Exception) {}
 
-        // Publish detected profile user IDs so Xposed hooks know exactly which UIDs are Work vs Cloned
-        if (detectedWorkUids.isNotEmpty() || detectedClonedUids.isNotEmpty()) {
-            IsolationRuleManager.publishDetectedProfiles(detectedWorkUids, detectedClonedUids)
+        // Root discovery for Dedicated Hollow Sandbox apps
+        try {
+            val rootSandboxMap = MountManager.listHollowSandboxPackages(detectedSandboxUids)
+            for ((sandboxUserId, pkgs) in rootSandboxMap) {
+                detectedSandboxUids.add(sandboxUserId)
+                for (pkg in pkgs) {
+                    if (pkg == context.packageName) continue
+                    val sandboxKey = "sandbox_${sandboxUserId}_$pkg"
+                    if (!resultMap.containsKey(sandboxKey)) {
+                        val cfg = configMap[IsolationRuleManager.instanceKey(pkg, sandboxUserId)]
+                        val existingMain = resultMap["main_$pkg"]
+                        val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
+                            ?: existingMain?.appName
+                            ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                        val icon = existingMain?.icon
+                            ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                        resultMap[sandboxKey] = buildInstalledAppInfo(
+                            pkg = pkg,
+                            appName = fallbackName,
+                            isSystem = existingMain?.isSystemApp ?: false,
+                            targetSdk = existingMain?.targetSdkVersion ?: 35,
+                            icon = icon,
+                            config = cfg,
+                            isWorkProfileApp = false,
+                            isClonedApp = false,
+                            isHollowSandboxApp = true,
+                            userId = sandboxUserId
+                        )
+                    }
+                }
+            }
+        } catch (_: Exception) {}
+
+        // Publish detected profile user IDs so Xposed hooks know Work vs Cloned vs Sandbox
+        if (detectedWorkUids.isNotEmpty() || detectedClonedUids.isNotEmpty() || detectedSandboxUids.isNotEmpty()) {
+            IsolationRuleManager.publishDetectedProfiles(detectedWorkUids, detectedClonedUids, detectedSandboxUids)
         }
 
         configs.forEach { cfg ->
-            if (!resultMap.containsKey("main_${cfg.packageName}") && !resultMap.values.any { it.packageName == cfg.packageName }) {
-                resultMap["main_${cfg.packageName}"] = buildInstalledAppInfo(
+            val instKey = cfg.instanceKey.ifBlank { IsolationRuleManager.instanceKey(cfg.packageName, cfg.userId) }
+            val alreadyPresent = resultMap.values.any { it.instanceKey == instKey }
+            if (!alreadyPresent) {
+                val isWork = cfg.userId > 0 && cfg.userId in detectedWorkUids
+                val isClone = cfg.userId > 0 && cfg.userId in detectedClonedUids
+                val isSandbox = cfg.userId > 0 && (cfg.userId in detectedSandboxUids || (!isWork && !isClone))
+                resultMap["orphan_$instKey"] = buildInstalledAppInfo(
                     pkg = cfg.packageName,
                     appName = cfg.appName,
                     isSystem = false,
                     targetSdk = 35,
                     icon = ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon),
                     config = cfg,
-                    isWorkProfileApp = false,
-                    isClonedApp = false,
-                    userId = 0
+                    isWorkProfileApp = isWork,
+                    isClonedApp = isClone,
+                    isHollowSandboxApp = isSandbox,
+                    userId = cfg.userId
                 )
             }
         }
@@ -486,7 +550,7 @@ class AppPackageRepository(private val context: Context) {
         resultMap.values.sortedWith(
             compareByDescending<InstalledAppInfo> {
                 it.isHiddenOrDisguised || it.isIdentitySpoofed || it.vpnProxyEnabled
-            }.thenByDescending { it.isWorkProfileApp || it.isClonedApp }
+            }.thenByDescending { it.isHollowSandboxApp || it.isWorkProfileApp || it.isClonedApp }
                 .thenBy { it.appName.lowercase() }
         )
     }

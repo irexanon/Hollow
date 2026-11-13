@@ -18,7 +18,10 @@ interface IsolationDao {
     @Query("SELECT * FROM app_isolation_configs ORDER BY isHiddenOrDisguised DESC, appName ASC")
     suspend fun getAllConfigsSync(): List<AppIsolationConfig>
 
-    @Query("SELECT * FROM app_isolation_configs WHERE packageName = :pkg LIMIT 1")
+    @Query("SELECT * FROM app_isolation_configs WHERE instanceKey = :instanceKey LIMIT 1")
+    suspend fun getConfigForInstance(instanceKey: String): AppIsolationConfig?
+
+    @Query("SELECT * FROM app_isolation_configs WHERE packageName = :pkg AND userId = 0 LIMIT 1")
     suspend fun getConfigForPackage(pkg: String): AppIsolationConfig?
 
     @Query("SELECT * FROM app_isolation_configs WHERE isHiddenOrDisguised = 1")
@@ -32,6 +35,12 @@ interface IsolationDao {
 
     @Update
     suspend fun updateConfig(config: AppIsolationConfig)
+
+    @Query("DELETE FROM app_isolation_configs WHERE instanceKey = :instanceKey")
+    suspend fun deleteConfigForInstance(instanceKey: String)
+
+    @Query("DELETE FROM app_isolation_configs WHERE userId = :userId")
+    suspend fun deleteConfigsForUser(userId: Int)
 
     // Audit Logs
     @Query("SELECT * FROM access_audit_logs ORDER BY timestamp DESC LIMIT :limit")

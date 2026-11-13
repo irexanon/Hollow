@@ -389,7 +389,7 @@ fun GpsSpooferScreen(
                 verticalArrangement = Arrangement.spacedBy(10.dp),
                 contentPadding = PaddingValues(bottom = 28.dp)
             ) {
-                items(displayedApps, key = { it.packageName }) { appInfo ->
+                items(displayedApps, key = { it.instanceKey }) { appInfo ->
                     GpsAppItemRow(
                         appInfo = appInfo,
                         onToggle = { enabled -> viewModel.toggleAppGps(appInfo, enabled) },
@@ -451,7 +451,7 @@ private fun GpsAppItemRow(
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
             .clickable { onConfigure() }
-            .testTag("gps_app_item_${appInfo.packageName}")
+            .testTag("gps_app_item_${appInfo.instanceKey}")
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -459,7 +459,7 @@ private fun GpsAppItemRow(
                 .fillMaxWidth()
                 .padding(horizontal = 16.dp, vertical = 14.dp)
         ) {
-            val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84)
+            val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
             if (iconBitmap != null) {
                 Image(
                     bitmap = iconBitmap,
@@ -488,15 +488,42 @@ private fun GpsAppItemRow(
             Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
-                Text(
-                    text = appInfo.appName,
-                    fontSize = 15.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = Color.White,
-                    maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = JakartaFontFamily
-                )
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
+                ) {
+                    Text(
+                        text = appInfo.appName,
+                        fontSize = 15.sp,
+                        fontWeight = FontWeight.Bold,
+                        color = Color.White,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        fontFamily = JakartaFontFamily,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) {
+                        val badgeLabel = when {
+                            appInfo.isHollowSandboxApp -> "SANDBOX"
+                            appInfo.isClonedApp -> "CLONED"
+                            else -> "WORK"
+                        }
+                        Box(
+                            modifier = Modifier
+                                .clip(RoundedCornerShape(6.dp))
+                                .background(Color(0xFF2B2B2B))
+                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                        ) {
+                            Text(
+                                text = badgeLabel,
+                                fontSize = 9.sp,
+                                fontWeight = FontWeight.Bold,
+                                color = Color.White,
+                                fontFamily = JakartaFontFamily
+                            )
+                        }
+                    }
+                }
                 Spacer(modifier = Modifier.height(3.dp))
                 if (appInfo.spoofLocationEnabled) {
                     Row(
@@ -571,7 +598,7 @@ private fun GpsAppItemRow(
                     uncheckedTrackColor = Color(0xFF212121),
                     uncheckedBorderColor = Color.Transparent
                 ),
-                modifier = Modifier.testTag("switch_gps_${appInfo.packageName}")
+                modifier = Modifier.testTag("switch_gps_${appInfo.instanceKey}")
             )
         }
     }
@@ -619,7 +646,7 @@ private fun EditAppGpsBottomSheet(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84)
+                val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
                 if (iconBitmap != null) {
                     Image(
                         bitmap = iconBitmap,

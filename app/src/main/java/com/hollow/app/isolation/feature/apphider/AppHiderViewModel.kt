@@ -98,17 +98,22 @@ class AppHiderViewModel(
         customIconDonorPkg: String = ""
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                packageName = appInfo.packageName,
-                appName = appInfo.appName
-            )
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: AppIsolationConfig(
+                    instanceKey = appInfo.instanceKey,
+                    packageName = appInfo.packageName,
+                    userId = appInfo.userId,
+                    appName = appInfo.appName
+                )
             var resolvedBase64 = customIconBase64
             if (visibilityMode == LauncherVisibilityMode.DISGUISED &&
                 iconPreset == DisguiseIconPreset.CLONED_APP &&
                 customIconDonorPkg.isNotBlank() &&
                 resolvedBase64.isBlank()
             ) {
-                val donorApp = allInstalledApps.value.find { it.packageName == customIconDonorPkg }
+                val donorApp = allInstalledApps.value.firstOrNull {
+                    it.packageName == customIconDonorPkg && it.icon != null
+                }
                 if (donorApp?.icon != null) {
                     resolvedBase64 = IsolationRuleManager.drawableToBase64Png(donorApp.icon)
                 }
@@ -160,30 +165,36 @@ class AppHiderViewModel(
 
     fun launchAppFromHollow(appInfo: InstalledAppInfo) {
         viewModelScope.launch(Dispatchers.IO) {
-            if ((appInfo.isWorkProfileApp || appInfo.isClonedApp) && appInfo.userId > 0) {
+            if ((appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) && appInfo.userId > 0) {
                 var launchedSecondary = false
-                try {
-                    val launcherApps = app.getSystemService(LauncherApps::class.java)
-                    val targetProfile = launcherApps?.profiles?.firstOrNull {
-                        it != Process.myUserHandle() && it.hashCode() == appInfo.userId
-                    } ?: launcherApps?.profiles?.firstOrNull {
-                        it != Process.myUserHandle() && it.hashCode() != 0
-                    }
-                    if (launcherApps != null && targetProfile != null) {
-                        val acts = launcherApps.getActivityList(appInfo.packageName, targetProfile)
-                        val comp = acts.firstOrNull()?.componentName
-                        if (comp != null) {
-                            launcherApps.startMainActivity(comp, targetProfile, null, null)
-                            launchedSecondary = true
+                if (!appInfo.isHollowSandboxApp) {
+                    try {
+                        val launcherApps = app.getSystemService(LauncherApps::class.java)
+                        val targetProfile = launcherApps?.profiles?.firstOrNull {
+                            it != Process.myUserHandle() && it.hashCode() == appInfo.userId
+                        } ?: launcherApps?.profiles?.firstOrNull {
+                            it != Process.myUserHandle() && it.hashCode() != 0
                         }
-                    }
-                } catch (_: Throwable) {}
+                        if (launcherApps != null && targetProfile != null) {
+                            val acts = launcherApps.getActivityList(appInfo.packageName, targetProfile)
+                            val comp = acts.firstOrNull()?.componentName
+                            if (comp != null) {
+                                launcherApps.startMainActivity(comp, targetProfile, null, null)
+                                launchedSecondary = true
+                            }
+                        }
+                    } catch (_: Throwable) {}
+                }
 
                 if (!launchedSecondary) {
                     launchedSecondary = MountManager.launchAppAsRoot(appInfo.packageName, appInfo.userId)
                 }
                 if (launchedSecondary) {
-                    val tag = if (appInfo.isClonedApp) "Cloned App" else "Work Profile"
+                    val tag = when {
+                        appInfo.isHollowSandboxApp -> "Hollow Sandbox"
+                        appInfo.isClonedApp -> "Cloned App"
+                        else -> "Work Profile"
+                    }
                     settingsRepository.postStatusMessage("Launched ${appInfo.appName} ($tag)")
                     return@launch
                 }

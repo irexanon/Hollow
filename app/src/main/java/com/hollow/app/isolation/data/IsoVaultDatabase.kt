@@ -61,7 +61,7 @@ class IsoVaultConverters {
         AppIsolationConfig::class,
         AccessAuditLog::class
     ],
-    version = 10,
+    version = 11,
     exportSchema = false
 )
 @TypeConverters(IsoVaultConverters::class)
@@ -72,6 +72,154 @@ abstract class IsoVaultDatabase : RoomDatabase() {
         @Volatile
         private var INSTANCE: IsoVaultDatabase? = null
 
+        val MIGRATION_10_11 = object : androidx.room.migration.Migration(10, 11) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    """
+                    CREATE TABLE IF NOT EXISTS `app_isolation_configs_new` (
+                        `instanceKey` TEXT NOT NULL,
+                        `packageName` TEXT NOT NULL,
+                        `userId` INTEGER NOT NULL,
+                        `appName` TEXT NOT NULL,
+                        `lastAccessedTimestamp` INTEGER NOT NULL,
+                        `createdAt` INTEGER NOT NULL,
+                        `isHiddenOrDisguised` INTEGER NOT NULL,
+                        `launcherVisibilityMode` TEXT NOT NULL,
+                        `customLauncherLabel` TEXT NOT NULL,
+                        `disguiseIconPreset` TEXT NOT NULL,
+                        `hideInSystemUiRecents` INTEGER NOT NULL,
+                        `hideFromPlayStore` INTEGER NOT NULL,
+                        `spoofInSettings` INTEGER NOT NULL,
+                        `customIconBase64` TEXT NOT NULL,
+                        `customIconDonorPkg` TEXT NOT NULL,
+                        `isIdentitySpoofed` INTEGER NOT NULL,
+                        `deviceProfilePreset` TEXT NOT NULL,
+                        `spoofBrand` TEXT NOT NULL,
+                        `spoofModel` TEXT NOT NULL,
+                        `spoofDevice` TEXT NOT NULL,
+                        `spoofAndroidId` TEXT NOT NULL,
+                        `spoofImei` TEXT NOT NULL,
+                        `spoofAdvertisingId` TEXT NOT NULL,
+                        `spoofMacAddress` TEXT NOT NULL,
+                        `spoofCarrierName` TEXT NOT NULL,
+                        `spoofSimOperator` TEXT NOT NULL,
+                        `spoofSerial` TEXT NOT NULL,
+                        `spoofLocationEnabled` INTEGER NOT NULL,
+                        `spoofLatitude` REAL NOT NULL,
+                        `spoofLongitude` REAL NOT NULL,
+                        `hideMockLocation` INTEGER NOT NULL,
+                        `preventScreenshots` INTEGER NOT NULL,
+                        `hideOtherApps` INTEGER NOT NULL,
+                        `disableLogcatLogging` INTEGER NOT NULL,
+                        `fakeBatteryEnabled` INTEGER NOT NULL,
+                        `fakeBatteryLevel` INTEGER NOT NULL,
+                        `knoxWarrantyBitSpoof` INTEGER NOT NULL,
+                        `hideRootAndXposed` INTEGER NOT NULL,
+                        `hideAdbAndDevOptions` INTEGER NOT NULL,
+                        `hideVpnAndProxy` INTEGER NOT NULL,
+                        `blockClipboardRead` INTEGER NOT NULL,
+                        `spoofGpuFingerprint` INTEGER NOT NULL,
+                        `spoofBrowserUserAgent` INTEGER NOT NULL,
+                        `anonymizeSensors` INTEGER NOT NULL,
+                        `blockCellTowerTracking` INTEGER NOT NULL,
+                        `autoSyncTimezone` INTEGER NOT NULL,
+                        `disableAllNetworking` INTEGER NOT NULL,
+                        `spoofManufacturer` TEXT NOT NULL,
+                        `spoofProduct` TEXT NOT NULL,
+                        `spoofBoard` TEXT NOT NULL,
+                        `spoofHardware` TEXT NOT NULL,
+                        `spoofBootloader` TEXT NOT NULL,
+                        `spoofFingerprint` TEXT NOT NULL,
+                        `spoofGpuVendor` TEXT NOT NULL,
+                        `spoofGpuRenderer` TEXT NOT NULL,
+                        `spoofCpuCores` INTEGER NOT NULL,
+                        `spoofRamGb` INTEGER NOT NULL,
+                        `spoofScreenResolution` TEXT NOT NULL,
+                        `spoofScreenDpi` INTEGER NOT NULL,
+                        `spoofTimezoneId` TEXT NOT NULL,
+                        `spoofLocaleTag` TEXT NOT NULL,
+                        `customUserAgent` TEXT NOT NULL,
+                        `spoofWebRtc` INTEGER NOT NULL,
+                        `spoofCanvasNoise` INTEGER NOT NULL,
+                        `spoofAudioContext` INTEGER NOT NULL,
+                        `spoofClientHints` INTEGER NOT NULL,
+                        `spoofFontEnumeration` INTEGER NOT NULL,
+                        `vpnProxyEnabled` INTEGER NOT NULL,
+                        `proxyServerId` TEXT NOT NULL,
+                        `requireVpnForNetwork` INTEGER NOT NULL,
+                        `matchTimezoneWithIp` INTEGER NOT NULL,
+                        `webViewProxyEnabled` INTEGER NOT NULL,
+                        `trustAllCerts` INTEGER NOT NULL,
+                        `privacyProfileId` TEXT NOT NULL,
+                        `deadmanSwitchEnabled` INTEGER NOT NULL,
+                        `spoofDrmWidevine` INTEGER NOT NULL,
+                        `sensorBiasNeutralizer` INTEGER NOT NULL,
+                        `spoofWifiBssid` INTEGER NOT NULL,
+                        `spoofNetworkType` TEXT NOT NULL,
+                        `spoofWifiSsid` TEXT NOT NULL,
+                        `spoofWifiBssidValue` TEXT NOT NULL,
+                        `spoofWifiRssi` INTEGER NOT NULL,
+                        `spoofWifiLinkSpeed` INTEGER NOT NULL,
+                        `spoofNetworkCountryIso` TEXT NOT NULL,
+                        `spoofNetworkOperatorNumeric` TEXT NOT NULL,
+                        `hideCloneEnvironment` INTEGER NOT NULL,
+                        PRIMARY KEY(`instanceKey`)
+                    )
+                    """.trimIndent()
+                )
+                db.execSQL(
+                    """
+                    INSERT INTO `app_isolation_configs_new` (
+                        instanceKey, packageName, userId, appName, lastAccessedTimestamp, createdAt,
+                        isHiddenOrDisguised, launcherVisibilityMode, customLauncherLabel, disguiseIconPreset,
+                        hideInSystemUiRecents, hideFromPlayStore, spoofInSettings, customIconBase64, customIconDonorPkg,
+                        isIdentitySpoofed, deviceProfilePreset, spoofBrand, spoofModel, spoofDevice,
+                        spoofAndroidId, spoofImei, spoofAdvertisingId, spoofMacAddress, spoofCarrierName,
+                        spoofSimOperator, spoofSerial, spoofLocationEnabled, spoofLatitude, spoofLongitude,
+                        hideMockLocation, preventScreenshots, hideOtherApps, disableLogcatLogging,
+                        fakeBatteryEnabled, fakeBatteryLevel, knoxWarrantyBitSpoof,
+                        hideRootAndXposed, hideAdbAndDevOptions, hideVpnAndProxy, blockClipboardRead,
+                        spoofGpuFingerprint, spoofBrowserUserAgent, anonymizeSensors, blockCellTowerTracking,
+                        autoSyncTimezone, disableAllNetworking,
+                        spoofManufacturer, spoofProduct, spoofBoard, spoofHardware, spoofBootloader,
+                        spoofFingerprint, spoofGpuVendor, spoofGpuRenderer, spoofCpuCores, spoofRamGb,
+                        spoofScreenResolution, spoofScreenDpi, spoofTimezoneId, spoofLocaleTag, customUserAgent,
+                        spoofWebRtc, spoofCanvasNoise, spoofAudioContext, spoofClientHints, spoofFontEnumeration,
+                        vpnProxyEnabled, proxyServerId, requireVpnForNetwork, matchTimezoneWithIp,
+                        webViewProxyEnabled, trustAllCerts,
+                        privacyProfileId, deadmanSwitchEnabled, spoofDrmWidevine, sensorBiasNeutralizer, spoofWifiBssid,
+                        spoofNetworkType, spoofWifiSsid, spoofWifiBssidValue, spoofWifiRssi, spoofWifiLinkSpeed,
+                        spoofNetworkCountryIso, spoofNetworkOperatorNumeric, hideCloneEnvironment
+                    )
+                    SELECT
+                        packageName, packageName, 0, appName, lastAccessedTimestamp, createdAt,
+                        isHiddenOrDisguised, launcherVisibilityMode, customLauncherLabel, disguiseIconPreset,
+                        hideInSystemUiRecents, hideFromPlayStore, spoofInSettings, customIconBase64, customIconDonorPkg,
+                        isIdentitySpoofed, deviceProfilePreset, spoofBrand, spoofModel, spoofDevice,
+                        spoofAndroidId, spoofImei, spoofAdvertisingId, spoofMacAddress, spoofCarrierName,
+                        spoofSimOperator, spoofSerial, spoofLocationEnabled, spoofLatitude, spoofLongitude,
+                        hideMockLocation, preventScreenshots, hideOtherApps, disableLogcatLogging,
+                        fakeBatteryEnabled, fakeBatteryLevel, knoxWarrantyBitSpoof,
+                        hideRootAndXposed, hideAdbAndDevOptions, hideVpnAndProxy, blockClipboardRead,
+                        spoofGpuFingerprint, spoofBrowserUserAgent, anonymizeSensors, blockCellTowerTracking,
+                        autoSyncTimezone, disableAllNetworking,
+                        spoofManufacturer, spoofProduct, spoofBoard, spoofHardware, spoofBootloader,
+                        spoofFingerprint, spoofGpuVendor, spoofGpuRenderer, spoofCpuCores, spoofRamGb,
+                        spoofScreenResolution, spoofScreenDpi, spoofTimezoneId, spoofLocaleTag, customUserAgent,
+                        spoofWebRtc, spoofCanvasNoise, spoofAudioContext, spoofClientHints, spoofFontEnumeration,
+                        vpnProxyEnabled, proxyServerId, requireVpnForNetwork, matchTimezoneWithIp,
+                        webViewProxyEnabled, trustAllCerts,
+                        privacyProfileId, deadmanSwitchEnabled, spoofDrmWidevine, sensorBiasNeutralizer, spoofWifiBssid,
+                        spoofNetworkType, spoofWifiSsid, spoofWifiBssidValue, spoofWifiRssi, spoofWifiLinkSpeed,
+                        spoofNetworkCountryIso, spoofNetworkOperatorNumeric, 1
+                    FROM `app_isolation_configs`
+                    """.trimIndent()
+                )
+                db.execSQL("DROP TABLE `app_isolation_configs`")
+                db.execSQL("ALTER TABLE `app_isolation_configs_new` RENAME TO `app_isolation_configs`")
+            }
+        }
+
         fun getDatabase(context: Context): IsoVaultDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -79,6 +227,7 @@ abstract class IsoVaultDatabase : RoomDatabase() {
                     IsoVaultDatabase::class.java,
                     "isovault_database"
                 )
+                    .addMigrations(MIGRATION_10_11)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

@@ -49,10 +49,13 @@ class GpsSpooferViewModel(
 
     fun toggleAppGps(appInfo: InstalledAppInfo, enabled: Boolean) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                packageName = appInfo.packageName,
-                appName = appInfo.appName
-            )
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: AppIsolationConfig(
+                    instanceKey = appInfo.instanceKey,
+                    packageName = appInfo.packageName,
+                    userId = appInfo.userId,
+                    appName = appInfo.appName
+                )
             val updated = existing.copy(
                 spoofLocationEnabled = enabled,
                 lastAccessedTimestamp = System.currentTimeMillis()
@@ -78,10 +81,13 @@ class GpsSpooferViewModel(
         localeTag: String
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val existing = configRepository.getConfigForPackage(appInfo.packageName) ?: AppIsolationConfig(
-                packageName = appInfo.packageName,
-                appName = appInfo.appName
-            )
+            val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
+                ?: AppIsolationConfig(
+                    instanceKey = appInfo.instanceKey,
+                    packageName = appInfo.packageName,
+                    userId = appInfo.userId,
+                    appName = appInfo.appName
+                )
             val updated = existing.copy(
                 spoofLocationEnabled = enabled,
                 spoofLatitude = latitude,
@@ -105,11 +111,14 @@ class GpsSpooferViewModel(
     fun setAllAppsGps(enabled: Boolean, defaultCity: CityLocationPreset = CITY_PRESETS.first()) {
         viewModelScope.launch(Dispatchers.IO) {
             val all = allInstalledApps.value
-            for (app in all) {
-                val existing = configRepository.getConfigForPackage(app.packageName) ?: AppIsolationConfig(
-                    packageName = app.packageName,
-                    appName = app.appName
-                )
+            for (appItem in all) {
+                val existing = configRepository.getConfigForInstance(appItem.packageName, appItem.userId)
+                    ?: AppIsolationConfig(
+                        instanceKey = appItem.instanceKey,
+                        packageName = appItem.packageName,
+                        userId = appItem.userId,
+                        appName = appItem.appName
+                    )
                 val updated = existing.copy(
                     spoofLocationEnabled = enabled,
                     spoofLatitude = if (enabled) defaultCity.lat else existing.spoofLatitude,

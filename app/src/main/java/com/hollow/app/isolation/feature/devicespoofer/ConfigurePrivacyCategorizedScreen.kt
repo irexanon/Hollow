@@ -82,18 +82,18 @@ fun ConfigurePrivacyCategorizedScreen(
     BackHandler { onBack() }
 
     // Master Identity Spoofing State
-    var isSpoofEnabled by remember(appInfo.packageName) {
+    var isSpoofEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.isIdentitySpoofed)
     }
 
     // Independent Toggles: Phone Model, Device IDs & Network Spoof
-    var spoofModelEnabled by remember(appInfo.packageName) {
+    var spoofModelEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.isIdentitySpoofed && appInfo.spoofModel.isNotBlank())
     }
-    var spoofIdsEnabled by remember(appInfo.packageName) {
+    var spoofIdsEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.isIdentitySpoofed && (appInfo.spoofAndroidId.isNotBlank() || appInfo.spoofImei.isNotBlank()))
     }
-    var spoofNetworkEnabled by remember(appInfo.packageName) {
+    var spoofNetworkEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(
             appInfo.isIdentitySpoofed && (
                 appInfo.spoofNetworkType != "REAL" ||
@@ -106,118 +106,121 @@ fun ConfigurePrivacyCategorizedScreen(
     }
 
     // Hardware Model Preset & Properties
-    var selectedPreset by remember(appInfo.packageName) {
+    var selectedPreset by remember(appInfo.instanceKey) {
         mutableStateOf(
             if (appInfo.deviceProfilePreset == DeviceProfilePreset.REAL_HARDWARE)
                 DeviceProfilePreset.PIXEL_9_PRO
             else appInfo.deviceProfilePreset
         )
     }
-    var brand by remember(appInfo.packageName) {
+    var brand by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofBrand.ifBlank { selectedPreset.brand })
     }
-    var manufacturer by remember(appInfo.packageName) {
+    var manufacturer by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofManufacturer.ifBlank { selectedPreset.manufacturer })
     }
-    var model by remember(appInfo.packageName) {
+    var model by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofModel.ifBlank { selectedPreset.model })
     }
-    var device by remember(appInfo.packageName) {
+    var device by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofDevice.ifBlank { selectedPreset.device })
     }
 
     // Device Identifiers
-    var androidId by remember(appInfo.packageName) {
+    var androidId by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofAndroidId.ifBlank { IsolationRuleManager.generateAndroidId() })
     }
-    var imei by remember(appInfo.packageName) {
+    var imei by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofImei.ifBlank { IsolationRuleManager.generateLuhnImei() })
     }
-    var macAddress by remember(appInfo.packageName) {
+    var macAddress by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofMacAddress.ifBlank { IsolationRuleManager.generateMacAddress() })
     }
-    var serial by remember(appInfo.packageName) {
+    var serial by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofSerial.ifBlank { IsolationRuleManager.generateSerial() })
     }
-    var advertisingId by remember(appInfo.packageName) {
+    var advertisingId by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofAdvertisingId.ifBlank { UUID.randomUUID().toString() })
     }
 
     // Display & Browser Fingerprint
-    var spoofGpuFingerprint by remember(appInfo.packageName) {
+    var spoofGpuFingerprint by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofGpuFingerprint)
     }
-    var gpuVendor by remember(appInfo.packageName) {
+    var gpuVendor by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofGpuVendor.ifBlank { selectedPreset.glVendor })
     }
-    var gpuRenderer by remember(appInfo.packageName) {
+    var gpuRenderer by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofGpuRenderer.ifBlank { selectedPreset.glRenderer })
     }
-    var spoofCanvasNoise by remember(appInfo.packageName) {
+    var spoofCanvasNoise by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofCanvasNoise)
     }
-    var spoofWebRtc by remember(appInfo.packageName) {
+    var spoofWebRtc by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofWebRtc)
     }
 
     // App Shields
-    var hideRootAndXposed by remember(appInfo.packageName) {
+    var hideRootAndXposed by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.hideRootAndXposed)
     }
-    var hideAdbAndDevOptions by remember(appInfo.packageName) {
+    var hideAdbAndDevOptions by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.hideAdbAndDevOptions)
     }
-    var blockClipboardRead by remember(appInfo.packageName) {
+    var blockClipboardRead by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.blockClipboardRead)
     }
-    var preventScreenshots by remember(appInfo.packageName) {
+    var preventScreenshots by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.preventScreenshots)
     }
-    var fakeBatteryEnabled by remember(appInfo.packageName) {
+    var fakeBatteryEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.fakeBatteryEnabled)
     }
-    var fakeBatteryLevel by remember(appInfo.packageName) {
+    var fakeBatteryLevel by remember(appInfo.instanceKey) {
         mutableFloatStateOf(appInfo.fakeBatteryLevel.coerceIn(10, 100).toFloat())
     }
-    var anonymizeSensors by remember(appInfo.packageName) {
+    var anonymizeSensors by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.anonymizeSensors)
     }
 
     // Network & Wi-Fi Spoofing Suite
-    var spoofNetworkType by remember(appInfo.packageName) {
+    var spoofNetworkType by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofNetworkType.ifBlank { "REAL" })
     }
-    var spoofWifiSsid by remember(appInfo.packageName) {
+    var spoofWifiSsid by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofWifiSsid)
     }
-    var spoofWifiBssidValue by remember(appInfo.packageName) {
+    var spoofWifiBssidValue by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofWifiBssidValue)
     }
-    var spoofWifiRssi by remember(appInfo.packageName) {
+    var spoofWifiRssi by remember(appInfo.instanceKey) {
         mutableFloatStateOf(appInfo.spoofWifiRssi.toFloat().coerceIn(-90f, -35f))
     }
-    var spoofWifiLinkSpeed by remember(appInfo.packageName) {
+    var spoofWifiLinkSpeed by remember(appInfo.instanceKey) {
         mutableStateOf(if (appInfo.spoofWifiLinkSpeed > 0) appInfo.spoofWifiLinkSpeed else 866)
     }
-    var carrierName by remember(appInfo.packageName) {
+    var carrierName by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofCarrierName.ifBlank { realHw.carrierName.ifBlank { "T-Mobile" } })
     }
-    var simOperator by remember(appInfo.packageName) {
+    var simOperator by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofSimOperator.ifBlank { realHw.simOperator.ifBlank { "310260" } })
     }
-    var countryIso by remember(appInfo.packageName) {
+    var countryIso by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.spoofNetworkCountryIso.ifBlank { "us" })
     }
-    var blockCellTowerTracking by remember(appInfo.packageName) {
+    var blockCellTowerTracking by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.blockCellTowerTracking)
     }
-    var hideVpnAndProxy by remember(appInfo.packageName) {
+    var hideVpnAndProxy by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.hideVpnAndProxy)
     }
 
     // Emergency Lock
-    var deadmanSwitchEnabled by remember(appInfo.packageName) {
+    var deadmanSwitchEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.deadmanSwitchEnabled)
+    }
+    var hideCloneEnvironment by remember(appInfo.instanceKey) {
+        mutableStateOf(appInfo.hideCloneEnvironment)
     }
 
     val saveConfiguration = {
@@ -289,7 +292,8 @@ fun ConfigurePrivacyCategorizedScreen(
             spoofWifiRssi = spoofWifiRssi.toInt(),
             spoofWifiLinkSpeed = spoofWifiLinkSpeed,
             spoofNetworkCountryIso = if (spoofNetworkEnabled) countryIso.trim() else "us",
-            spoofNetworkOperatorNumeric = if (spoofNetworkEnabled) simOperator.trim() else ""
+            spoofNetworkOperatorNumeric = if (spoofNetworkEnabled) simOperator.trim() else "",
+            hideCloneEnvironment = hideCloneEnvironment
         )
         onBack()
     }
@@ -324,7 +328,7 @@ fun ConfigurePrivacyCategorizedScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84)
+                val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
                 if (iconBitmap != null) {
                     Image(
                         bitmap = iconBitmap,
@@ -345,8 +349,14 @@ fun ConfigurePrivacyCategorizedScreen(
                         overflow = TextOverflow.Ellipsis,
                         fontFamily = JakartaFontFamily
                     )
+                    val profileSuffix = when {
+                        appInfo.isHollowSandboxApp -> " • Sandbox (User ${appInfo.userId})"
+                        appInfo.isClonedApp -> " • Cloned (User ${appInfo.userId})"
+                        appInfo.isWorkProfileApp -> " • Work (User ${appInfo.userId})"
+                        else -> ""
+                    }
                     Text(
-                        text = appInfo.packageName,
+                        text = "${appInfo.packageName}$profileSuffix",
                         fontSize = 11.sp,
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
@@ -853,6 +863,17 @@ fun ConfigurePrivacyCategorizedScreen(
                     checked = hideRootAndXposed,
                     onCheckedChange = { hideRootAndXposed = it }
                 )
+            }
+            if (appInfo.userId > 0) {
+                item {
+                    NativeSwitchRow(
+                        title = "Hide Clone / Sandbox Environment",
+                        subtitle = "Spoof UserHandle.myUserId() as User 0 & mask Managed/Clone profile APIs",
+                        checked = hideCloneEnvironment,
+                        onCheckedChange = { hideCloneEnvironment = it },
+                        testTag = "switch_hide_clone_env"
+                    )
+                }
             }
             item {
                 NativeSwitchRow(

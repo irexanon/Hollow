@@ -136,7 +136,8 @@ object XrayIptablesManager {
         blockQuic: Boolean = true,
         proxyTethering: Boolean = false,
         disableIpv6: Boolean = false,
-        applyOemFix: Boolean = true
+        applyOemFix: Boolean = true,
+        targetInstanceUids: Set<Int> = emptySet()
     ): RoutingResult {
         if (!MountManager.isRootAvailable()) {
             Log.w(TAG, "Root privileges not available. Transparent proxying requires root.")
@@ -146,16 +147,24 @@ object XrayIptablesManager {
         val myUid = Process.myUid()
         val serverIps = resolveServerIps(serverHost)
 
-        // Resolve UIDs
+        // Resolve UIDs strictly per instance when targetInstanceUids is supplied
         val targetUids = mutableListOf<Int>()
-        val pm = context.packageManager
-        for (pkg in targetPackageNames) {
-            try {
-                val uid = pm.getPackageUid(pkg, 0)
+        if (targetInstanceUids.isNotEmpty()) {
+            for (uid in targetInstanceUids) {
                 if (uid != myUid && uid > 0) {
                     targetUids.add(uid)
                 }
-            } catch (_: Exception) {
+            }
+        } else {
+            val pm = context.packageManager
+            for (pkg in targetPackageNames) {
+                try {
+                    val uid = pm.getPackageUid(pkg, 0)
+                    if (uid != myUid && uid > 0) {
+                        targetUids.add(uid)
+                    }
+                } catch (_: Exception) {
+                }
             }
         }
 

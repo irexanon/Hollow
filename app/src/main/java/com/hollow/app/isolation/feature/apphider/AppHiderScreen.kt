@@ -104,7 +104,7 @@ import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
 
 private enum class AppHiderProfileTab {
-    MAIN, WORK, CLONED
+    MAIN, WORK, CLONED, SANDBOX
 }
 
 @Composable
@@ -130,9 +130,13 @@ fun AppHiderScreen(
         allApps.count { it.isClonedApp }
     }
 
+    val sandboxAppsCount = remember(allApps) {
+        allApps.count { it.isHollowSandboxApp }
+    }
+
     val mainStealthCount = remember(allApps) {
         allApps.count { app ->
-            !app.isWorkProfileApp && !app.isClonedApp && (
+            !app.isWorkProfileApp && !app.isClonedApp && !app.isHollowSandboxApp && (
                 (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
                     app.hideFromPlayStore
                 )
@@ -157,20 +161,32 @@ fun AppHiderScreen(
         }
     }
 
+    val sandboxStealthCount = remember(allApps) {
+        allApps.count { app ->
+            app.isHollowSandboxApp && (
+                (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
+                    app.hideFromPlayStore
+                )
+        }
+    }
+
     val effectiveProfileTab = when {
         selectedProfileTab == AppHiderProfileTab.WORK && workProfileAppsCount == 0 -> AppHiderProfileTab.MAIN
         selectedProfileTab == AppHiderProfileTab.CLONED && clonedAppsCount == 0 -> AppHiderProfileTab.MAIN
+        selectedProfileTab == AppHiderProfileTab.SANDBOX && sandboxAppsCount == 0 -> AppHiderProfileTab.MAIN
         else -> selectedProfileTab
     }
     val isWorkTabSelected = effectiveProfileTab == AppHiderProfileTab.WORK
     val isClonedTabSelected = effectiveProfileTab == AppHiderProfileTab.CLONED
+    val isSandboxTabSelected = effectiveProfileTab == AppHiderProfileTab.SANDBOX
 
     val activeStealthApps = remember(allApps, effectiveProfileTab) {
         allApps.filter { app ->
             val profileMatch = when (effectiveProfileTab) {
-                AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
+                AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp && !app.isHollowSandboxApp
                 AppHiderProfileTab.WORK -> app.isWorkProfileApp
                 AppHiderProfileTab.CLONED -> app.isClonedApp
+                AppHiderProfileTab.SANDBOX -> app.isHollowSandboxApp
             }
             profileMatch && (
                 (app.isHiddenOrDisguised && app.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
@@ -190,9 +206,10 @@ fun AppHiderScreen(
         val base = if (showAllAppsMode) {
             allApps.filter { app ->
                 val profileMatch = when (effectiveProfileTab) {
-                    AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp
+                    AppHiderProfileTab.MAIN -> !app.isWorkProfileApp && !app.isClonedApp && !app.isHollowSandboxApp
                     AppHiderProfileTab.WORK -> app.isWorkProfileApp
                     AppHiderProfileTab.CLONED -> app.isClonedApp
+                    AppHiderProfileTab.SANDBOX -> app.isHollowSandboxApp
                 }
                 val sysMatch = includeSystemApps || !app.isSystemApp
                 profileMatch && sysMatch
@@ -332,8 +349,8 @@ fun AppHiderScreen(
             }
         }
 
-        // Only show Profile Pills row when Work Profile or Cloned apps are active on the device
-        if (workProfileAppsCount > 0 || clonedAppsCount > 0) {
+        // Only show Profile Pills row when Work Profile, Cloned, or Hollow Sandbox apps are active on the device
+        if (workProfileAppsCount > 0 || clonedAppsCount > 0 || sandboxAppsCount > 0) {
             Spacer(modifier = Modifier.height(8.dp))
 
             Row(
@@ -352,7 +369,7 @@ fun AppHiderScreen(
                         ) {
                             Text(
                                 text = if (mainStealthCount > 0) "Main ($mainStealthCount)" else "Main",
-                                fontSize = 13.sp,
+                                fontSize = 12.5.sp,
                                 fontWeight = FontWeight.SemiBold,
                                 maxLines = 1,
                                 fontFamily = JakartaFontFamily
@@ -379,7 +396,7 @@ fun AppHiderScreen(
                             ) {
                                 Text(
                                     text = if (workStealthCount > 0) "Work ($workStealthCount)" else "Work",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     fontFamily = JakartaFontFamily
@@ -407,7 +424,7 @@ fun AppHiderScreen(
                             ) {
                                 Text(
                                     text = if (clonedStealthCount > 0) "Cloned ($clonedStealthCount)" else "Cloned",
-                                    fontSize = 13.sp,
+                                    fontSize = 12.5.sp,
                                     fontWeight = FontWeight.SemiBold,
                                     maxLines = 1,
                                     fontFamily = JakartaFontFamily
@@ -424,6 +441,34 @@ fun AppHiderScreen(
                             .testTag("pill_tab_cloned")
                     )
                 }
+                if (sandboxAppsCount > 0) {
+                    FilterChip(
+                        selected = effectiveProfileTab == AppHiderProfileTab.SANDBOX,
+                        onClick = { selectedProfileTab = AppHiderProfileTab.SANDBOX },
+                        label = {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.fillMaxWidth()
+                            ) {
+                                Text(
+                                    text = if (sandboxStealthCount > 0) "Sandbox ($sandboxStealthCount)" else "Sandbox",
+                                    fontSize = 12.5.sp,
+                                    fontWeight = FontWeight.SemiBold,
+                                    maxLines = 1,
+                                    fontFamily = JakartaFontFamily
+                                )
+                            }
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.primaryContainer,
+                            selectedLabelColor = scheme.onPrimaryContainer
+                        ),
+                        modifier = Modifier
+                            .weight(1f)
+                            .testTag("pill_tab_sandbox")
+                    )
+                }
             }
         }
 
@@ -438,6 +483,7 @@ fun AppHiderScreen(
                         text = when (effectiveProfileTab) {
                             AppHiderProfileTab.WORK -> "Search work apps..."
                             AppHiderProfileTab.CLONED -> "Search cloned apps..."
+                            AppHiderProfileTab.SANDBOX -> "Search sandbox apps..."
                             AppHiderProfileTab.MAIN -> "Search apps..."
                         },
                         color = scheme.onSurfaceVariant,
@@ -591,6 +637,8 @@ fun AppHiderScreen(
                                     isWorkTabSelected -> "No hidden or disguised Work apps yet"
                                     isClonedTabSelected && showAllAppsMode -> "No Cloned apps detected"
                                     isClonedTabSelected -> "No hidden or disguised Cloned apps yet"
+                                    isSandboxTabSelected && showAllAppsMode -> "No Hollow Sandbox apps cloned yet"
+                                    isSandboxTabSelected -> "No hidden or disguised Sandbox apps yet"
                                     else -> "No hidden or disguised apps yet"
                                 },
                                 fontSize = 16.sp,
@@ -603,6 +651,7 @@ fun AppHiderScreen(
                                 text = when {
                                     isWorkTabSelected -> "Hide or disguise Island / Work Profile apps above, or strip their Work badge and launcher tab."
                                     isClonedTabSelected -> "Hide or disguise phone Cloned / Parallel / Dual apps above, or strip their clone badge."
+                                    isSandboxTabSelected -> "Configure launcher stealth, Play Store hiding, and disguise for apps inside Hollow Sandbox slots."
                                     else -> "Hide apps from launchers & Play Store, or spoof their name & custom icon in Launcher and Settings."
                                 },
                                 fontSize = 12.sp,
@@ -625,6 +674,7 @@ fun AppHiderScreen(
                                         text = when {
                                             isWorkTabSelected -> "Select Work Apps to Hide / Disguise"
                                             isClonedTabSelected -> "Select Cloned Apps to Hide / Disguise"
+                                            isSandboxTabSelected -> "Select Sandbox Apps to Hide / Disguise"
                                             else -> "Select Apps to Hide / Disguise"
                                         },
                                         fontFamily = JakartaFontFamily
@@ -635,7 +685,7 @@ fun AppHiderScreen(
                     }
                 }
             } else {
-                items(displayedApps, key = { "${it.packageName}_${it.userId}_${it.isClonedApp}_${it.isWorkProfileApp}" }) { appInfo ->
+                items(displayedApps, key = { it.instanceKey }) { appInfo ->
                     StealthAppCard(
                         appInfo = appInfo,
                         onConfigure = { selectedAppForStealth = appInfo },
@@ -698,10 +748,10 @@ private fun StealthAppCard(
                 .fillMaxWidth()
                 .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
-            val customPreviewBitmap: ImageBitmap? = remember(appInfo.customIconBase64) {
+            val customPreviewBitmap: ImageBitmap? = remember(appInfo.instanceKey, appInfo.customIconBase64) {
                 decodeBase64ToImageBitmap(appInfo.customIconBase64)
             }
-            val iconBitmap = remember(appInfo.packageName, appInfo.icon) {
+            val iconBitmap = remember(appInfo.instanceKey, appInfo.icon) {
                 try {
                     appInfo.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap()
                 } catch (_: Exception) {
@@ -757,7 +807,7 @@ private fun StealthAppCard(
                         fontFamily = JakartaFontFamily,
                         modifier = Modifier.weight(1f, fill = false)
                     )
-                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp) {
+                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isHollowSandboxApp) {
                         Box(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
@@ -765,7 +815,11 @@ private fun StealthAppCard(
                                 .padding(horizontal = 6.dp, vertical = 2.dp)
                         ) {
                             Text(
-                                text = if (appInfo.isClonedApp) "CLONED" else "WORK",
+                                text = when {
+                                    appInfo.isHollowSandboxApp -> "SANDBOX"
+                                    appInfo.isClonedApp -> "CLONED"
+                                    else -> "WORK"
+                                },
                                 fontSize = 9.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onTertiaryContainer,
@@ -775,7 +829,9 @@ private fun StealthAppCard(
                     }
                 }
                 val statusSummary = buildString {
-                    if (appInfo.isWorkProfileApp) {
+                    if (appInfo.isHollowSandboxApp) {
+                        append("Hollow Sandbox (User ${appInfo.userId}) • ")
+                    } else if (appInfo.isWorkProfileApp) {
                         append("Island/Work (User ${appInfo.userId}) • ")
                     } else if (appInfo.isClonedApp) {
                         append("Cloned App (User ${appInfo.userId}) • ")
@@ -816,7 +872,7 @@ private fun StealthAppCard(
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .padding(end = 6.dp)
-                        .testTag("btn_launch_${appInfo.packageName}")
+                        .testTag("btn_launch_${appInfo.instanceKey}")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.OpenInNew,
@@ -948,7 +1004,7 @@ private fun AppStealthConfigDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val iconBitmap = remember(appInfo.packageName, appInfo.icon) {
+                val iconBitmap = remember(appInfo.instanceKey, appInfo.icon) {
                     try {
                         appInfo.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap()
                     } catch (_: Exception) {
@@ -992,6 +1048,7 @@ private fun AppStealthConfigDialog(
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     val profileTag = when {
+                        appInfo.isHollowSandboxApp -> " • Hollow Sandbox (User ${appInfo.userId})"
                         appInfo.isWorkProfileApp -> " • Work Profile"
                         appInfo.isClonedApp -> " • Cloned App"
                         else -> ""
@@ -1270,12 +1327,15 @@ private fun AppStealthConfigDialog(
                                     )
                                     Spacer(modifier = Modifier.height(6.dp))
                                     val donorCandidates = remember(allInstalledApps, donorSearch) {
-                                        allInstalledApps.filter {
-                                            it.packageName != appInfo.packageName &&
+                                        allInstalledApps
+                                            .filter {
+                                                it.packageName != appInfo.packageName &&
                                                     (donorSearch.isBlank() ||
-                                                            it.appName.contains(donorSearch, ignoreCase = true) ||
-                                                            it.packageName.contains(donorSearch, ignoreCase = true))
-                                        }.take(25)
+                                                        it.appName.contains(donorSearch, ignoreCase = true) ||
+                                                        it.packageName.contains(donorSearch, ignoreCase = true))
+                                            }
+                                            .distinctBy { it.packageName }
+                                            .take(25)
                                     }
                                     LazyColumn(
                                         modifier = Modifier
@@ -1299,7 +1359,7 @@ private fun AppStealthConfigDialog(
                                                     }
                                                     .padding(6.dp)
                                             ) {
-                                                val bmp = remember(candidate.packageName, candidate.icon) {
+                                                val bmp = remember(candidate.instanceKey, candidate.icon) {
                                                     try {
                                                         candidate.icon?.toBitmap(64, 64)?.asImageBitmap()
                                                     } catch (_: Exception) {

@@ -82,6 +82,18 @@ object SystemStealthHook {
     @Volatile
     private var cachedClonedUserIds: Set<Int> = emptySet()
 
+    @Volatile
+    private var cachedSandboxUserIds: Set<Int> = emptySet()
+
+    private fun lookupRule(
+        rules: Map<String, IsolationRuleManager.StealthRule>,
+        pkg: String?,
+        userId: Int
+    ): IsolationRuleManager.StealthRule? {
+        if (pkg.isNullOrBlank()) return null
+        return rules[IsolationRuleManager.instanceKey(pkg, userId)]
+    }
+
     private fun extractUserId(user: Any?): Int {
         if (user == null) return 0
         if (user is android.os.UserHandle) {
@@ -97,6 +109,7 @@ object SystemStealthHook {
 
     private fun isWorkProfileUser(userId: Int, context: Context? = null): Boolean {
         if (userId <= 0) return false
+        if (cachedSandboxUserIds.contains(userId)) return false
         if (cachedWorkUserIds.contains(userId)) return true
         if (cachedClonedUserIds.contains(userId)) return false
         if (context != null) {
@@ -113,6 +126,7 @@ object SystemStealthHook {
 
     private fun isClonedProfileUser(userId: Int, context: Context? = null): Boolean {
         if (userId <= 0) return false
+        if (cachedSandboxUserIds.contains(userId)) return false
         if (cachedClonedUserIds.contains(userId)) return true
         if (cachedWorkUserIds.contains(userId)) return false
         if (context != null) {
@@ -370,16 +384,14 @@ object SystemStealthHook {
             cachedRemoveWorkBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_WORK_BADGE, true)
             cachedRemoveClonedBadge = prefs.getBoolean(IsolationRuleManager.KEY_REMOVE_CLONED_BADGE, true)
             val workUidsStr = prefs.getString(IsolationRuleManager.KEY_WORK_USER_IDS, "") ?: ""
-            if (workUidsStr.isNotBlank()) {
-                cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-            }
+            cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
             val cloneUidsStr = prefs.getString(IsolationRuleManager.KEY_CLONED_USER_IDS, "") ?: ""
-            if (cloneUidsStr.isNotBlank()) {
-                cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-            }
+            cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+            val sandboxUidsStr = prefs.getString(IsolationRuleManager.KEY_SANDBOX_USER_IDS, "") ?: ""
+            cachedSandboxUserIds = sandboxUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
             if (raw != null) {
-                val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
-                    prefs.getString(IsolationRuleManager.customIconKey(pkg), null)
+                val parsed = IsolationRuleManager.parseStealthTable(raw) { key ->
+                    prefs.getString(IsolationRuleManager.customIconKey(key), null)
                 }
                 updateCachesWithRules(parsed)
                 hasLoadedInitialRules.set(true)
@@ -434,17 +446,15 @@ object SystemStealthHook {
                 cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
                 cachedRemoveClonedBadge = bundle.getBoolean("removeClonedProfileBadge", true)
                 val workUidsStr = bundle.getString("workUserIds", "") ?: ""
-                if (workUidsStr.isNotBlank()) {
-                    cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                }
+                cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
                 val cloneUidsStr = bundle.getString("clonedUserIds", "") ?: ""
-                if (cloneUidsStr.isNotBlank()) {
-                    cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                }
+                cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                val sandboxUidsStr = bundle.getString("sandboxUserIds", "") ?: ""
+                cachedSandboxUserIds = sandboxUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
                 val iconsBundle = bundle.getBundle("customIcons")
                 if (raw != null) {
-                    val parsed = IsolationRuleManager.parseStealthTable(raw) { pkg ->
-                        iconsBundle?.getString(pkg)
+                    val parsed = IsolationRuleManager.parseStealthTable(raw) { key ->
+                        iconsBundle?.getString(key)
                     }
                     updateCachesWithRules(parsed)
                     hasLoadedInitialRules.set(true)
@@ -545,9 +555,9 @@ object SystemStealthHook {
         rule: IsolationRuleManager.StealthRule,
         userId: Int = 0
     ): Boolean {
-        // Only spoof for main profile (userId 0)
-        if (userId != 0) return false
-        
+        // Strictly match the configured user profile (no cross-profile inheritance)
+        if (rule.userId != userId) return false
+
         // Never spoof an app to itself
         if (currentPkg == rule.packageName || currentPkg == MODULE_PKG) return false
         if (rule.visibilityMode != LauncherVisibilityMode.DISGUISED) return false
@@ -692,14 +702,15 @@ object SystemStealthHook {
                         val filtered = list.filter { item ->
                             val info = item as? LauncherActivityInfo ?: return@filter true
                             val targetPkg = info.componentName?.packageName ?: return@filter true
+                            val userId = extractUserId(info.user)
                             try {
                                 val ai = XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
                                     ?: XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
                                 if (ai != null) {
                                     recordPackageIconRes(targetPkg, ai.icon, ai.logo)
                                     recordAppInfoIcons(ai.applicationInfo)
-                                    val rule = rules[targetPkg]
-                                    if (rule != null && shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                                    val rule = lookupRule(rules, targetPkg, userId)
+                                    if (rule != null && shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                         ai.nonLocalizedLabel = rule.customLabel
                                         ai.labelRes = 0
                                         ai.applicationInfo?.let { appInfo ->
@@ -711,8 +722,8 @@ object SystemStealthHook {
                             } catch (_: Throwable) {}
 
                             if (targetPkg == currentPkg) return@filter true
-                            val rule = rules[targetPkg]
-                            if (currentPkg == PLAY_STORE_PKG && rule?.hideFromPlayStore == true) {
+                            val rule = lookupRule(rules, targetPkg, userId)
+                            if (currentPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                                 return@filter false
                             }
                             rule?.visibilityMode != LauncherVisibilityMode.HIDDEN
@@ -735,14 +746,15 @@ object SystemStealthHook {
                         if (rules.isEmpty()) return
                         val info = param.result as? LauncherActivityInfo ?: return
                         val targetPkg = info.componentName?.packageName ?: return
-                        val rule = rules[targetPkg] ?: return
+                        val userId = extractUserId(info.user)
+                        val rule = lookupRule(rules, targetPkg, userId) ?: return
                         try {
                             val ai = XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
                                 ?: XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
                             if (ai != null) {
                                 recordPackageIconRes(targetPkg, ai.icon, ai.logo)
                                 recordAppInfoIcons(ai.applicationInfo)
-                                if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                                if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                     ai.nonLocalizedLabel = rule.customLabel
                                     ai.labelRes = 0
                                     ai.applicationInfo?.let { appInfo ->
@@ -768,8 +780,13 @@ object SystemStealthHook {
                         val appInfo = param.result as? ApplicationInfo ?: return
                         val targetPkg = appInfo.packageName ?: return
                         recordAppInfoIcons(appInfo)
-                        val rule = rules[targetPkg] ?: return
-                        if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                        val userId = if (appInfo.uid > 0) {
+                            appInfo.uid / 100_000
+                        } else {
+                            extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
+                        }
+                        val rule = lookupRule(rules, targetPkg, userId) ?: return
+                        if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             appInfo.nonLocalizedLabel = rule.customLabel
                             appInfo.labelRes = 0
                         }
@@ -820,12 +837,14 @@ object SystemStealthHook {
                                 recordAppInfoIcons(ai.applicationInfo)
                             }
                             if (targetPkg == currentPkg) return@filter true
-                            val rule = rules[targetPkg]
-                            if (currentPkg == PLAY_STORE_PKG && rule?.hideFromPlayStore == true) {
+                            val riUid = ri.activityInfo?.applicationInfo?.uid ?: -1
+                            val userId = if (riUid > 0) riUid / 100_000 else (Process.myUid() / 100_000)
+                            val rule = lookupRule(rules, targetPkg, userId)
+                            if (currentPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                                 return@filter false
                             }
                             if (rule != null &&
-                                shouldSpoofInCurrentClient(currentPkg, rule) &&
+                                shouldSpoofInCurrentClient(currentPkg, rule, userId) &&
                                 rule.customLabel.isNotBlank()
                             ) {
                                 applyDisguiseToResolveInfo(ri, rule, false)
@@ -850,8 +869,9 @@ object SystemStealthHook {
                         is ApplicationInfo -> {
                             val targetPkg = res.packageName ?: return
                             recordAppInfoIcons(res)
-                            val rule = rules[targetPkg] ?: return
-                            if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                            val userId = if (res.uid > 0) res.uid / 100_000 else 0
+                            val rule = lookupRule(rules, targetPkg, userId) ?: return
+                            if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.nonLocalizedLabel = rule.customLabel
                                 res.labelRes = 0
                             }
@@ -860,8 +880,10 @@ object SystemStealthHook {
                             val targetPkg = res.packageName ?: return
                             recordPackageIconRes(targetPkg, res.icon, res.logo)
                             recordAppInfoIcons(res.applicationInfo)
-                            val rule = rules[targetPkg] ?: return
-                            if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                            val uid = res.applicationInfo?.uid ?: -1
+                            val userId = if (uid > 0) uid / 100_000 else 0
+                            val rule = lookupRule(rules, targetPkg, userId) ?: return
+                            if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.nonLocalizedLabel = rule.customLabel
                                 res.labelRes = 0
                                 res.applicationInfo?.let { ai ->
@@ -873,10 +895,10 @@ object SystemStealthHook {
                         is PackageInfo -> {
                             val targetPkg = res.packageName ?: return
                             recordAppInfoIcons(res.applicationInfo)
-                            val rule = rules[targetPkg] ?: return
-                            // CRITICAL: Never mutate PackageInfo.lastUpdateTime! Tools like SnapEnhance
-                            // and Telegram/NagramX/AyuGram validate caches against lastUpdateTime.
-                            if (shouldSpoofInCurrentClient(currentPkg, rule) && rule.customLabel.isNotBlank()) {
+                            val uid = res.applicationInfo?.uid ?: -1
+                            val userId = if (uid > 0) uid / 100_000 else 0
+                            val rule = lookupRule(rules, targetPkg, userId) ?: return
+                            if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.applicationInfo?.let { ai ->
                                     ai.nonLocalizedLabel = rule.customLabel
                                     ai.labelRes = 0
@@ -901,15 +923,17 @@ object SystemStealthHook {
                         override fun afterHookedMethod(param: MethodHookParam) {
                             val resObj = param.result as? Resources ?: return
                             val firstArg = param.args.firstOrNull() ?: return
-                            val targetPkg = when (firstArg) {
+                            val instKey = when (firstArg) {
                                 is ApplicationInfo -> {
                                     recordAppInfoIcons(firstArg)
-                                    firstArg.packageName
+                                    val pkg = firstArg.packageName ?: return
+                                    val uid = if (firstArg.uid > 0) firstArg.uid / 100_000 else (Process.myUid() / 100_000)
+                                    IsolationRuleManager.instanceKey(pkg, uid)
                                 }
-                                is String -> firstArg
+                                is String -> IsolationRuleManager.instanceKey(firstArg, Process.myUid() / 100_000)
                                 else -> null
                             } ?: return
-                            resourcesToPkgMap[System.identityHashCode(resObj)] = targetPkg
+                            resourcesToPkgMap[System.identityHashCode(resObj)] = instKey
                         }
                     }
                 )
@@ -928,7 +952,7 @@ object SystemStealthHook {
                         val info = param.thisObject as? LauncherActivityInfo ?: return
                         val targetPkg = info.componentName?.packageName ?: return
                         val userId = extractUserId(info.user)
-                        val rule = rules[targetPkg] ?: return
+                        val rule = lookupRule(rules, targetPkg, userId) ?: return
                         if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
                         }
@@ -949,9 +973,13 @@ object SystemStealthHook {
                         val item = param.thisObject as? PackageItemInfo ?: return
                         val targetPkg = item.packageName ?: return
                         recordPackageIconRes(targetPkg, item.icon, item.logo)
-                        val rule = rules[targetPkg] ?: return
-                        // Note: For loadLabel, we don't have easy access to userId. Defaulting to 0 is safe as it's the main profile.
-                        if (shouldSpoofInCurrentClient(currentPkg, rule, 0) && rule.customLabel.isNotBlank()) {
+                        val userId = when (item) {
+                            is ApplicationInfo -> if (item.uid > 0) item.uid / 100_000 else 0
+                            is android.content.pm.ComponentInfo -> item.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                            else -> 0
+                        }
+                        val rule = lookupRule(rules, targetPkg, userId) ?: return
+                        if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
                         }
                     }
@@ -971,9 +999,9 @@ object SystemStealthHook {
                             val appInfo = param.args.firstOrNull() as? ApplicationInfo ?: return
                             val targetPkg = appInfo.packageName ?: return
                             recordAppInfoIcons(appInfo)
-                            val rule = rules[targetPkg] ?: return
-                            // Defaulting userId to 0 for getApplicationLabel
-                            if (shouldSpoofInCurrentClient(currentPkg, rule, 0) && rule.customLabel.isNotBlank()) {
+                            val userId = if (appInfo.uid > 0) appInfo.uid / 100_000 else 0
+                            val rule = lookupRule(rules, targetPkg, userId) ?: return
+                            if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 param.result = rule.customLabel
                             }
                         }
@@ -1001,13 +1029,21 @@ object SystemStealthHook {
                         is Intent -> firstArg.`package` ?: firstArg.component?.packageName
                         else -> null
                     } ?: return
-                    val rule = rules[targetPkg] ?: return
-                    // Defaulting userId to 0
-                    if (!shouldSpoofInCurrentClient(currentPkg, rule, 0)) return
+                    var userId = when (firstArg) {
+                        is ApplicationInfo -> if (firstArg.uid > 0) firstArg.uid / 100_000 else 0
+                        is android.content.pm.ComponentInfo -> firstArg.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                        else -> 0
+                    }
+                    if (param.method.name == "getDrawable" && param.args.size >= 3) {
+                        val ai = param.args[2] as? ApplicationInfo
+                        if (ai != null && ai.uid > 0) {
+                            userId = ai.uid / 100_000
+                        }
+                    }
+                    val rule = lookupRule(rules, targetPkg, userId) ?: return
+                    if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
                     if (rule.customIconBase64.isBlank()) return
 
-                    // For getDrawable(String packageName, int resId, ApplicationInfo appInfo), only intercept
-                    // when loading the app's icon resource (not arbitrary internal UI drawables inside the app itself)
                     if (param.method.name == "getDrawable" && param.args.size >= 3) {
                         if (targetPkg == currentPkg) return
                         val resId = param.args[1] as? Int ?: 0
@@ -1114,9 +1150,15 @@ object SystemStealthHook {
                     is ApplicationInfo -> obj.packageName
                     else -> null
                 } ?: return
-                val rule = rules[targetPkg]
+                val userId = when (obj) {
+                    is LauncherActivityInfo -> extractUserId(try { obj.user } catch (_: Throwable) { null })
+                    is android.content.pm.ComponentInfo -> obj.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                    is ApplicationInfo -> if (obj.uid > 0) obj.uid / 100_000 else 0
+                    else -> 0
+                }
+                val rule = lookupRule(rules, targetPkg, userId)
                 if (rule != null &&
-                    shouldSpoofInCurrentClient(currentPkg, rule) &&
+                    shouldSpoofInCurrentClient(currentPkg, rule, userId) &&
                     rule.customIconBase64.isNotBlank()
                 ) {
                     param.result = resolveDisguiseDrawable(rule)
@@ -1125,8 +1167,6 @@ object SystemStealthHook {
                 // If getBadgedIcon is called on a Work Profile or Cloned app and corresponding badge removal is enabled,
                 // return getIcon(density) directly so the badge is never drawn!
                 if (param.method.name == "getBadgedIcon" && obj is LauncherActivityInfo) {
-                    val user = try { obj.user } catch (_: Throwable) { null }
-                    val userId = extractUserId(user)
                     if (userId > 0) {
                         val isWork = isWorkProfileUser(userId)
                         val isClone = isClonedProfileUser(userId)
@@ -1159,7 +1199,8 @@ object SystemStealthHook {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (isInResDrawableHook.get() == true) return
                 val resObj = param.thisObject as? Resources ?: return
-                val targetPkg = resourcesToPkgMap[System.identityHashCode(resObj)] ?: return
+                val instKey = resourcesToPkgMap[System.identityHashCode(resObj)] ?: return
+                val (targetPkg, userId) = IsolationRuleManager.splitInstanceKey(instKey)
                 if (targetPkg == currentPkg) return
                 val resId = param.args.firstOrNull() as? Int ?: return
                 if (resId == 0) return
@@ -1167,8 +1208,8 @@ object SystemStealthHook {
                 if (knownSet != null && !knownSet.contains(resId)) return
 
                 val rules = getStealthRules(xSharedPrefs)
-                val rule = rules[targetPkg] ?: return
-                if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
+                val rule = rules[instKey] ?: return
+                if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
                 if (rule.customIconBase64.isBlank()) return
 
                 isInResDrawableHook.set(true)
@@ -1208,8 +1249,13 @@ object SystemStealthHook {
                                 else -> null
                             } ?: return
                             if (targetPkg == currentPkg) return
-                            val rule = rules[targetPkg] ?: return
-                            if (!shouldSpoofInCurrentClient(currentPkg, rule)) return
+                            val userId = when (firstArg) {
+                                is ActivityInfo -> firstArg.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                                is LauncherActivityInfo -> extractUserId(try { firstArg.user } catch (_: Throwable) { null })
+                                else -> 0
+                            }
+                            val rule = lookupRule(rules, targetPkg, userId) ?: return
+                            if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
                             if (rule.customIconBase64.isBlank()) return
                             param.result = resolveDisguiseDrawable(rule)
                         }
@@ -1224,11 +1270,13 @@ object SystemStealthHook {
 
     private fun isHiddenInPlayStore(
         pkg: String?,
-        rules: Map<String, IsolationRuleManager.StealthRule>
+        rules: Map<String, IsolationRuleManager.StealthRule>,
+        userId: Int = Process.myUid() / 100_000
     ): Boolean {
         if (pkg.isNullOrBlank()) return false
-        if (fakeUninstalledPackages.contains(pkg)) return true
-        return rules[pkg]?.hideFromPlayStore == true
+        val instKey = IsolationRuleManager.instanceKey(pkg, userId)
+        if (fakeUninstalledPackages.contains(instKey)) return true
+        return rules[instKey]?.hideFromPlayStore == true
     }
 
     private fun dispatchFakeUninstallSuccess(
@@ -1313,6 +1361,7 @@ object SystemStealthHook {
             lpparam.classLoader
         )
 
+        val storeUserId = Process.myUid() / 100_000
         if (apmClass != null) {
             try {
                 XposedBridge.hookAllMethods(
@@ -1325,7 +1374,8 @@ object SystemStealthHook {
                             val list = param.result as? List<*> ?: return
                             val filtered = list.filter { item ->
                                 val pkgInfo = item as? PackageInfo ?: return@filter true
-                                !isHiddenInPlayStore(pkgInfo.packageName, rules)
+                                val uid = pkgInfo.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else storeUserId } ?: storeUserId
+                                !isHiddenInPlayStore(pkgInfo.packageName, rules, uid)
                             }
                             if (filtered.size != list.size) {
                                 param.result = ArrayList(filtered)
@@ -1346,7 +1396,8 @@ object SystemStealthHook {
                             val list = param.result as? List<*> ?: return
                             val filtered = list.filter { item ->
                                 val appInfo = item as? ApplicationInfo ?: return@filter true
-                                !isHiddenInPlayStore(appInfo.packageName, rules)
+                                val uid = if (appInfo.uid > 0) appInfo.uid / 100_000 else storeUserId
+                                !isHiddenInPlayStore(appInfo.packageName, rules, uid)
                             }
                             if (filtered.size != list.size) {
                                 param.result = ArrayList(filtered)
@@ -1356,14 +1407,12 @@ object SystemStealthHook {
                 )
             } catch (_: Throwable) {}
 
-            // Intercepts getPackageInfo(String, ...), getPackageInfo(VersionedPackage, ...),
-            // getApplicationInfo, getPackageUid, getInstallSourceInfo, getInstallerPackageName
             val notFoundHook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val rules = getStealthRules(xSharedPrefs)
                     if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                     val pkg = extractPkgFromArgs(param.args) ?: return
-                    if (isHiddenInPlayStore(pkg, rules)) {
+                    if (isHiddenInPlayStore(pkg, rules, storeUserId)) {
                         param.throwable = PackageManager.NameNotFoundException(pkg)
                     }
                 }
@@ -1388,7 +1437,7 @@ object SystemStealthHook {
                     val rules = getStealthRules(xSharedPrefs)
                     if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                     val pkg = extractPkgFromArgs(param.args) ?: return
-                    if (isHiddenInPlayStore(pkg, rules)) {
+                    if (isHiddenInPlayStore(pkg, rules, storeUserId)) {
                         param.result = null
                     }
                 }
@@ -1408,8 +1457,8 @@ object SystemStealthHook {
                     val rules = getStealthRules(xSharedPrefs)
                     if (rules.isEmpty()) return
                     val pkg = extractPkgFromArgs(param.args) ?: return
-                    if (rules.containsKey(pkg)) {
-                        fakeUninstalledPackages.add(pkg)
+                    if (lookupRule(rules, pkg, storeUserId) != null) {
+                        fakeUninstalledPackages.add(IsolationRuleManager.instanceKey(pkg, storeUserId))
                         dispatchFakeUninstallSuccess(param.args, pkg)
                         param.result = null
                     }
@@ -1422,8 +1471,7 @@ object SystemStealthHook {
             }
         }
 
-        // Intercept PackageInstaller.uninstall / uninstallExistingPackage in Play Store so clicking
-        // "Uninstall" plays the uninstall animation and switches to "Install" without actually uninstalling!
+        // Intercept PackageInstaller.uninstall / uninstallExistingPackage in Play Store
         val packageInstallerClasses = listOf(
             "android.content.pm.PackageInstaller",
             "android.app.PackageInstaller"
@@ -1436,8 +1484,8 @@ object SystemStealthHook {
                         val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty()) return
                         val pkg = extractPkgFromArgs(param.args) ?: return
-                        if (rules.containsKey(pkg)) {
-                            fakeUninstalledPackages.add(pkg)
+                        if (lookupRule(rules, pkg, storeUserId) != null) {
+                            fakeUninstalledPackages.add(IsolationRuleManager.instanceKey(pkg, storeUserId))
                             dispatchFakeUninstallSuccess(param.args, pkg)
                             param.result = null
                         }
@@ -1521,13 +1569,15 @@ object SystemStealthHook {
                         val allowDonorResourceSwap = shouldAllowDonorSwapInSystemServer(callingAppId, -1) &&
                                 callingPkg != "com.android.systemui"
 
+                        val reqUserId = extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
                         val rawResult = param.result ?: return
                         if (rawResult is List<*>) {
                             param.result = filterAndDisguiseLauncherItems(
                                 rawResult,
                                 callingPkg,
                                 rules,
-                                allowDonorResourceSwap
+                                allowDonorResourceSwap,
+                                reqUserId
                             )
                         } else if (rawResult.javaClass.name == "android.content.pm.ParceledListSlice") {
                             try {
@@ -1536,7 +1586,8 @@ object SystemStealthHook {
                                     list,
                                     callingPkg,
                                     rules,
-                                    allowDonorResourceSwap
+                                    allowDonorResourceSwap,
+                                    reqUserId
                                 )
                                 param.result = XposedHelpers.newInstance(rawResult.javaClass, modified)
                             } catch (_: Throwable) {}
@@ -1638,7 +1689,9 @@ object SystemStealthHook {
                     }
                     val targetPkg = activityInfo?.packageName ?: return
                     if (targetPkg == callingPkg) return
-                    val rule = rules[targetPkg] ?: return
+                    val targetUid = activityInfo.applicationInfo?.uid ?: -1
+                    val userId = if (targetUid > 0) targetUid / 100_000 else extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
+                    val rule = lookupRule(rules, targetPkg, userId) ?: return
                     if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                         param.result = null
                         return
@@ -1800,13 +1853,29 @@ object SystemStealthHook {
                 }
             )
         } catch (_: Throwable) {}
+
+        try {
+            XposedBridge.hookAllMethods(
+                umsCls,
+                "getMaxSupportedUsers",
+                object : XC_MethodHook() {
+                    override fun afterHookedMethod(param: MethodHookParam) {
+                        val orig = (param.result as? Number)?.toInt() ?: 4
+                        if (orig < 32) {
+                            param.result = 32
+                        }
+                    }
+                }
+            )
+        } catch (_: Throwable) {}
     }
 
     private fun filterAndDisguiseLauncherItems(
         items: List<*>,
         callingPkg: String?,
         rules: Map<String, IsolationRuleManager.StealthRule>,
-        allowDonorResourceSwap: Boolean
+        allowDonorResourceSwap: Boolean,
+        defaultUserId: Int = 0
     ): List<Any?> {
         val out = ArrayList<Any?>(items.size)
         for (item in items) {
@@ -1823,10 +1892,12 @@ object SystemStealthHook {
             }
             val targetPkg = activityInfo?.packageName
             if (targetPkg != null && targetPkg != callingPkg) {
-                if (callingPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules)) {
+                val targetUid = activityInfo?.applicationInfo?.uid ?: -1
+                val userId = if (targetUid > 0) targetUid / 100_000 else defaultUserId
+                if (callingPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                     continue
                 }
-                val rule = rules[targetPkg]
+                val rule = lookupRule(rules, targetPkg, userId)
                 if (rule != null) {
                     if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                         continue
@@ -1969,16 +2040,18 @@ object SystemStealthHook {
                                         out.add(ri)
                                         continue
                                     }
-                                    val targetAppId = (ri.activityInfo?.applicationInfo?.uid ?: -1) % 100_000
+                                    val targetUid = ri.activityInfo?.applicationInfo?.uid ?: -1
+                                    val targetUserId = if (targetUid >= 0) targetUid / 100_000 else 0
+                                    val targetAppId = if (targetUid > 0) targetUid % 100_000 else -1
                                     if (targetAppId > 0 && targetAppId == callingAppId) {
                                         out.add(ri)
                                         continue
                                     }
-                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(targetPkg, rules)) {
+                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(targetPkg, rules, targetUserId)) {
                                         modified = true
                                         continue
                                     }
-                                    val rule = rules[targetPkg]
+                                    val rule = lookupRule(rules, targetPkg, targetUserId)
                                     if (rule?.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                                         modified = true
                                         continue
@@ -2032,6 +2105,7 @@ object SystemStealthHook {
                                 when (item) {
                                     is ApplicationInfo -> {
                                         val pkg = item.packageName ?: continue
+                                        val targetUserId = if (item.uid >= 0) item.uid / 100_000 else 0
                                         val targetAppId = if (item.uid > 0) item.uid % 100_000 else -1
                                         if (pkg == MODULE_PKG && targetAppId > 0) cachedHollowAppId = targetAppId
                                         if (pkg == PLAY_STORE_PKG && targetAppId > 0) cachedPlayStoreAppId = targetAppId
@@ -2040,11 +2114,11 @@ object SystemStealthHook {
                                             out.add(item)
                                             continue
                                         }
-                                        if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
+                                        if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules, targetUserId)) {
                                             modified = true
                                             continue
                                         }
-                                        val rule = rules[pkg]
+                                        val rule = lookupRule(rules, pkg, targetUserId)
                                         if (rule != null) {
                                             // Hide HIDDEN apps from 3rd-party launchers/scanners, but keep MODULE_PKG visible to LSPosed Manager
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
@@ -2061,6 +2135,7 @@ object SystemStealthHook {
                                     is PackageInfo -> {
                                         val pkg = item.packageName ?: continue
                                         val uid = item.applicationInfo?.uid ?: -1
+                                        val targetUserId = if (uid >= 0) uid / 100_000 else 0
                                         val targetAppId = if (uid > 0) uid % 100_000 else -1
                                         if (pkg == MODULE_PKG && targetAppId > 0) cachedHollowAppId = targetAppId
                                         if (pkg == PLAY_STORE_PKG && targetAppId > 0) cachedPlayStoreAppId = targetAppId
@@ -2069,11 +2144,11 @@ object SystemStealthHook {
                                             out.add(item)
                                             continue
                                         }
-                                        if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
+                                        if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules, targetUserId)) {
                                             modified = true
                                             continue
                                         }
-                                        val rule = rules[pkg]
+                                        val rule = lookupRule(rules, pkg, targetUserId)
                                         if (rule != null) {
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
                                                 pkg != MODULE_PKG &&
@@ -2132,24 +2207,26 @@ object SystemStealthHook {
                             when (val res = param.result) {
                                 is ApplicationInfo -> {
                                     val pkg = res.packageName ?: return
+                                    val targetUserId = if (res.uid >= 0) res.uid / 100_000 else 0
                                     val targetAppId = if (res.uid > 0) res.uid % 100_000 else -1
                                     if (pkg == MODULE_PKG && targetAppId > 0) cachedHollowAppId = targetAppId
                                     if (pkg == PLAY_STORE_PKG && targetAppId > 0) cachedPlayStoreAppId = targetAppId
                                     if (pkg == "com.android.systemui" && targetAppId > 0) cachedSystemUiAppId = targetAppId
                                     if (callingAppId == cachedHollowAppId || (targetAppId > 0 && callingAppId == targetAppId)) return
-                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
+                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules, targetUserId)) {
                                         param.result = null
                                     }
                                 }
                                 is PackageInfo -> {
                                     val pkg = res.packageName ?: return
                                     val uid = res.applicationInfo?.uid ?: -1
+                                    val targetUserId = if (uid >= 0) uid / 100_000 else 0
                                     val targetAppId = if (uid > 0) uid % 100_000 else -1
                                     if (pkg == MODULE_PKG && targetAppId > 0) cachedHollowAppId = targetAppId
                                     if (pkg == PLAY_STORE_PKG && targetAppId > 0) cachedPlayStoreAppId = targetAppId
                                     if (pkg == "com.android.systemui" && targetAppId > 0) cachedSystemUiAppId = targetAppId
                                     if (callingAppId == cachedHollowAppId || (targetAppId > 0 && callingAppId == targetAppId)) return
-                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules)) {
+                                    if (callingAppId == cachedPlayStoreAppId && isHiddenInPlayStore(pkg, rules, targetUserId)) {
                                         param.result = null
                                     }
                                 }
@@ -2176,10 +2253,12 @@ object SystemStealthHook {
                         val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                         resolveSpecialAppIdsIfNeeded()
-                        val callingAppId = Binder.getCallingUid() % 100_000
+                        val callingUid = Binder.getCallingUid()
+                        val callingAppId = callingUid % 100_000
                         if (callingAppId != cachedPlayStoreAppId) return
+                        val callingUserId = callingUid / 100_000
                         val pkg = extractPkgFromArgs(param.args) ?: return
-                        if (isHiddenInPlayStore(pkg, rules)) {
+                        if (isHiddenInPlayStore(pkg, rules, callingUserId)) {
                             if (param.method.name.startsWith("getPackageUid")) {
                                 param.result = -1
                             } else {
@@ -2218,16 +2297,18 @@ object SystemStealthHook {
                         val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty()) return
                         resolveSpecialAppIdsIfNeeded()
-                        val callingAppId = Binder.getCallingUid() % 100_000
+                        val callingUid = Binder.getCallingUid()
+                        val callingAppId = callingUid % 100_000
                         // Only fake-uninstall when triggered by Play Store (so user can still genuinely uninstall from Settings if desired, or Play Store is spoofed)
                         if (callingAppId != cachedPlayStoreAppId &&
                             !param.args.any { it == PLAY_STORE_PKG }
                         ) {
                             return
                         }
+                        val callingUserId = callingUid / 100_000
                         val pkg = extractPkgFromArgs(param.args) ?: return
-                        if (rules.containsKey(pkg)) {
-                            fakeUninstalledPackages.add(pkg)
+                        if (lookupRule(rules, pkg, callingUserId) != null) {
+                            fakeUninstalledPackages.add(IsolationRuleManager.instanceKey(pkg, callingUserId))
                             dispatchFakeUninstallSuccess(param.args, pkg)
                             param.result = null
                         }
@@ -2287,7 +2368,8 @@ object SystemStealthHook {
                             if (rules.isEmpty()) return
                             val originalInfo = param.result as? ActivityInfo ?: return
                             val targetPkg = originalInfo.packageName ?: return
-                            val rule = rules[targetPkg] ?: return
+                            val targetUserId = originalInfo.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                            val rule = lookupRule(rules, targetPkg, targetUserId) ?: return
 
                             if (rule.hideInRecents && rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                                 val copy = ActivityInfo(originalInfo).apply {
@@ -2326,7 +2408,10 @@ object SystemStealthHook {
                         val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty()) return
                         val pkg = param.args.firstOrNull { it is String } as? String ?: return
-                        val rule = rules[pkg] ?: return
+                        val userId = (param.args.getOrNull(7) as? Int)?.takeIf { it >= 0 }
+                            ?: (param.args.getOrNull(2) as? Int)?.let { if (it >= 0) it / 100_000 else 0 }
+                            ?: 0
+                        val rule = lookupRule(rules, pkg, userId) ?: return
 
                         if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                             // Suppress notification completely when app is set to Hide Completely
@@ -2413,7 +2498,7 @@ object SystemStealthHook {
      *  2. Otherwise renders the selected [DisguiseIconPreset] wrapped in an `AdaptiveIconDrawable`.
      */
     fun resolveDisguiseDrawable(rule: IsolationRuleManager.StealthRule): Drawable {
-        val customBmp = customBitmapCache[rule.packageName]
+        val customBmp = customBitmapCache[rule.instanceKey]
         if (customBmp != null) {
             return wrapBitmapAsAdaptiveIcon(customBmp, Color.TRANSPARENT)
         }

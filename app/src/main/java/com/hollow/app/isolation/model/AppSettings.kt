@@ -57,6 +57,7 @@ data class AppSettings(
     val hideWorkProfileInLauncher: Boolean = false,
     val removeWorkProfileBadge: Boolean = true,
     val removeClonedProfileBadge: Boolean = true,
+    val hollowSandboxUsers: Set<Int> = emptySet(),
     val customProxyServers: List<VpnProxyServer> = emptyList()
 ) {
     val allProxyServers: List<VpnProxyServer>
@@ -105,6 +106,7 @@ object SettingsStore {
     private const val K_HIDE_WORK_PROFILE = "hide_work_profile_in_launcher"
     private const val K_REMOVE_WORK_BADGE = "remove_work_profile_badge"
     private const val K_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
+    private const val K_HOLLOW_SANDBOX_USERS = "hollow_sandbox_users"
     private const val K_CUSTOM_SERVERS_JSON = "custom_proxy_servers_json"
 
     fun load(context: Context): AppSettings {
@@ -172,6 +174,8 @@ object SettingsStore {
             hideWorkProfileInLauncher = p.getBoolean(K_HIDE_WORK_PROFILE, false),
             removeWorkProfileBadge = p.getBoolean(K_REMOVE_WORK_BADGE, true),
             removeClonedProfileBadge = p.getBoolean(K_REMOVE_CLONED_BADGE, true),
+            hollowSandboxUsers = (p.getString(K_HOLLOW_SANDBOX_USERS, "") ?: "")
+                .split(",").mapNotNull { it.trim().toIntOrNull() }.filter { it > 0 }.toSet(),
             customProxyServers = customServers
         )
     }
@@ -214,6 +218,7 @@ object SettingsStore {
             .putBoolean(K_HIDE_WORK_PROFILE, settings.hideWorkProfileInLauncher)
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
             .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
+            .putString(K_HOLLOW_SANDBOX_USERS, settings.hollowSandboxUsers.joinToString(","))
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
             .commit()
         IsolationRuleManager.publishSystemUiTrigger(settings.systemUiTriggerEnabled)
@@ -222,6 +227,7 @@ object SettingsStore {
             removeWorkBadge = settings.removeWorkProfileBadge,
             removeClonedBadge = settings.removeClonedProfileBadge
         )
+        IsolationRuleManager.publishDetectedSandboxUsers(settings.hollowSandboxUsers)
     }
 
     private fun encodeCustomServers(servers: List<VpnProxyServer>): String {

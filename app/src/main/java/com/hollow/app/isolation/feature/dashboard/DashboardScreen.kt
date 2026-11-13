@@ -22,6 +22,7 @@ import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.filled.Apps
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
+import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
 import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.GpsFixed
@@ -83,6 +84,7 @@ fun DashboardScreen(
     onNavigateToAppHider: () -> Unit = {},
     onNavigateToDeviceSpoofer: () -> Unit = {},
     onNavigateToGpsSpoofer: () -> Unit = {},
+    onNavigateToAppCloner: () -> Unit = {},
     onNavigateToTerminal: () -> Unit,
     onNavigateToAudit: () -> Unit,
     onNavigateToVpnProxy: () -> Unit = {}
@@ -94,6 +96,7 @@ fun DashboardScreen(
     val hiddenOrDisguisedCount by viewModel.hiddenOrDisguisedCount.collectAsState()
     val identitySpoofedCount by viewModel.identitySpoofedCount.collectAsState()
     val locationSpoofedCount by viewModel.locationSpoofedCount.collectAsState()
+    val sandboxAppsCount by viewModel.sandboxAppsCount.collectAsState()
     val recentLogs by viewModel.recentAuditLogs.collectAsState()
     val rootStatus by viewModel.rootStatus.collectAsState()
     val hookStatus by viewModel.hookStatus.collectAsState()
@@ -235,6 +238,24 @@ fun DashboardScreen(
                     modifier = Modifier.weight(1f)
                 )
             }
+        }
+
+
+        // Bento Row 3: Dedicated Hollow Sandbox App Cloner
+        item(key = "bento_row_3") {
+            BentoModuleTile(
+                title = "App Cloner",
+                subtitle = if (sandboxAppsCount == 0) {
+                    "Hollow Sandbox • Separate from Island & Phone Cloner"
+                } else {
+                    "$sandboxAppsCount app${if (sandboxAppsCount == 1) "" else "s"} cloned in Hollow Sandbox"
+                },
+                badgeText = "$sandboxAppsCount",
+                icon = Icons.Default.ContentCopy,
+                onClick = onNavigateToAppCloner,
+                testTag = "card_app_cloner",
+                modifier = Modifier.fillMaxWidth()
+            )
         }
 
 

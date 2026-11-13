@@ -127,6 +127,10 @@ class IsoVaultConfigProvider : ContentProvider() {
                 "clonedUserIds",
                 prefs.getString(IsolationRuleManager.KEY_CLONED_USER_IDS, "") ?: ""
             )
+            result.putString(
+                "sandboxUserIds",
+                prefs.getString(IsolationRuleManager.KEY_SANDBOX_USER_IDS, "") ?: ""
+            )
             val iconsBundle = Bundle()
             for ((k, v) in prefs.all) {
                 if (k.startsWith("stealth_icon_b64_") && v is String && v.isNotBlank()) {
@@ -143,6 +147,7 @@ class IsoVaultConfigProvider : ContentProvider() {
             result.putString("error", "denied")
             return result
         }
+        val callerUserId = Binder.getCallingUid() / 100_000
 
         when (method) {
             METHOD_RECORD_AUDIT -> {
@@ -162,10 +167,13 @@ class IsoVaultConfigProvider : ContentProvider() {
                 app.applicationScope.launch {
                     try {
                         val dao = app.database.isolationDao()
-                        var cfg = dao.getConfigForPackage(pkg)
+                        val instKey = IsolationRuleManager.instanceKey(pkg, callerUserId)
+                        var cfg = dao.getConfigForInstance(instKey)
                         if (cfg == null) {
                             cfg = AppIsolationConfig(
+                                instanceKey = instKey,
                                 packageName = pkg,
+                                userId = callerUserId,
                                 appName = resolveLabel(pkg),
                                 lastAccessedTimestamp = System.currentTimeMillis()
                             )
