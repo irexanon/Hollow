@@ -325,17 +325,13 @@ object XrayConfigGenerator {
             }
         })
 
-        // Transparent DNS dokodemo-door inbound
+        // Native DNS inbound server for redirected DNS queries (port 10853)
         inbounds.put(JSONObject().apply {
             put("tag", "dns-in")
             put("port", LOCAL_DNS_PORT)
             put("listen", "127.0.0.1")
-            put("protocol", "dokodemo-door")
-            put("settings", JSONObject().apply {
-                put("address", "1.1.1.1")
-                put("port", 53)
-                put("network", "tcp,udp")
-            })
+            put("protocol", "dns")
+            put("settings", JSONObject())
         })
 
         root.put("inbounds", inbounds)
