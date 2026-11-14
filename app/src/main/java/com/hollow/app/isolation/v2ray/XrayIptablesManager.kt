@@ -270,9 +270,10 @@ object XrayIptablesManager {
                 }
 
                 // === HOLLOW_OUT (Local Device Traffic) ===
-                // 1. Bypass Xray core (--gid-owner 3005, launched via setuidgid 0:3005) and Hollow app UID.
+                // 1. Bypass Xray core (--mark 255 & --gid-owner 3005) and Hollow app UID.
                 //    CRITICAL: Do NOT bypass --uid-owner 0! Android's netd DNS daemon runs as UID 0, GID 0.
-                //    Bypassing only GID 3005 lets Xray's own sockets go direct while capturing netd DNS!
+                //    Bypassing SO_MARK 255 + GID 3005 lets Xray's own sockets go direct while capturing netd DNS!
+                appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j RETURN")
                 appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --gid-owner 3005 -j RETURN")
                 appendLine("iptables -t mangle -A $CHAIN_MANGLE_OUT -m owner --uid-owner $myUid -j RETURN")
 
@@ -332,9 +333,10 @@ object XrayIptablesManager {
                 appendLine("iptables -t nat -N $CHAIN_NAT_PRE")
                 appendLine("iptables -t nat -N $CHAIN_NAT_OUT")
 
-                // 1. CRITICAL: Bypass Xray's own outbound traffic (--gid-owner 3005, launched via setuidgid 0:3005)
+                // 1. CRITICAL: Bypass Xray's own outbound traffic (--mark 255 & --gid-owner 3005)
                 //    and Hollow app UID. Do NOT bypass --uid-owner 0 so Android's netd DNS (UID 0, GID 0)
                 //    is properly redirected to port 10853!
+                appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m mark --mark $XRAY_OUTBOUND_SO_MARK -j RETURN")
                 appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --gid-owner 3005 -j RETURN")
                 appendLine("iptables -t nat -A $CHAIN_NAT_OUT -m owner --uid-owner $myUid -j RETURN")
 
