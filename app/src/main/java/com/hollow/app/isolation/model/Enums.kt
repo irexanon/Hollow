@@ -341,11 +341,6 @@ data class VpnProxyServer(
     val network: String = "tcp",
     val path: String = "",
     val hostHeader: String = "",
-    val headerType: String = "none",
-    val alpn: String = "",
-    val allowInsecure: Boolean = false,
-    val authority: String = "",
-    val xhttpMode: String = "",
     val rawOutboundJson: String = "",
     val isCustom: Boolean = false
 ) {
@@ -364,161 +359,80 @@ object VpnProxyPresets {
         return all.firstOrNull { it.id == id } ?: all.firstOrNull()
     }
 
-    private fun decodeBase64Flexible(input: String): String {
-        val clean = input.trim().replace("\n", "").replace("\r", "").replace(" ", "")
-        if (clean.isEmpty()) return ""
-        val flagsList = intArrayOf(
-            Base64.DEFAULT,
-            Base64.URL_SAFE or Base64.NO_WRAP,
-            Base64.NO_WRAP,
-            Base64.URL_SAFE or Base64.NO_PADDING or Base64.NO_WRAP
-        )
-        for (flags in flagsList) {
-            try {
-                val padded = when (clean.length % 4) {
-                    2 -> "$clean=="
-                    3 -> "$clean="
-                    else -> clean
-                }
-                val bytes = Base64.decode(padded, flags)
-                if (bytes.isNotEmpty()) {
-                    return String(bytes, Charsets.UTF_8)
-                }
-            } catch (_: Throwable) {
-            }
-        }
-        return ""
-    }
-
-    private fun urlDecodeSafe(raw: String): String {
-        if (raw.isEmpty()) return ""
-        return try {
-            java.net.URLDecoder.decode(raw.replace("+", "%2B"), "UTF-8")
-        } catch (_: Throwable) {
-            raw
-        }
-    }
-
     /**
-     * Parses vless://, vmess://, ss://, trojan://, socks://, or host:port strings into a VpnProxyServer
-     * with full 2dust/v2rayNG FmtBase/VlessFmt/VmessFmt/TrojanFmt/ShadowsocksFmt parity.
+     * Parses vless://, vmess://, ss://, trojan://, socks://, or host:port strings into a VpnProxyServer.
      */
     fun parseUri(raw: String): VpnProxyServer? {
         val trimmed = raw.trim()
         if (trimmed.isEmpty()) return null
         return try {
-            val lower = trimmed.lowercase(Locale.US)
+            val lower = trimmed.lowercase()
             val protocol = when {
                 lower.startsWith("vless://") -> VpnProtocol.VLESS
                 lower.startsWith("vmess://") -> VpnProtocol.VMESS
                 lower.startsWith("ss://") -> VpnProtocol.SHADOWSOCKS
                 lower.startsWith("trojan://") -> VpnProtocol.TROJAN
-                lower.startsWith("socks://") || lower.startsWith("socks5://") || lower.startsWith("socks4://") -> VpnProtocol.SOCKS5
+                lower.startsWith("socks") -> VpnProtocol.SOCKS5
                 lower.startsWith("http://") || lower.startsWith("https://") -> VpnProtocol.HTTP
-                else -> return null
+                else -> VpnProtocol.VLESS
             }
 
-            // 1. VMess base64 JSON format (v2rayNG VmessFmt.parse)
-            if (protocol == VpnProtocol.VMESS && (!trimmed.substringAfter("://").contains("@") || !trimmed.contains("?"))) {
+            if (protocol == VpnProtocol.VMESS && !trimmed.substringAfter("://").contains("@")) {
                 val b64 = trimmed.substringAfter("://").substringBefore("#").trim()
-                val decoded = decodeBase64Flexible(b64)
-                if (decoded.startsWith("{")) {
-                    val json = org.json.JSONObject(decoded)
-                    val host = json.optString("add", "").trim().removeSurrounding("[", "]")
-                    val port = json.optString("port", "").trim().toIntOrNull() ?: json.optInt("port", 443)
-                    val uuid = json.optString("id", "").trim()
-                    if (host.isEmpty() || uuid.isEmpty() || port !in 1..65535) return null
-                    val remark = urlDecodeSafe(json.optString("ps", "").trim())
-                    val scy = json.optString("scy", "auto").ifBlank { "auto" }
-                    val net = json.optString("net", "tcp").ifBlank { "tcp" }.lowercase(Locale.US)
-                    val headerType = json.optString("type", "none").ifBlank { "none" }
-                    val tls = json.optString("tls", "none").ifBlank { "none" }.lowercase(Locale.US)
-                    val hostField = json.optString("host", "").trim()
-                    val pathField = json.optString("path", "").trim()
-                    val sni = json.optString("sni", "").trim().ifBlank {
-                        if (tls == "tls" || tls == "reality") hostField.substringBefore(",").trim() else ""
-                    }
-                    val fp = json.optString("fp", "chrome").ifBlank { "chrome" }
-                    val alpn = json.optString("alpn", "").trim()
-                    val insecureVal = json.optString("insecure", json.optString("allowInsecure", "0")).trim()
-                    val allowInsecure = insecureVal == "1" || insecureVal.equals("true", ignoreCase = true)
-                    val authority = if (net == "grpc") hostField else ""
-                    return buildServerNode(
-                        protocol = protocol,
-                        host = host,
-                        port = port,
-                        userPart = uuid,
-                        remark = remark,
-                        securityParam = tls,
-                        flowParam = "",
-                        sniParam = sni,
-                        pbkParam = "",
-                        sidParam = "",
-                        fpParam = fp,
-                        networkParam = net,
-                        pathParam = pathField,
-                        hostHeaderParam = hostField,
-                        headerTypeParam = headerType,
-                        alpnParam = alpn,
-                        allowInsecureParam = allowInsecure,
-                        authorityParam = authority,
-                        passwordOrSecurityOverride = scy
-                    )
-                }
+                val decoded = String(Base64.decode(b64, Base64.DEFAULT))
+                val json = org.json.JSONObject(decoded)
+                val host = json.optString("add", "").trim()
+                if (host.isEmpty()) return null
+                val port = json.optString("port", "443").toIntOrNull() ?: json.optInt("port", 443)
+                val uuid = json.optString("id", "").trim()
+                val remark = json.optString("ps", "").trim()
+                val net = json.optString("net", "tcp").ifBlank { "tcp" }
+                val tls = json.optString("tls", "none").ifBlank { "none" }
+                val sni = json.optString("sni", json.optString("host", "")).trim()
+                val fp = json.optString("fp", "chrome").ifBlank { "chrome" }
+                val path = json.optString("path", "").trim()
+                val hostHeader = json.optString("host", "").trim()
+                return buildServerNode(
+                    protocol = protocol,
+                    host = host,
+                    port = port,
+                    userPart = uuid,
+                    remark = remark,
+                    securityParam = tls,
+                    flowParam = "",
+                    sniParam = sni,
+                    pbkParam = "",
+                    sidParam = "",
+                    fpParam = fp,
+                    networkParam = net,
+                    pathParam = path,
+                    hostHeaderParam = hostHeader
+                )
             }
 
-            // 2. Shadowsocks SIP002 & Legacy format (v2rayNG ShadowsocksFmt.parse)
             if (protocol == VpnProtocol.SHADOWSOCKS) {
                 val afterScheme = trimmed.substringAfter("://")
-                val remark = urlDecodeSafe(afterScheme.substringAfter("#", "")).trim()
-                val beforeFragment = afterScheme.substringBefore("#")
-                val queryStr = if (beforeFragment.contains("?")) beforeFragment.substringAfter("?") else ""
-                val mainPart = beforeFragment.substringBefore("?").removeSuffix("/")
-
-                val resolvedMain = if (!mainPart.contains("@")) {
-                    decodeBase64Flexible(mainPart).ifBlank { mainPart }
-                } else {
-                    mainPart
-                }
-
-                val userInfo = resolvedMain.substringBeforeLast("@", "")
-                val hostPort = resolvedMain.substringAfterLast("@", "")
-                if (userInfo.isEmpty() || hostPort.isEmpty()) return null
-
-                val decodedUser = if (userInfo.contains(":")) {
-                    urlDecodeSafe(userInfo)
-                } else {
-                    decodeBase64Flexible(userInfo).ifBlank { urlDecodeSafe(userInfo) }
-                }
-
-                val host = if (hostPort.startsWith("[")) {
-                    hostPort.substringAfter("[").substringBefore("]")
-                } else {
-                    hostPort.substringBeforeLast(":")
+                val remark = afterScheme.substringAfter("#", "").let {
+                    try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Throwable) { it }
                 }.trim()
+                val mainPart = afterScheme.substringBefore("#").substringBefore("?")
+                val resolvedMain = if (!mainPart.contains("@")) {
+                    try {
+                        String(Base64.decode(mainPart, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
+                    } catch (_: Throwable) { mainPart }
+                } else mainPart
+                val userInfo = resolvedMain.substringBeforeLast("@", "")
+                val decodedUser = if (!userInfo.contains(":") && userInfo.isNotBlank()) {
+                    try {
+                        String(Base64.decode(userInfo, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
+                    } catch (_: Throwable) { userInfo }
+                } else userInfo
+                val hostPort = resolvedMain.substringAfterLast("@", resolvedMain)
+                val host = hostPort.substringBeforeLast(":").trim()
                 val port = hostPort.substringAfterLast(":", "8388").toIntOrNull() ?: 8388
-                if (host.isEmpty() || port !in 1..65535) return null
-
-                val method = decodedUser.substringBefore(":", "chacha20-ietf-poly1305").trim().lowercase(Locale.US)
-                val password = decodedUser.substringAfter(":", decodedUser).trim()
-                if (password.isEmpty()) return null
-
-                var headerType = "none"
-                var obfsHost = ""
-                var obfsPath = ""
-                if (queryStr.isNotBlank()) {
-                    val decodedQuery = urlDecodeSafe(queryStr)
-                    if (decodedQuery.contains("obfs=http")) {
-                        headerType = "http"
-                        decodedQuery.split(";", "&").forEach { item ->
-                            val k = item.substringBefore("=").trim()
-                            val v = item.substringAfter("=", "").trim()
-                            if (k == "obfs-host") obfsHost = v
-                            if (k == "obfs-uri" || k == "path") obfsPath = v
-                        }
-                    }
-                }
-
+                if (host.isEmpty()) return null
+                val method = decodedUser.substringBefore(":", "chacha20-ietf-poly1305")
+                val password = decodedUser.substringAfter(":", decodedUser)
                 return buildServerNode(
                     protocol = protocol,
                     host = host,
@@ -531,70 +445,38 @@ object VpnProxyPresets {
                     pbkParam = "",
                     sidParam = "",
                     fpParam = "",
-                    networkParam = "tcp",
-                    pathParam = obfsPath,
-                    hostHeaderParam = obfsHost,
-                    headerTypeParam = headerType,
-                    passwordOrSecurityOverride = method
+                    networkParam = "tcp"
                 )
             }
 
-            // 3. Standard URI format (vless://, trojan://, vmess:// standard, socks://)
             val body = trimmed.substringAfter("://", trimmed)
-            val remark = urlDecodeSafe(trimmed.substringAfter("#", "")).trim()
-            val beforeHash = body.substringBefore("#")
-            val queryStr = if (beforeHash.contains("?")) beforeHash.substringAfter("?") else ""
-            val authorityAndPath = beforeHash.substringBefore("?")
-            val hostPortPart = authorityAndPath.substringAfterLast("@", authorityAndPath).substringBefore("/")
-
-            val host = if (hostPortPart.startsWith("[")) {
-                hostPortPart.substringAfter("[").substringBefore("]")
-            } else {
-                hostPortPart.substringBeforeLast(":")
+            val remark = trimmed.substringAfter("#", "").let {
+                try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Throwable) { it }
             }.trim()
+            val hostPart = body.substringAfter("@", body).substringBefore("?").substringBefore("#").substringBefore("/")
+            val host = hostPart.substringBefore(":").trim()
             if (host.isEmpty()) return null
-            val portStr = if (hostPortPart.contains(":")) hostPortPart.substringAfterLast(":") else "${protocol.defaultPort}"
-            val port = portStr.toIntOrNull() ?: protocol.defaultPort
-            if (port !in 1..65535) return null
+            val port = hostPart.substringAfter(":", "${protocol.defaultPort}").toIntOrNull() ?: protocol.defaultPort
+            val userPart = if (body.contains("@")) body.substringBefore("@").trim() else ""
 
-            val rawUserPart = if (authorityAndPath.contains("@")) authorityAndPath.substringBeforeLast("@").trim() else ""
-            val userPart = if (protocol == VpnProtocol.SOCKS5 && rawUserPart.isNotEmpty() && !rawUserPart.contains(":")) {
-                decodeBase64Flexible(rawUserPart).ifBlank { urlDecodeSafe(rawUserPart) }
-            } else {
-                urlDecodeSafe(rawUserPart)
-            }
-
+            val queryStr = if (body.contains("?")) body.substringAfter("?").substringBefore("#") else ""
             val queryParams = mutableMapOf<String, String>()
             if (queryStr.isNotBlank()) {
                 queryStr.split("&").forEach { pair ->
-                    val k = pair.substringBefore("=").lowercase(Locale.US).trim()
+                    val k = pair.substringBefore("=").lowercase()
                     val v = pair.substringAfter("=", "")
-                    if (k.isNotEmpty()) {
-                        queryParams[k] = urlDecodeSafe(v)
-                    }
+                    queryParams[k] = try { java.net.URLDecoder.decode(v, "UTF-8") } catch (_: Throwable) { v }
                 }
             }
-
-            val defaultSec = when (protocol) {
-                VpnProtocol.TROJAN -> "tls"
-                else -> "none"
-            }
-            val securityParam = (queryParams["security"] ?: defaultSec).lowercase(Locale.US)
+            val securityParam = queryParams["security"] ?: if (port == 443) "tls" else "none"
             val flowParam = queryParams["flow"] ?: ""
-            val networkParam = (queryParams["type"] ?: queryParams["network"] ?: "tcp").lowercase(Locale.US)
-            val headerTypeParam = queryParams["headertype"] ?: queryParams["mode"] ?: "none"
+            val sniParam = queryParams["sni"] ?: queryParams["peer"] ?: queryParams["host"] ?: ""
+            val pbkParam = queryParams["pbk"] ?: ""
+            val sidParam = queryParams["sid"] ?: ""
+            val fpParam = queryParams["fp"] ?: "chrome"
+            val networkParam = queryParams["type"] ?: queryParams["network"] ?: "tcp"
+            val pathParam = queryParams["path"] ?: queryParams["servicename"] ?: ""
             val hostHeaderParam = queryParams["host"] ?: ""
-            val authorityParam = queryParams["authority"] ?: hostHeaderParam
-            val pathParam = queryParams["path"] ?: queryParams["servicename"] ?: queryParams["seed"] ?: ""
-            val sniParam = queryParams["sni"] ?: queryParams["peer"] ?: hostHeaderParam.substringBefore(",").trim()
-            val pbkParam = queryParams["pbk"] ?: queryParams["publickey"] ?: ""
-            val sidParam = queryParams["sid"] ?: queryParams["shortid"] ?: ""
-            val fpParam = (queryParams["fp"] ?: queryParams["fingerprint"] ?: "chrome").ifBlank { "chrome" }
-            val alpnParam = queryParams["alpn"] ?: ""
-            val xhttpModeParam = queryParams["mode"] ?: ""
-            val insecureStr = queryParams["allowinsecure"] ?: queryParams["insecure"] ?: "0"
-            val allowInsecureParam = insecureStr == "1" || insecureStr.equals("true", ignoreCase = true)
-            val encryptionOrMethod = queryParams["encryption"] ?: if (protocol == VpnProtocol.VMESS) "auto" else "none"
 
             buildServerNode(
                 protocol = protocol,
@@ -610,13 +492,7 @@ object VpnProxyPresets {
                 fpParam = fpParam,
                 networkParam = networkParam,
                 pathParam = pathParam,
-                hostHeaderParam = hostHeaderParam,
-                headerTypeParam = headerTypeParam,
-                alpnParam = alpnParam,
-                allowInsecureParam = allowInsecureParam,
-                authorityParam = authorityParam,
-                xhttpModeParam = xhttpModeParam,
-                passwordOrSecurityOverride = encryptionOrMethod
+                hostHeaderParam = hostHeaderParam
             )
         } catch (_: Throwable) {
             null
@@ -638,12 +514,6 @@ object VpnProxyPresets {
         networkParam: String,
         pathParam: String = "",
         hostHeaderParam: String = "",
-        headerTypeParam: String = "none",
-        alpnParam: String = "",
-        allowInsecureParam: Boolean = false,
-        authorityParam: String = "",
-        xhttpModeParam: String = "",
-        passwordOrSecurityOverride: String = "",
         rawOutboundJson: String = "",
         uniqueSuffix: String = "",
         isCustom: Boolean = false
@@ -688,11 +558,13 @@ object VpnProxyPresets {
             combinedHint.contains("IN", true) || combinedHint.contains("India", true) || host.endsWith(".in", true) -> "IN"
             combinedHint.contains("AU", true) || combinedHint.contains("Australia", true) || host.endsWith(".au", true) -> "AU"
             combinedHint.contains("KR", true) || combinedHint.contains("Korea", true) -> "KR"
+            // 3. IP-based heuristics for public IP nodes
             host.startsWith("104.") || host.startsWith("199.") || host.startsWith("146.") || host.startsWith("172.") || host.startsWith("198.") || host.startsWith("23.") -> "US"
             host.startsWith("185.215.") || host.startsWith("45.90.") || host.startsWith("188.") -> "DE"
             host.startsWith("45.138.") || host.startsWith("185.") || host.startsWith("193.") || host.startsWith("194.") -> "NL"
             host.startsWith("103.") || host.startsWith("114.") -> "SG"
             else -> {
+                // If completely unknown, assign based on host hash deterministically across popular regions
                 when (Math.abs(host.hashCode()) % 5) {
                     0 -> "DE"
                     1 -> "US"
@@ -734,14 +606,9 @@ object VpnProxyPresets {
             "AU" -> "Sydney, Australia"
             else -> "Global Node"
         }
-        val deterministicHash = "${protocol.name}_${host.lowercase(Locale.US)}_${port}_${userPart}_${pathParam}_${sniParam}".hashCode().toUInt()
-        val cleanId = if (uniqueSuffix.isNotBlank()) {
-            "node_${deterministicHash}_$uniqueSuffix"
-        } else {
-            "node_${deterministicHash}"
-        }
+        val cleanId = "node_${host.hashCode().toUInt()}_${port}_${protocol.name}_${uniqueSuffix.ifBlank { System.nanoTime().toString() }}"
         val cleanDisplayName = when {
-            remark.isBlank() || remark.equals("none", ignoreCase = true) -> "$host:$port"
+            remark.isBlank() -> "$host:$port"
             remark.startsWith("VLESS •", true) || remark.startsWith("VMESS •", true) ||
             remark.startsWith("SS •", true) || remark.startsWith("TROJAN •", true) -> "$host:$port"
             else -> remark
@@ -761,7 +628,7 @@ object VpnProxyPresets {
             longitude = -122.4194,
             latencyMs = 0,
             usernameOrUuid = userPart,
-            passwordOrSecurity = passwordOrSecurityOverride.ifBlank { securityParam },
+            passwordOrSecurity = securityParam,
             flow = flowParam,
             security = securityParam,
             sni = sniParam,
@@ -771,11 +638,6 @@ object VpnProxyPresets {
             network = networkParam,
             path = pathParam,
             hostHeader = hostHeaderParam,
-            headerType = headerTypeParam,
-            alpn = alpnParam,
-            allowInsecure = allowInsecureParam,
-            authority = authorityParam,
-            xhttpMode = xhttpModeParam,
             rawOutboundJson = rawOutboundJson,
             isCustom = isCustom
         )

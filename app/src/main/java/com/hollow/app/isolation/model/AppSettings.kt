@@ -252,11 +252,6 @@ object SettingsStore {
                 .put("network", s.network)
                 .put("path", s.path)
                 .put("hostHeader", s.hostHeader)
-                .put("headerType", s.headerType)
-                .put("alpn", s.alpn)
-                .put("allowInsecure", s.allowInsecure)
-                .put("authority", s.authority)
-                .put("xhttpMode", s.xhttpMode)
                 .put("rawOutboundJson", s.rawOutboundJson)
                 .put("isCustom", s.isCustom)
             arr.put(obj)
@@ -302,11 +297,6 @@ object SettingsStore {
                         network = o.optString("network", "tcp"),
                         path = o.optString("path", ""),
                         hostHeader = o.optString("hostHeader", ""),
-                        headerType = o.optString("headerType", "none"),
-                        alpn = o.optString("alpn", ""),
-                        allowInsecure = o.optBoolean("allowInsecure", false),
-                        authority = o.optString("authority", ""),
-                        xhttpMode = o.optString("xhttpMode", ""),
                         rawOutboundJson = o.optString("rawOutboundJson", ""),
                         isCustom = o.optBoolean("isCustom", o.optString("id", "").startsWith("custom_"))
                     )
