@@ -180,97 +180,24 @@ object SystemStealthHook {
         override fun initialValue(): Boolean = false
     }
 
-    private data class IconLoadFrame(
-        val pkg: String?,
-        val userId: Int,
-        val authoritative: Boolean
-    )
-
-    private data class RecentPkgUser(
-        val pkg: String,
-        val userId: Int,
-        val timestampNs: Long
-    )
-
-    private val activeIconLoadStack = object : ThreadLocal<ArrayDeque<IconLoadFrame>>() {
-        override fun initialValue(): ArrayDeque<IconLoadFrame> = ArrayDeque()
+    private val activeIconLoadUserIdStack = object : ThreadLocal<ArrayDeque<Int>>() {
+        override fun initialValue(): ArrayDeque<Int> = ArrayDeque()
     }
 
-    private val recentLauncherContext = object : ThreadLocal<RecentPkgUser?>() {
-        override fun initialValue(): RecentPkgUser? = null
+    private fun pushIconLoadUserId(userId: Int) {
+        activeIconLoadUserIdStack.get()?.addLast(userId)
     }
 
-    private val lastThreadResourcesContext = object : ThreadLocal<RecentPkgUser?>() {
-        override fun initialValue(): RecentPkgUser? = null
-    }
-
-    private fun pushIconLoadFrame(pkg: String?, userId: Int, authoritative: Boolean = false) {
-        activeIconLoadStack.get()?.addLast(IconLoadFrame(pkg, userId, authoritative))
-    }
-
-    private fun popIconLoadFrame() {
-        val q = activeIconLoadStack.get()
+    private fun popIconLoadUserId() {
+        val q = activeIconLoadUserIdStack.get()
         if (q != null && q.isNotEmpty()) {
             q.removeLast()
         }
     }
 
-    private fun currentIconLoadUserId(pkg: String? = null): Int? {
-        val q = activeIconLoadStack.get() ?: return null
-        if (q.isEmpty()) return null
-        // Outermost authoritative frame (e.g. LauncherActivityInfo.getIcon / getBadgedIcon / UserHandle)
-        // always takes precedence over inner helper calls (such as ColorOS UxIconLoader querying User 0 ApplicationInfo)
-        val auth = q.firstOrNull { frame ->
-            frame.authoritative && (pkg == null || frame.pkg == null || frame.pkg == pkg)
-        }
-        if (auth != null) return auth.userId
-        val matched = q.lastOrNull { frame ->
-            pkg == null || frame.pkg == null || frame.pkg == pkg
-        }
-        return (matched ?: q.last()).userId
-    }
-
-    // Users each package has been observed under (e.g. com.x -> {0, 999} once a clone exists).
-    // A clone shares its package name AND its cached Resources with the original, so a time-window
-    // "recent user" guess cannot tell them apart. Once a package is seen under >1 user, such
-    // guesses are refused (fail closed) and only object-intrinsic identity is trusted.
-    private val pkgUsersSeen = ConcurrentHashMap<String, MutableSet<Int>>()
-
-    private fun notePkgUser(pkg: String?, userId: Int) {
-        if (pkg.isNullOrBlank() || userId < 0) return
-        pkgUsersSeen.getOrPut(pkg) { Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>()) }.add(userId)
-    }
-
-    private fun isPkgMultiUser(pkg: String?): Boolean =
-        pkg != null && (pkgUsersSeen[pkg]?.size ?: 0) > 1
-
-    private fun recordRecentLauncherContext(pkg: String?, userId: Int) {
-        if (pkg.isNullOrBlank() || userId < 0) return
-        notePkgUser(pkg, userId)
-        recentLauncherContext.set(RecentPkgUser(pkg, userId, System.nanoTime()))
-    }
-
-    private fun getRecentLauncherUserId(pkg: String?, maxAgeMs: Long = 600L): Int? {
-        if (isPkgMultiUser(pkg)) return null
-        val recent = recentLauncherContext.get() ?: return null
-        if (pkg != null && recent.pkg != pkg) return null
-        if ((System.nanoTime() - recent.timestampNs) > maxAgeMs * 1_000_000L) return null
-        return recent.userId
-    }
-
-    private fun recordThreadResourcesContext(pkg: String?, userId: Int) {
-        if (pkg.isNullOrBlank() || userId < 0) return
-        notePkgUser(pkg, userId)
-        lastThreadResourcesContext.set(RecentPkgUser(pkg, userId, System.nanoTime()))
-    }
-
-    private fun getRecentResourcesUserId(pkg: String?, maxAgeMs: Long = 600L): Int? {
-        if (isPkgMultiUser(pkg)) return null
-        val recent = lastThreadResourcesContext.get() ?: return null
-        if (pkg != null && recent.pkg != pkg) return null
-        if (recent.userId < 0) return null
-        if ((System.nanoTime() - recent.timestampNs) > maxAgeMs * 1_000_000L) return null
-        return recent.userId
+    private fun currentIconLoadUserId(): Int? {
+        val q = activeIconLoadUserIdStack.get()
+        return if (q != null && q.isNotEmpty()) q.last() else null
     }
 
     private fun extractContextUserId(ctx: Context?): Int? {
@@ -303,117 +230,9 @@ object SystemStealthHook {
     private val decoyBitmapCache = ConcurrentHashMap<DisguiseIconPreset, Bitmap>()
     private val customBitmapCache = ConcurrentHashMap<String, Bitmap>()
     private val knownPackageIconRes = ConcurrentHashMap<String, MutableSet<Int>>()
-    // Maps System.identityHashCode(Resources) -> packageName ONLY (never userId, as Resources is shared across users!)
     private val resourcesToPkgMap = ConcurrentHashMap<Int, String>()
-    // Maps System.identityHashCode(LauncherActivityInfo / ActivityInfo / ApplicationInfo / ResolveInfo) -> userId
-    private val objectUserIdMap = ConcurrentHashMap<Int, Int>()
     private val fakeUninstalledPackages: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
-
-    private fun normalizeAppInfoUid(appInfo: ApplicationInfo?, userId: Int) {
-        if (appInfo == null || userId <= 0) return
-        val currentUid = appInfo.uid
-        if (currentUid in 1..99_999) {
-            appInfo.uid = userId * 100_000 + (currentUid % 100_000)
-        }
-    }
-
-    private fun tagObjectWithUserId(obj: Any?, userId: Int) {
-        if (obj == null || userId < 0) return
-        when (obj) {
-            is ApplicationInfo -> notePkgUser(obj.packageName, userId)
-            is android.content.pm.ComponentInfo -> notePkgUser(obj.packageName, userId)
-            is LauncherActivityInfo -> notePkgUser(obj.componentName?.packageName, userId)
-        }
-        if (objectUserIdMap.size > 16384) {
-            objectUserIdMap.clear()
-        }
-        objectUserIdMap[System.identityHashCode(obj)] = userId
-        when (obj) {
-            is LauncherActivityInfo -> {
-                val ai = try {
-                    XposedHelpers.getObjectField(obj, "mActivityInfo") as? ActivityInfo
-                } catch (_: Throwable) {
-                    null
-                }
-                if (ai != null) {
-                    objectUserIdMap[System.identityHashCode(ai)] = userId
-                    ai.applicationInfo?.let { appInfo ->
-                        objectUserIdMap[System.identityHashCode(appInfo)] = userId
-                        normalizeAppInfoUid(appInfo, userId)
-                    }
-                }
-                val directAppInfo = try { obj.applicationInfo } catch (_: Throwable) { null }
-                if (directAppInfo != null) {
-                    objectUserIdMap[System.identityHashCode(directAppInfo)] = userId
-                    normalizeAppInfoUid(directAppInfo, userId)
-                }
-            }
-            is android.content.pm.ComponentInfo -> {
-                obj.applicationInfo?.let { appInfo ->
-                    objectUserIdMap[System.identityHashCode(appInfo)] = userId
-                    normalizeAppInfoUid(appInfo, userId)
-                }
-            }
-            is ApplicationInfo -> {
-                normalizeAppInfoUid(obj, userId)
-            }
-            is ResolveInfo -> {
-                obj.activityInfo?.let { ai ->
-                    objectUserIdMap[System.identityHashCode(ai)] = userId
-                    ai.applicationInfo?.let { appInfo ->
-                        objectUserIdMap[System.identityHashCode(appInfo)] = userId
-                        normalizeAppInfoUid(appInfo, userId)
-                    }
-                }
-            }
-            is PackageInfo -> {
-                obj.applicationInfo?.let { appInfo ->
-                    objectUserIdMap[System.identityHashCode(appInfo)] = userId
-                    normalizeAppInfoUid(appInfo, userId)
-                }
-            }
-        }
-    }
-
-    private fun lookupTaggedUserId(vararg objs: Any?): Int? {
-        for (obj in objs) {
-            if (obj == null) continue
-            objectUserIdMap[System.identityHashCode(obj)]?.let { return it }
-            when (obj) {
-                is LauncherActivityInfo -> {
-                    val u = extractUserId(try { obj.user } catch (_: Throwable) { null })
-                    return u
-                }
-                is android.content.pm.ComponentInfo -> {
-                    val appInfo = obj.applicationInfo
-                    if (appInfo != null) {
-                        objectUserIdMap[System.identityHashCode(appInfo)]?.let { return it }
-                    }
-                }
-                is ResolveInfo -> {
-                    val ai = obj.activityInfo ?: obj.serviceInfo ?: obj.providerInfo
-                    if (ai != null) {
-                        objectUserIdMap[System.identityHashCode(ai)]?.let { return it }
-                        ai.applicationInfo?.let { appInfo ->
-                            objectUserIdMap[System.identityHashCode(appInfo)]?.let { return it }
-                        }
-                    }
-                }
-                is PackageInfo -> {
-                    val appInfo = obj.applicationInfo
-                    if (appInfo != null) {
-                        objectUserIdMap[System.identityHashCode(appInfo)]?.let { return it }
-                    }
-                }
-            }
-        }
-        return null
-    }
-
-    private fun shouldReplaceIcon(rule: IsolationRuleManager.StealthRule): Boolean {
-        return rule.customIconBase64.isNotBlank() || rule.iconPreset != DisguiseIconPreset.DEFAULT
-    }
 
     private fun isLauncherPackage(pkg: String): Boolean {
         if (pkg.isBlank()) return false
@@ -835,62 +654,56 @@ object SystemStealthHook {
                 )
             } catch (_: Throwable) {}
 
-            // CRITICAL: Only suppress isManagedProfile when hideWorkProfileInLauncher is enabled!
-            // Never return false for isCloneProfile / isMultiAppUser / isParallelUser / isProfile for badge removal,
-            // because OxygenOS/ColorOS Launcher and Launcher3 use those methods to check if an app belongs to
-            // User 999 (Cloned) vs User 0 (Main). Returning false tricks the Launcher into taking the User 0
-            // fast-path and loading the Main app's custom disguised icon onto the Cloned/Work app!
-            try {
-                XposedBridge.hookAllMethods(
-                    userManagerCls,
-                    "isManagedProfile",
-                    object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) {
-                            getStealthRules(xSharedPrefs)
-                            if (!cachedHideWorkProfileTab) return
-                            val requestedUid = param.args.firstOrNull() as? Int
-                            if (requestedUid == null || isWorkProfileUser(requestedUid)) {
-                                param.result = false
-                            }
-                        }
-                    }
-                )
-            } catch (_: Throwable) {}
-        }
-
-        // 3. Strip Work / Cloned badge flags in Launcher3 / OxygenOS UserIconInfo.applyBitmapInfoFlags
-        // WITHOUT altering UserIconInfo.type (so isMain(), isWork(), and isClone() remain 100% accurate!)
-        try {
-            val userIconInfoCls = XposedHelpers.findClassIfExists(
-                "com.android.launcher3.util.UserIconInfo",
-                lpparam.classLoader
-            )
-            if (userIconInfoCls != null) {
-                XposedBridge.hookAllMethods(
-                    userIconInfoCls,
-                    "applyBitmapInfoFlags",
-                    object : XC_MethodHook() {
-                        override fun beforeHookedMethod(param: MethodHookParam) {
-                            getStealthRules(xSharedPrefs)
-                            val type = try {
-                                XposedHelpers.getIntField(param.thisObject, "type")
-                            } catch (_: Throwable) {
-                                0
-                            }
-                            // In UserIconInfo: TYPE_MAIN = 0, TYPE_WORK = 1, TYPE_CLONED = 2
-                            val shouldStrip = (type == 1 && cachedRemoveWorkBadge) ||
-                                    (type == 2 && cachedRemoveClonedBadge)
-                            if (shouldStrip) {
-                                val op = param.args.firstOrNull()
-                                if (op != null) {
-                                    param.result = op
+            for (methodName in listOf("isManagedProfile", "isProfile")) {
+                try {
+                    XposedBridge.hookAllMethods(
+                        userManagerCls,
+                        methodName,
+                        object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                getStealthRules(xSharedPrefs)
+                                val requestedUid = param.args.firstOrNull() as? Int
+                                if (requestedUid != null) {
+                                    if (isWorkProfileUser(requestedUid)) {
+                                        if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
+                                            param.result = false
+                                        }
+                                    }
+                                } else {
+                                    if (cachedHideWorkProfileTab || cachedRemoveWorkBadge) {
+                                        param.result = false
+                                    }
                                 }
                             }
                         }
-                    }
-                )
+                    )
+                } catch (_: Throwable) {}
             }
-        } catch (_: Throwable) {}
+
+            for (methodName in listOf("isCloneProfile", "isMultiAppUser", "isParallelUser")) {
+                try {
+                    XposedBridge.hookAllMethods(
+                        userManagerCls,
+                        methodName,
+                        object : XC_MethodHook() {
+                            override fun beforeHookedMethod(param: MethodHookParam) {
+                                getStealthRules(xSharedPrefs)
+                                val requestedUid = param.args.firstOrNull() as? Int
+                                if (requestedUid != null) {
+                                    if (isClonedProfileUser(requestedUid) && cachedRemoveClonedBadge) {
+                                        param.result = false
+                                    }
+                                } else {
+                                    if (cachedRemoveClonedBadge) {
+                                        param.result = false
+                                    }
+                                }
+                            }
+                        }
+                    )
+                } catch (_: Throwable) {}
+            }
+        }
     }
 
     private fun attachGlobalPackageAndLauncherHooks(
@@ -912,43 +725,25 @@ object SystemStealthHook {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
                         val list = param.result as? List<*> ?: return
-                        val requestedUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
-                        val reqUserId = extractUserId(requestedUser)
                         if (isLauncherPackage(currentPkg) && cachedHideWorkProfileTab) {
-                            if (reqUserId > 0 && isWorkProfileUser(reqUserId)) {
+                            val requestedUser = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle
+                            if (requestedUser != null && requestedUser != Process.myUserHandle() && requestedUser.hashCode() != 0) {
                                 param.result = emptyList<LauncherActivityInfo>()
                                 return
                             }
                         }
-
-                        // Always tag every LauncherActivityInfo, ActivityInfo, and ApplicationInfo with its exact userId
-                        // even when rules are empty, so subsequent icon/label loads know whether an object is User 0, 10, or 999!
-                        for (item in list) {
-                            val info = item as? LauncherActivityInfo ?: continue
-                            val targetPkg = info.componentName?.packageName ?: continue
-                            val userId = extractUserId(info.user).takeIf { it > 0 } ?: reqUserId
-                            tagObjectWithUserId(info, userId)
-                            try {
-                                val ai = XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
-                                    ?: XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
-                                if (ai != null) {
-                                    tagObjectWithUserId(ai, userId)
-                                    recordPackageIconRes(targetPkg, ai.icon, ai.logo)
-                                    recordAppInfoIcons(ai.applicationInfo)
-                                }
-                            } catch (_: Throwable) {}
-                        }
-
                         if (rules.isEmpty()) return
 
                         val filtered = list.filter { item ->
                             val info = item as? LauncherActivityInfo ?: return@filter true
                             val targetPkg = info.componentName?.packageName ?: return@filter true
-                            val userId = extractUserId(info.user).takeIf { it > 0 } ?: reqUserId
+                            val userId = extractUserId(info.user)
                             try {
-                                val ai = XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
-                                    ?: XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
+                                val ai = XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
+                                    ?: XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
                                 if (ai != null) {
+                                    recordPackageIconRes(targetPkg, ai.icon, ai.logo)
+                                    recordAppInfoIcons(ai.applicationInfo)
                                     val rule = lookupRule(rules, targetPkg, userId)
                                     if (rule != null && shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                         ai.nonLocalizedLabel = rule.customLabel
@@ -983,21 +778,18 @@ object SystemStealthHook {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
+                        if (rules.isEmpty()) return
                         val info = param.result as? LauncherActivityInfo ?: return
                         val targetPkg = info.componentName?.packageName ?: return
-                        val reqUserId = extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
-                        val userId = extractUserId(info.user).takeIf { it > 0 } ?: reqUserId
-                        tagObjectWithUserId(info, userId)
-                        recordRecentLauncherContext(targetPkg, userId)
+                        val userId = extractUserId(info.user)
+                        val rule = lookupRule(rules, targetPkg, userId) ?: return
                         try {
-                            val ai = XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
-                                ?: XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
+                            val ai = XposedHelpers.callMethod(info, "getActivityInfo") as? ActivityInfo
+                                ?: XposedHelpers.getObjectField(info, "mActivityInfo") as? ActivityInfo
                             if (ai != null) {
-                                tagObjectWithUserId(ai, userId)
                                 recordPackageIconRes(targetPkg, ai.icon, ai.logo)
                                 recordAppInfoIcons(ai.applicationInfo)
-                                val rule = lookupRule(rules, targetPkg, userId)
-                                if (rule != null && shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
+                                if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                     ai.nonLocalizedLabel = rule.customLabel
                                     ai.labelRes = 0
                                     ai.applicationInfo?.let { appInfo ->
@@ -1019,85 +811,20 @@ object SystemStealthHook {
                 object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
+                        if (rules.isEmpty()) return
                         val appInfo = param.result as? ApplicationInfo ?: return
                         val targetPkg = appInfo.packageName ?: return
                         recordAppInfoIcons(appInfo)
-                        val argUser = param.args.firstOrNull { it is android.os.UserHandle }
-                        val userId = if (argUser != null) {
-                            extractUserId(argUser)
-                        } else if (appInfo.uid > 0) {
+                        val userId = if (appInfo.uid > 0) {
                             appInfo.uid / 100_000
                         } else {
-                            0
+                            extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
                         }
-                        tagObjectWithUserId(appInfo, userId)
-                        recordRecentLauncherContext(targetPkg, userId)
-                        if (rules.isEmpty()) return
                         val rule = lookupRule(rules, targetPkg, userId) ?: return
                         if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             appInfo.nonLocalizedLabel = rule.customLabel
                             appInfo.labelRes = 0
                         }
-                    }
-                }
-            )
-        } catch (_: Throwable) {}
-
-        // A2. Hook LauncherActivityInfo accessors (getActivityInfo, getApplicationInfo, getUser, getComponentName)
-        // and ComponentInfo.getIconResource() so whenever a Launcher's IconCache / OplusUxIconLoader / IconProvider
-        // inspects a LauncherActivityInfo or ActivityInfo before loading its icon, the exact userId (0, 10, 999)
-        // is recorded on the current thread and stamped onto the returned ActivityInfo/ApplicationInfo!
-        try {
-            val laiAccessorHook = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val info = param.thisObject as? LauncherActivityInfo ?: return
-                    val userId = extractUserId(
-                        try {
-                            XposedHelpers.getObjectField(info, "mUser")
-                        } catch (_: Throwable) {
-                            try { info.user } catch (_: Throwable) { null }
-                        }
-                    )
-                    val targetPkg = try {
-                        (XposedHelpers.getObjectField(info, "mComponentName") as? ComponentName)?.packageName
-                            ?: info.componentName?.packageName
-                    } catch (_: Throwable) {
-                        null
-                    }
-                    tagObjectWithUserId(info, userId)
-                    param.result?.let { res ->
-                        if (res is ActivityInfo || res is ApplicationInfo) {
-                            tagObjectWithUserId(res, userId)
-                        }
-                    }
-                    recordRecentLauncherContext(targetPkg, userId)
-                }
-            }
-            for (m in listOf("getActivityInfo", "getApplicationInfo", "getUser", "getComponentName")) {
-                try {
-                    XposedBridge.hookAllMethods(LauncherActivityInfo::class.java, m, laiAccessorHook)
-                } catch (_: Throwable) {}
-            }
-        } catch (_: Throwable) {}
-
-        try {
-            XposedBridge.hookAllMethods(
-                android.content.pm.ComponentInfo::class.java,
-                "getIconResource",
-                object : XC_MethodHook() {
-                    override fun afterHookedMethod(param: MethodHookParam) {
-                        val comp = param.thisObject as? android.content.pm.ComponentInfo ?: return
-                        val pkg = comp.packageName ?: return
-                        val resId = (param.result as? Int) ?: 0
-                        recordPackageIconRes(pkg, resId, comp.icon, comp.logo)
-                        recordAppInfoIcons(comp.applicationInfo)
-                        val taggedUid = lookupTaggedUserId(comp, comp.applicationInfo)
-                        val appInfoUid = comp.applicationInfo?.uid ?: -1
-                        val userId = taggedUid
-                            ?: currentIconLoadUserId(pkg)
-                            ?: getRecentLauncherUserId(pkg)
-                            ?: (if (appInfoUid > 0) appInfoUid / 100_000 else 0)
-                        recordRecentLauncherContext(pkg, userId)
                     }
                 }
             )
@@ -1113,6 +840,8 @@ object SystemStealthHook {
                 val queryHook = object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
                         val rules = getStealthRules(xSharedPrefs)
+                        if (rules.isEmpty()) return
+
                         val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
                         val categories = intent.categories
                         if (categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
@@ -1132,40 +861,19 @@ object SystemStealthHook {
                             return
                         }
 
-                        val argUserHandle = param.args.firstOrNull { it is android.os.UserHandle }
-                        val argUserIdInt = param.args.getOrNull(2) as? Int
-                        val explicitQueryUserId = when {
-                            argUserHandle != null -> extractUserId(argUserHandle)
-                            argUserIdInt != null && param.method.name.endsWith("AsUser") -> argUserIdInt
-                            else -> null
-                        }
-
                         val list = param.result as? List<*> ?: return
-                        for (item in list) {
-                            val ri = item as? ResolveInfo ?: continue
-                            val targetPkg = ri.activityInfo?.packageName ?: ri.resolvePackageName ?: continue
-                            ri.activityInfo?.let { ai ->
-                                recordPackageIconRes(targetPkg, ai.icon, ai.logo, ri.icon)
-                                recordAppInfoIcons(ai.applicationInfo)
-                            }
-                            val riUid = ri.activityInfo?.applicationInfo?.uid ?: -1
-                            val userId = explicitQueryUserId
-                                ?: (if (riUid > 0) riUid / 100_000 else (Process.myUid() / 100_000))
-                            tagObjectWithUserId(ri, userId)
-                        }
-
-                        if (rules.isEmpty()) return
-
                         val filtered = list.filter { item ->
                             val ri = item as? ResolveInfo ?: return@filter true
                             val targetPkg = ri.activityInfo?.packageName
                                 ?: ri.resolvePackageName
                                 ?: return@filter true
+                            ri.activityInfo?.let { ai ->
+                                recordPackageIconRes(targetPkg, ai.icon, ai.logo, ri.icon)
+                                recordAppInfoIcons(ai.applicationInfo)
+                            }
                             if (targetPkg == currentPkg) return@filter true
                             val riUid = ri.activityInfo?.applicationInfo?.uid ?: -1
-                            val userId = lookupTaggedUserId(ri)
-                                ?: explicitQueryUserId
-                                ?: (if (riUid > 0) riUid / 100_000 else (Process.myUid() / 100_000))
+                            val userId = if (riUid > 0) riUid / 100_000 else (Process.myUid() / 100_000)
                             val rule = lookupRule(rules, targetPkg, userId)
                             if (currentPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                                 return@filter false
@@ -1191,30 +899,12 @@ object SystemStealthHook {
             val clientInfoHook = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val rules = getStealthRules(xSharedPrefs)
-                    val argUserHandle = param.args.firstOrNull { it is android.os.UserHandle }
-                    val argUserIdInt = if (param.method.name.endsWith("AsUser")) {
-                        param.args.lastOrNull { it is Int } as? Int
-                    } else {
-                        null
-                    }
-                    val explicitArgUid = when {
-                        argUserHandle != null -> extractUserId(argUserHandle)
-                        argUserIdInt != null && argUserIdInt >= 0 -> argUserIdInt
-                        else -> null
-                    }
-
+                    if (rules.isEmpty()) return
                     when (val res = param.result) {
                         is ApplicationInfo -> {
                             val targetPkg = res.packageName ?: return
                             recordAppInfoIcons(res)
-                            // Note: If an OEM icon loader (like ColorOS UxIconLoader) calls getApplicationInfo(pkg, 0)
-                            // while actively loading a Cloned app (user 999) on this thread, preserve the active thread userId!
-                            val userId = explicitArgUid
-                                ?: currentIconLoadUserId(targetPkg)
-                                ?: getRecentLauncherUserId(targetPkg)
-                                ?: (if (res.uid > 0) res.uid / 100_000 else 0)
-                            tagObjectWithUserId(res, userId)
-                            if (rules.isEmpty()) return
+                            val userId = if (res.uid > 0) res.uid / 100_000 else 0
                             val rule = lookupRule(rules, targetPkg, userId) ?: return
                             if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.nonLocalizedLabel = rule.customLabel
@@ -1226,12 +916,7 @@ object SystemStealthHook {
                             recordPackageIconRes(targetPkg, res.icon, res.logo)
                             recordAppInfoIcons(res.applicationInfo)
                             val uid = res.applicationInfo?.uid ?: -1
-                            val userId = explicitArgUid
-                                ?: currentIconLoadUserId(targetPkg)
-                                ?: getRecentLauncherUserId(targetPkg)
-                                ?: (if (uid > 0) uid / 100_000 else 0)
-                            tagObjectWithUserId(res, userId)
-                            if (rules.isEmpty()) return
+                            val userId = if (uid > 0) uid / 100_000 else 0
                             val rule = lookupRule(rules, targetPkg, userId) ?: return
                             if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.nonLocalizedLabel = rule.customLabel
@@ -1246,12 +931,7 @@ object SystemStealthHook {
                             val targetPkg = res.packageName ?: return
                             recordAppInfoIcons(res.applicationInfo)
                             val uid = res.applicationInfo?.uid ?: -1
-                            val userId = explicitArgUid
-                                ?: currentIconLoadUserId(targetPkg)
-                                ?: getRecentLauncherUserId(targetPkg)
-                                ?: (if (uid > 0) uid / 100_000 else 0)
-                            tagObjectWithUserId(res, userId)
-                            if (rules.isEmpty()) return
+                            val userId = if (uid > 0) uid / 100_000 else 0
                             val rule = lookupRule(rules, targetPkg, userId) ?: return
                             if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 res.applicationInfo?.let { ai ->
@@ -1263,72 +943,39 @@ object SystemStealthHook {
                     }
                 }
             }
-            for (m in listOf(
-                "getApplicationInfo",
-                "getApplicationInfoAsUser",
-                "getActivityInfo",
-                "getActivityInfoAsUser",
-                "getPackageInfo",
-                "getPackageInfoAsUser"
-            )) {
+            for (m in listOf("getApplicationInfo", "getActivityInfo", "getPackageInfo")) {
                 try {
                     XposedBridge.hookAllMethods(apmClass, m, clientInfoHook)
                 } catch (_: Throwable) {}
             }
 
-            // B3. Track Resources instances returned by getResourcesForApplication / getResourcesForApplicationAsUser
-            // CRITICAL: Resources objects are cached singletons per APK path in ResourcesManager, shared between
-            // User 0 (Main), User 10 (Work), and User 999 (Cloned). Therefore resourcesToPkgMap ONLY stores the
-            // packageName, and the target userId is stored per-thread in lastThreadResourcesContext!
-            val resForAppHook = object : XC_MethodHook() {
-                override fun afterHookedMethod(param: MethodHookParam) {
-                    val resObj = param.result as? Resources ?: return
-                    val firstArg = param.args.firstOrNull() ?: return
-                    val argUserHandle = param.args.firstOrNull { it is android.os.UserHandle }
-                    val argUserIdInt = if (param.method.name.endsWith("AsUser")) {
-                        param.args.getOrNull(1) as? Int
-                    } else {
-                        null
-                    }
-                    val explicitArgUid = when {
-                        argUserHandle != null -> extractUserId(argUserHandle)
-                        argUserIdInt != null && argUserIdInt >= 0 -> argUserIdInt
-                        else -> null
-                    }
-                    when (firstArg) {
-                        is ApplicationInfo -> {
-                            recordAppInfoIcons(firstArg)
-                            val pkg = firstArg.packageName ?: return
-                            resourcesToPkgMap[System.identityHashCode(resObj)] = pkg
-                            val resolvedUid = explicitArgUid
-                                ?: currentIconLoadUserId(pkg)
-                                ?: lookupTaggedUserId(firstArg)
-                                ?: getRecentLauncherUserId(pkg)
-                                ?: (if (firstArg.uid > 0) firstArg.uid / 100_000 else -1)
-                            if (resolvedUid >= 0) {
-                                recordThreadResourcesContext(pkg, resolvedUid)
-                            }
-                        }
-                        is String -> {
-                            val pkg = firstArg
-                            resourcesToPkgMap[System.identityHashCode(resObj)] = pkg
-                            val resolvedUid = explicitArgUid
-                                ?: currentIconLoadUserId(pkg)
-                                ?: getRecentLauncherUserId(pkg)
-                                ?: extractPmUserId(param.thisObject)?.takeIf { it > 0 }
-                                ?: -1
-                            if (resolvedUid >= 0) {
-                                recordThreadResourcesContext(pkg, resolvedUid)
-                            }
+            // B3. Track Resources instances returned by getResourcesForApplication(ApplicationInfo / String)
+            try {
+                XposedBridge.hookAllMethods(
+                    apmClass,
+                    "getResourcesForApplication",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            val resObj = param.result as? Resources ?: return
+                            val firstArg = param.args.firstOrNull() ?: return
+                            val instKey = when (firstArg) {
+                                is ApplicationInfo -> {
+                                    recordAppInfoIcons(firstArg)
+                                    val pkg = firstArg.packageName ?: return
+                                    val uid = if (firstArg.uid > 0) firstArg.uid / 100_000 else (currentIconLoadUserId() ?: extractPmUserId(param.thisObject) ?: (Process.myUid() / 100_000))
+                                    IsolationRuleManager.instanceKey(pkg, uid)
+                                }
+                                is String -> {
+                                    val uid = currentIconLoadUserId() ?: extractPmUserId(param.thisObject) ?: (Process.myUid() / 100_000)
+                                    IsolationRuleManager.instanceKey(firstArg, uid)
+                                }
+                                else -> null
+                            } ?: return
+                            resourcesToPkgMap[System.identityHashCode(resObj)] = instKey
                         }
                     }
-                }
-            }
-            for (m in listOf("getResourcesForApplication", "getResourcesForApplicationAsUser")) {
-                try {
-                    XposedBridge.hookAllMethods(apmClass, m, resForAppHook)
-                } catch (_: Throwable) {}
-            }
+                )
+            } catch (_: Throwable) {}
         }
 
         try {
@@ -1343,9 +990,8 @@ object SystemStealthHook {
                             val uh = param.args.firstOrNull { it is android.os.UserHandle } as? android.os.UserHandle ?: return
                             val createdCtx = param.result as? Context ?: return
                             val resObj = try { createdCtx.resources } catch (_: Throwable) { null } ?: return
-                            val uid = extractUserId(uh)
-                            resourcesToPkgMap[System.identityHashCode(resObj)] = pkg
-                            recordThreadResourcesContext(pkg, uid)
+                            resourcesToPkgMap[System.identityHashCode(resObj)] =
+                                IsolationRuleManager.instanceKey(pkg, extractUserId(uh))
                         }
                     }
                 )
@@ -1359,13 +1005,11 @@ object SystemStealthHook {
                 "getLabel",
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        val rules = getStealthRules(xSharedPrefs)
+                        if (rules.isEmpty()) return
                         val info = param.thisObject as? LauncherActivityInfo ?: return
                         val targetPkg = info.componentName?.packageName ?: return
                         val userId = extractUserId(info.user)
-                        tagObjectWithUserId(info, userId)
-                        recordRecentLauncherContext(targetPkg, userId)
-                        val rules = getStealthRules(xSharedPrefs)
-                        if (rules.isEmpty()) return
                         val rule = lookupRule(rules, targetPkg, userId) ?: return
                         if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
@@ -1387,14 +1031,11 @@ object SystemStealthHook {
                         val item = param.thisObject as? PackageItemInfo ?: return
                         val targetPkg = item.packageName ?: return
                         recordPackageIconRes(targetPkg, item.icon, item.logo)
-                        val userId = currentIconLoadUserId(targetPkg)
-                            ?: lookupTaggedUserId(item)
-                            ?: getRecentLauncherUserId(targetPkg)
-                            ?: when (item) {
-                                is ApplicationInfo -> if (item.uid > 0) item.uid / 100_000 else 0
-                                is android.content.pm.ComponentInfo -> item.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
-                                else -> 0
-                            }
+                        val userId = when (item) {
+                            is ApplicationInfo -> if (item.uid > 0) item.uid / 100_000 else 0
+                            is android.content.pm.ComponentInfo -> item.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else 0 } ?: 0
+                            else -> 0
+                        }
                         val rule = lookupRule(rules, targetPkg, userId) ?: return
                         if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                             param.result = rule.customLabel
@@ -1416,10 +1057,7 @@ object SystemStealthHook {
                             val appInfo = param.args.firstOrNull() as? ApplicationInfo ?: return
                             val targetPkg = appInfo.packageName ?: return
                             recordAppInfoIcons(appInfo)
-                            val userId = currentIconLoadUserId(targetPkg)
-                                ?: lookupTaggedUserId(appInfo)
-                                ?: getRecentLauncherUserId(targetPkg)
-                                ?: (if (appInfo.uid > 0) appInfo.uid / 100_000 else 0)
+                            val userId = if (appInfo.uid > 0) appInfo.uid / 100_000 else 0
                             val rule = lookupRule(rules, targetPkg, userId) ?: return
                             if (shouldSpoofInCurrentClient(currentPkg, rule, userId) && rule.customLabel.isNotBlank()) {
                                 param.result = rule.customLabel
@@ -1429,15 +1067,32 @@ object SystemStealthHook {
                 )
             } catch (_: Throwable) {}
 
-            // E1. Hook ApplicationPackageManager.getApplicationIcon / getActivityIcon / loadItemIcon / loadUnbadgedItemIcon / getDrawable / getUxIconDrawable
+            // E1. Hook ApplicationPackageManager.getApplicationIcon / getActivityIcon / loadItemIcon / loadUnbadgedItemIcon / getDrawable
             val apmIconHook = object : XC_MethodHook() {
                 override fun beforeHookedMethod(param: MethodHookParam) {
                     val args = param.args
                     val firstArg = args.firstOrNull() ?: return
-                    if (firstArg is Drawable) return // Ignore getUxIconDrawable(Drawable, boolean) overload
                     val secondAppInfo = args.getOrNull(1) as? ApplicationInfo
                     val thirdAppInfo = args.getOrNull(2) as? ApplicationInfo
                     val argUserHandle = args.firstOrNull { it is android.os.UserHandle }
+                    val explicitUid = when {
+                        firstArg is ApplicationInfo && firstArg.uid > 0 -> firstArg.uid / 100_000
+                        firstArg is android.content.pm.ComponentInfo && (firstArg.applicationInfo?.uid ?: 0) > 0 ->
+                            firstArg.applicationInfo!!.uid / 100_000
+                        secondAppInfo != null && secondAppInfo.uid > 0 -> secondAppInfo.uid / 100_000
+                        thirdAppInfo != null && thirdAppInfo.uid > 0 -> thirdAppInfo.uid / 100_000
+                        argUserHandle != null -> extractUserId(argUserHandle)
+                        else -> null
+                    }
+                    val userId = explicitUid
+                        ?: currentIconLoadUserId()
+                        ?: extractPmUserId(param.thisObject)
+                        ?: (Process.myUid() / 100_000)
+                    pushIconLoadUserId(userId)
+                    param.setObjectExtra("hollow_pushed_uid", true)
+
+                    val rules = getStealthRules(xSharedPrefs)
+                    if (rules.isEmpty()) return
                     val targetPkg = when (firstArg) {
                         is String -> firstArg
                         is ApplicationInfo -> {
@@ -1448,50 +1103,13 @@ object SystemStealthHook {
                             recordPackageIconRes(firstArg.packageName ?: "", firstArg.icon, firstArg.logo)
                             firstArg.packageName
                         }
-                        is ResolveInfo -> {
-                            firstArg.activityInfo?.packageName
-                                ?: firstArg.serviceInfo?.packageName
-                                ?: firstArg.resolvePackageName
-                        }
                         is ComponentName -> firstArg.packageName
                         is Intent -> firstArg.`package` ?: firstArg.component?.packageName
                         else -> null
                     } ?: return
-
-                    val explicitUid = when {
-                        firstArg is ApplicationInfo && firstArg.uid > 0 -> firstArg.uid / 100_000
-                        firstArg is android.content.pm.ComponentInfo && (firstArg.applicationInfo?.uid ?: 0) > 0 ->
-                            firstArg.applicationInfo!!.uid / 100_000
-                        secondAppInfo != null && secondAppInfo.uid > 0 -> secondAppInfo.uid / 100_000
-                        thirdAppInfo != null && thirdAppInfo.uid > 0 -> thirdAppInfo.uid / 100_000
-                        else -> null
-                    }
-                    val taggedUid = lookupTaggedUserId(firstArg, secondAppInfo, thirdAppInfo)
-                    // CRITICAL PRIORITY ORDER:
-                    // 1. Explicit UserHandle parameter
-                    // 2. Active icon load stack on this thread (e.g. inside LauncherActivityInfo.getIcon for user 999)
-                    // 3. Stamped object userId from LauncherApps / LauncherActivityInfo
-                    // 4. Fresh thread-local LauncherActivityInfo / ComponentInfo.getIconResource context on this thread
-                    //    (prevents ColorOS UxIconLoader's internal getApplicationInfo(pkg, 0) User 0 ApplicationInfo from overriding user 999!)
-                    // 5. Explicit ApplicationInfo.uid / 100_000
-                    // 6. PackageManager context userId or process userId
-                    val userId = (argUserHandle?.let { extractUserId(it) })
-                        ?: currentIconLoadUserId(targetPkg)
-                        ?: taggedUid
-                        ?: getRecentLauncherUserId(targetPkg)
-                        ?: explicitUid
-                        ?: extractPmUserId(param.thisObject)?.takeIf { it > 0 }
-                        ?: (Process.myUid() / 100_000)
-
-                    val isAuth = argUserHandle != null || taggedUid != null
-                    pushIconLoadFrame(targetPkg, userId, authoritative = isAuth)
-                    param.setObjectExtra("hollow_pushed_uid", true)
-
-                    val rules = getStealthRules(xSharedPrefs)
-                    if (rules.isEmpty()) return
                     val rule = lookupRule(rules, targetPkg, userId) ?: return
                     if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
-                    if (!shouldReplaceIcon(rule)) return
+                    if (rule.customIconBase64.isBlank()) return
 
                     if (param.method.name == "getDrawable" && args.size >= 3) {
                         if (targetPkg == currentPkg) return
@@ -1512,7 +1130,7 @@ object SystemStealthHook {
 
                 override fun afterHookedMethod(param: MethodHookParam) {
                     if (param.getObjectExtra("hollow_pushed_uid") == true) {
-                        popIconLoadFrame()
+                        popIconLoadUserId()
                     }
                 }
             }
@@ -1522,9 +1140,7 @@ object SystemStealthHook {
                 "getActivityIcon",
                 "loadItemIcon",
                 "loadUnbadgedItemIcon",
-                "getDrawable",
-                "getUxIconDrawable",
-                "loadResolveIcon"
+                "getDrawable"
             )) {
                 try {
                     XposedBridge.hookAllMethods(apmClass, methodName, apmIconHook)
@@ -1595,10 +1211,35 @@ object SystemStealthHook {
             } catch (_: Throwable) {}
         }
 
-        // E2. Hook LauncherActivityInfo.getIcon / getBadgedIcon, PackageItemInfo.loadIcon / loadUnbadgedIcon / loadUxIcon, ResolveInfo.loadIcon
+        // E2. Hook LauncherActivityInfo.getIcon / getBadgedIcon, PackageItemInfo.loadIcon / loadUnbadgedIcon, ResolveInfo.loadIcon
         val itemIconHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val obj = param.thisObject
+                val userId = when (obj) {
+                    is LauncherActivityInfo -> extractUserId(try { obj.user } catch (_: Throwable) { null })
+                    is android.content.pm.ComponentInfo -> {
+                        val uid = obj.applicationInfo?.uid ?: 0
+                        if (uid > 0) uid / 100_000
+                        else currentIconLoadUserId() ?: extractPmUserId(param.args.firstOrNull()) ?: 0
+                    }
+                    is ApplicationInfo -> {
+                        if (obj.uid > 0) obj.uid / 100_000
+                        else currentIconLoadUserId() ?: extractPmUserId(param.args.firstOrNull()) ?: 0
+                    }
+                    is ResolveInfo -> {
+                        val uid = obj.activityInfo?.applicationInfo?.uid
+                            ?: obj.serviceInfo?.applicationInfo?.uid
+                            ?: obj.providerInfo?.applicationInfo?.uid
+                            ?: 0
+                        if (uid > 0) uid / 100_000
+                        else currentIconLoadUserId() ?: extractPmUserId(param.args.firstOrNull()) ?: 0
+                    }
+                    else -> currentIconLoadUserId() ?: extractPmUserId(param.args.firstOrNull()) ?: 0
+                }
+                pushIconLoadUserId(userId)
+                param.setObjectExtra("hollow_pushed_uid", true)
+
+                val rules = getStealthRules(xSharedPrefs)
                 val targetPkg = when (obj) {
                     is LauncherActivityInfo -> obj.componentName?.packageName
                     is PackageItemInfo -> obj.packageName
@@ -1608,58 +1249,10 @@ object SystemStealthHook {
                         ?: obj.resolvePackageName
                     else -> null
                 } ?: return
-
-                val taggedUid = lookupTaggedUserId(obj)
-                val userId = when (obj) {
-                    is LauncherActivityInfo -> {
-                        val u = extractUserId(try { obj.user } catch (_: Throwable) { null })
-                        tagObjectWithUserId(obj, u)
-                        recordRecentLauncherContext(targetPkg, u)
-                        u
-                    }
-                    is android.content.pm.ComponentInfo -> {
-                        currentIconLoadUserId(targetPkg)
-                            ?: taggedUid
-                            ?: obj.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else null }
-                            ?: getRecentLauncherUserId(targetPkg)
-                            ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
-                            ?: 0
-                    }
-                    is ApplicationInfo -> {
-                        currentIconLoadUserId(targetPkg)
-                            ?: taggedUid
-                            ?: (if (obj.uid > 0) obj.uid / 100_000 else null)
-                            ?: getRecentLauncherUserId(targetPkg)
-                            ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
-                            ?: 0
-                    }
-                    is ResolveInfo -> {
-                        val uid = obj.activityInfo?.applicationInfo?.uid
-                            ?: obj.serviceInfo?.applicationInfo?.uid
-                            ?: obj.providerInfo?.applicationInfo?.uid
-                            ?: 0
-                        currentIconLoadUserId(targetPkg)
-                            ?: taggedUid
-                            ?: (if (uid > 0) uid / 100_000 else null)
-                            ?: getRecentLauncherUserId(targetPkg)
-                            ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
-                            ?: 0
-                    }
-                    else -> currentIconLoadUserId(targetPkg)
-                        ?: taggedUid
-                        ?: getRecentLauncherUserId(targetPkg)
-                        ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
-                        ?: 0
-                }
-                val isAuthoritative = obj is LauncherActivityInfo || taggedUid != null
-                pushIconLoadFrame(targetPkg, userId, authoritative = isAuthoritative)
-                param.setObjectExtra("hollow_pushed_uid", true)
-
-                val rules = getStealthRules(xSharedPrefs)
                 val rule = lookupRule(rules, targetPkg, userId)
                 if (rule != null &&
                     shouldSpoofInCurrentClient(currentPkg, rule, userId) &&
-                    shouldReplaceIcon(rule)
+                    rule.customIconBase64.isNotBlank()
                 ) {
                     param.result = resolveDisguiseDrawable(rule)
                     return
@@ -1687,7 +1280,7 @@ object SystemStealthHook {
 
             override fun afterHookedMethod(param: MethodHookParam) {
                 if (param.getObjectExtra("hollow_pushed_uid") == true) {
-                    popIconLoadFrame()
+                    popIconLoadUserId()
                 }
             }
         }
@@ -1697,26 +1290,19 @@ object SystemStealthHook {
             XposedBridge.hookAllMethods(LauncherActivityInfo::class.java, "getBadgedIcon", itemIconHook)
             XposedBridge.hookAllMethods(PackageItemInfo::class.java, "loadIcon", itemIconHook)
             XposedBridge.hookAllMethods(PackageItemInfo::class.java, "loadUnbadgedIcon", itemIconHook)
-            XposedBridge.hookAllMethods(PackageItemInfo::class.java, "loadDefaultIcon", itemIconHook)
-            XposedBridge.hookAllMethods(PackageItemInfo::class.java, "loadUxIcon", itemIconHook)
             XposedBridge.hookAllMethods(ResolveInfo::class.java, "loadIcon", itemIconHook)
         } catch (_: Throwable) {}
 
         // E3. Hook Resources.getDrawableForDensity & Resources.getDrawable for launchers that load
         // icons via pm.getResourcesForApplication(appInfo).getDrawableForDensity(iconRes, density)
-        // CRITICAL: Never guess userId = 0 from a shared Resources object! Only spoof when the current
-        // thread has an active icon load stack frame, a fresh LauncherActivityInfo/ComponentInfo context,
-        // or a fresh thread-local getResourcesForApplication context for targetPkg!
         val resDrawableHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 if (isInResDrawableHook.get() == true) return
                 val resObj = param.thisObject as? Resources ?: return
-                val targetPkg = resourcesToPkgMap[System.identityHashCode(resObj)] ?: return
+                val mappedInstKey = resourcesToPkgMap[System.identityHashCode(resObj)] ?: return
+                val (targetPkg, mappedUserId) = IsolationRuleManager.splitInstanceKey(mappedInstKey)
                 if (targetPkg == currentPkg) return
-                val userId = currentIconLoadUserId(targetPkg)
-                    ?: getRecentLauncherUserId(targetPkg)
-                    ?: getRecentResourcesUserId(targetPkg)
-                    ?: return
+                val userId = currentIconLoadUserId() ?: mappedUserId
                 val resId = param.args.firstOrNull() as? Int ?: return
                 if (resId == 0) return
                 val knownSet = knownPackageIconRes[targetPkg]
@@ -1725,7 +1311,7 @@ object SystemStealthHook {
                 val rules = getStealthRules(xSharedPrefs)
                 val rule = lookupRule(rules, targetPkg, userId) ?: return
                 if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
-                if (!shouldReplaceIcon(rule)) return
+                if (rule.customIconBase64.isBlank()) return
 
                 isInResDrawableHook.set(true)
                 try {
@@ -1744,9 +1330,7 @@ object SystemStealthHook {
         val iconProviderClasses = listOf(
             "com.android.launcher3.icons.IconProvider",
             "com.android.launcher3.IconProvider",
-            "com.android.launcher3.icons.QuickstepIconProvider",
-            "com.android.launcher3.LauncherIconProvider",
-            "com.android.launcher3.icons.LauncherIconProvider"
+            "com.android.launcher3.icons.QuickstepIconProvider"
         )
         for (clsName in iconProviderClasses) {
             try {
@@ -1757,16 +1341,6 @@ object SystemStealthHook {
                     object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
                             val firstArg = param.args.firstOrNull() ?: return
-                            val targetPkg = when (firstArg) {
-                                is ActivityInfo -> firstArg.packageName
-                                is LauncherActivityInfo -> firstArg.componentName?.packageName
-                                is ComponentName -> firstArg.packageName
-                                else -> try {
-                                    (XposedHelpers.callMethod(firstArg, "getComponent") as? ComponentName)?.packageName
-                                } catch (_: Throwable) {
-                                    null
-                                }
-                            } ?: return
                             val argUserHandle = param.args.firstOrNull { it is android.os.UserHandle }
                             val reflectedUser = try {
                                 XposedHelpers.callMethod(firstArg, "getUser") as? android.os.UserHandle
@@ -1777,34 +1351,39 @@ object SystemStealthHook {
                                     null
                                 }
                             }
-                            val taggedUid = lookupTaggedUserId(firstArg)
                             val userId = when {
                                 firstArg is LauncherActivityInfo -> extractUserId(try { firstArg.user } catch (_: Throwable) { null })
-                                argUserHandle != null -> extractUserId(argUserHandle)
-                                reflectedUser != null -> extractUserId(reflectedUser)
-                                taggedUid != null -> taggedUid
-                                currentIconLoadUserId(targetPkg) != null -> currentIconLoadUserId(targetPkg)!!
-                                getRecentLauncherUserId(targetPkg) != null -> getRecentLauncherUserId(targetPkg)!!
                                 firstArg is ActivityInfo && (firstArg.applicationInfo?.uid ?: 0) > 0 ->
                                     firstArg.applicationInfo!!.uid / 100_000
-                                else -> 0
+                                argUserHandle != null -> extractUserId(argUserHandle)
+                                reflectedUser != null -> extractUserId(reflectedUser)
+                                else -> currentIconLoadUserId() ?: 0
                             }
-                            recordRecentLauncherContext(targetPkg, userId)
-                            pushIconLoadFrame(targetPkg, userId, authoritative = true)
+                            pushIconLoadUserId(userId)
                             param.setObjectExtra("hollow_pushed_uid", true)
 
                             val rules = getStealthRules(xSharedPrefs)
                             if (rules.isEmpty()) return
+                            val targetPkg = when (firstArg) {
+                                is ActivityInfo -> firstArg.packageName
+                                is LauncherActivityInfo -> firstArg.componentName?.packageName
+                                is ComponentName -> firstArg.packageName
+                                else -> try {
+                                    (XposedHelpers.callMethod(firstArg, "getComponent") as? ComponentName)?.packageName
+                                } catch (_: Throwable) {
+                                    null
+                                }
+                            } ?: return
                             if (targetPkg == currentPkg) return
                             val rule = lookupRule(rules, targetPkg, userId) ?: return
                             if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
-                            if (!shouldReplaceIcon(rule)) return
+                            if (rule.customIconBase64.isBlank()) return
                             param.result = resolveDisguiseDrawable(rule)
                         }
 
                         override fun afterHookedMethod(param: MethodHookParam) {
                             if (param.getObjectExtra("hollow_pushed_uid") == true) {
-                                popIconLoadFrame()
+                                popIconLoadUserId()
                             }
                         }
                     }
@@ -2175,16 +1754,49 @@ object SystemStealthHook {
                 )
             } catch (_: Throwable) {}
 
-            // CRITICAL: Never overwrite LauncherUserInfo.mUserType to "android.os.usertype.full.SYSTEM"!
-            // On Android 14/15/16 (OxygenOS 15/16, Pixel Launcher, Launcher3), overwriting mUserType to
-            // full.SYSTEM sets UserIconInfo.type = TYPE_MAIN (isMain() == true) for Cloned (user 999) and
-            // Work (user 10) profiles, which tricks the Launcher's icon loader and UX icon cache into
-            // treating the Cloned/Work app as the Main User 0 app and applying User 0's custom icon!
+            // Hook LauncherAppsImpl.getLauncherUserInfo(UserHandle) (Android 14/15 API 34+) in system_server
+            // so 3rd-party launchers using Launcher3/iconloaderlib never see MANAGED or CLONE userType badges
+            try {
+                XposedBridge.hookAllMethods(
+                    implCls,
+                    "getLauncherUserInfo",
+                    object : XC_MethodHook() {
+                        override fun afterHookedMethod(param: MethodHookParam) {
+                            getStealthRules(xSharedPrefs)
+                            val info = param.result ?: return
+                            resolveSpecialAppIdsIfNeeded()
+                            val callingAppId = Binder.getCallingUid() % 100_000
+                            if (callingAppId < Process.FIRST_APPLICATION_UID ||
+                                callingAppId == cachedHollowAppId ||
+                                callingAppId == cachedSystemUiAppId
+                            ) {
+                                return
+                            }
+                            val userArg = param.args.firstOrNull { it is android.os.UserHandle }
+                            val userId = extractUserId(userArg)
+                            if (userId <= 0) return
+                            val shouldStrip = when {
+                                isWorkProfileUser(userId) -> cachedRemoveWorkBadge || cachedHideWorkProfileTab
+                                isClonedProfileUser(userId) -> cachedRemoveClonedBadge
+                                else -> false
+                            }
+                            if (shouldStrip) {
+                                try {
+                                    XposedHelpers.setObjectField(info, "mUserType", "android.os.usertype.full.SYSTEM")
+                                } catch (_: Throwable) {
+                                    param.result = null
+                                }
+                            }
+                        }
+                    }
+                )
+            } catch (_: Throwable) {}
 
             // Also hook single activity resolution in LauncherAppsService for unhooked 3rd-party launchers
             val resolveHook = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
                     val rules = getStealthRules(xSharedPrefs)
+                    if (rules.isEmpty()) return
                     resolveSpecialAppIdsIfNeeded()
 
                     val callingPkg = param.args.firstOrNull { it is String } as? String
@@ -2204,13 +1816,8 @@ object SystemStealthHook {
                     }
                     val targetPkg = activityInfo?.packageName ?: return
                     if (targetPkg == callingPkg) return
-                    val reqUserId = extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
                     val targetUid = activityInfo.applicationInfo?.uid ?: -1
-                    val userId = if (reqUserId > 0) reqUserId else if (targetUid > 0) targetUid / 100_000 else 0
-                    if (userId > 0) {
-                        normalizeAppInfoUid(activityInfo.applicationInfo, userId)
-                    }
-                    if (rules.isEmpty()) return
+                    val userId = if (targetUid > 0) targetUid / 100_000 else extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
                     val rule = lookupRule(rules, targetPkg, userId) ?: return
                     if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN) {
                         param.result = null
@@ -2246,8 +1853,8 @@ object SystemStealthHook {
     /**
      * System Server (`android`) hooks on `com.android.server.pm.UserManagerService` so that ANY
      * 3rd-party launcher installed by a user (even if NOT enabled in LSPosed scope!) receives
-     * `hasBadge = false` and `getUserIconBadgeResId = 0` over Binder IPC when Work/Cloned badge
-     * removal is enabled, without falsifying `isCloneProfile` / `isMultiAppUser` / `isProfile`.
+     * `hasBadge = false`, `getUserIconBadgeResId = 0`, `isManagedProfile = false`, and `isCloneProfile = false`
+     * over Binder IPC when Work/Cloned badge removal or Work Profile tab hiding is enabled.
      */
     private fun attachSystemServerUserManagerHooks(
         lpparam: XC_LoadPackage.LoadPackageParam,
@@ -2294,8 +1901,7 @@ object SystemStealthHook {
             } catch (_: Throwable) {}
         }
 
-        // 2. Suppress hasBadge (for badge removal) and isManagedProfile (ONLY when hideWorkProfileInLauncher is enabled)
-        // CRITICAL: Never return false for isCloneProfile, isMultiAppUser, isParallelUser, or isProfile!
+        // 2. Suppress hasBadge / isManagedProfile / isProfile / isCloneProfile in UserManagerService
         val badgeBoolFalseHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 getStealthRules(xSharedPrefs)
@@ -2303,18 +1909,28 @@ object SystemStealthHook {
                 val userId = (param.args.firstOrNull() as? Number)?.toInt() ?: return
                 if (userId <= 0) return
                 val mName = param.method.name
-                val shouldStrip = when (mName) {
-                    "isManagedProfile" -> isWorkProfileUser(userId) && cachedHideWorkProfileTab
-                    "hasBadge" -> (isWorkProfileUser(userId) && (cachedRemoveWorkBadge || cachedHideWorkProfileTab)) ||
-                            (isClonedProfileUser(userId) && cachedRemoveClonedBadge)
-                    else -> false
+                val shouldStrip = when {
+                    mName == "isManagedProfile" -> isWorkProfileUser(userId) && (cachedRemoveWorkBadge || cachedHideWorkProfileTab)
+                    mName == "isCloneProfile" || mName == "isMultiAppUser" || mName == "isParallelUser" ->
+                        isClonedProfileUser(userId) && cachedRemoveClonedBadge
+                    else -> { // hasBadge, isProfile
+                        (isWorkProfileUser(userId) && (cachedRemoveWorkBadge || cachedHideWorkProfileTab)) ||
+                                (isClonedProfileUser(userId) && cachedRemoveClonedBadge)
+                    }
                 }
                 if (shouldStrip) {
                     param.result = false
                 }
             }
         }
-        for (m in listOf("hasBadge", "isManagedProfile")) {
+        for (m in listOf(
+            "hasBadge",
+            "isManagedProfile",
+            "isProfile",
+            "isCloneProfile",
+            "isMultiAppUser",
+            "isParallelUser"
+        )) {
             try {
                 XposedBridge.hookAllMethods(umsCls, m, badgeBoolFalseHook)
             } catch (_: Throwable) {}
@@ -2389,10 +2005,7 @@ object SystemStealthHook {
             val targetPkg = activityInfo?.packageName
             if (targetPkg != null && targetPkg != callingPkg) {
                 val targetUid = activityInfo?.applicationInfo?.uid ?: -1
-                val userId = if (defaultUserId > 0) defaultUserId else if (targetUid > 0) targetUid / 100_000 else 0
-                if (userId > 0) {
-                    normalizeAppInfoUid(activityInfo?.applicationInfo, userId)
-                }
+                val userId = if (targetUid > 0) targetUid / 100_000 else defaultUserId
                 if (callingPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                     continue
                 }
