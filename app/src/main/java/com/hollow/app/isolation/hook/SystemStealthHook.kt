@@ -230,12 +230,28 @@ object SystemStealthHook {
         return (matched ?: q.last()).userId
     }
 
+    // Users each package has been observed under (e.g. com.x -> {0, 999} once a clone exists).
+    // A clone shares its package name AND its cached Resources with the original, so a time-window
+    // "recent user" guess cannot tell them apart. Once a package is seen under >1 user, such
+    // guesses are refused (fail closed) and only object-intrinsic identity is trusted.
+    private val pkgUsersSeen = ConcurrentHashMap<String, MutableSet<Int>>()
+
+    private fun notePkgUser(pkg: String?, userId: Int) {
+        if (pkg.isNullOrBlank() || userId < 0) return
+        pkgUsersSeen.getOrPut(pkg) { Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>()) }.add(userId)
+    }
+
+    private fun isPkgMultiUser(pkg: String?): Boolean =
+        pkg != null && (pkgUsersSeen[pkg]?.size ?: 0) > 1
+
     private fun recordRecentLauncherContext(pkg: String?, userId: Int) {
         if (pkg.isNullOrBlank() || userId < 0) return
+        notePkgUser(pkg, userId)
         recentLauncherContext.set(RecentPkgUser(pkg, userId, System.nanoTime()))
     }
 
     private fun getRecentLauncherUserId(pkg: String?, maxAgeMs: Long = 600L): Int? {
+        if (isPkgMultiUser(pkg)) return null
         val recent = recentLauncherContext.get() ?: return null
         if (pkg != null && recent.pkg != pkg) return null
         if ((System.nanoTime() - recent.timestampNs) > maxAgeMs * 1_000_000L) return null
@@ -244,10 +260,12 @@ object SystemStealthHook {
 
     private fun recordThreadResourcesContext(pkg: String?, userId: Int) {
         if (pkg.isNullOrBlank() || userId < 0) return
+        notePkgUser(pkg, userId)
         lastThreadResourcesContext.set(RecentPkgUser(pkg, userId, System.nanoTime()))
     }
 
     private fun getRecentResourcesUserId(pkg: String?, maxAgeMs: Long = 600L): Int? {
+        if (isPkgMultiUser(pkg)) return null
         val recent = lastThreadResourcesContext.get() ?: return null
         if (pkg != null && recent.pkg != pkg) return null
         if (recent.userId < 0) return null
@@ -302,6 +320,11 @@ object SystemStealthHook {
 
     private fun tagObjectWithUserId(obj: Any?, userId: Int) {
         if (obj == null || userId < 0) return
+        when (obj) {
+            is ApplicationInfo -> notePkgUser(obj.packageName, userId)
+            is android.content.pm.ComponentInfo -> notePkgUser(obj.packageName, userId)
+            is LauncherActivityInfo -> notePkgUser(obj.componentName?.packageName, userId)
+        }
         if (objectUserIdMap.size > 16384) {
             objectUserIdMap.clear()
         }
@@ -1597,16 +1620,16 @@ object SystemStealthHook {
                     is android.content.pm.ComponentInfo -> {
                         currentIconLoadUserId(targetPkg)
                             ?: taggedUid
-                            ?: getRecentLauncherUserId(targetPkg)
                             ?: obj.applicationInfo?.uid?.let { if (it > 0) it / 100_000 else null }
+                            ?: getRecentLauncherUserId(targetPkg)
                             ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
                             ?: 0
                     }
                     is ApplicationInfo -> {
                         currentIconLoadUserId(targetPkg)
                             ?: taggedUid
-                            ?: getRecentLauncherUserId(targetPkg)
                             ?: (if (obj.uid > 0) obj.uid / 100_000 else null)
+                            ?: getRecentLauncherUserId(targetPkg)
                             ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
                             ?: 0
                     }
@@ -1617,8 +1640,8 @@ object SystemStealthHook {
                             ?: 0
                         currentIconLoadUserId(targetPkg)
                             ?: taggedUid
-                            ?: getRecentLauncherUserId(targetPkg)
                             ?: (if (uid > 0) uid / 100_000 else null)
+                            ?: getRecentLauncherUserId(targetPkg)
                             ?: extractPmUserId(param.args.firstOrNull())?.takeIf { it > 0 }
                             ?: 0
                     }
