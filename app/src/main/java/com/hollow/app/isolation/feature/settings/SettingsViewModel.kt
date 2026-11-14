@@ -139,66 +139,116 @@ class SettingsViewModel(
         url: String = PublicV2RayFetcher.DEFAULT_EBRASHA_URL,
         onFinished: (Int) -> Unit = {}
     ) {
+        if (_isPingingServers.value) return
         viewModelScope.launch(Dispatchers.IO) {
-            val fetched = PublicV2RayFetcher.fetchAndPingServers(url)
-            if (fetched.isNotEmpty()) {
-                val existing = settings.value.customProxyServers
-                val existingKeys = existing.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" }.toSet()
-                val newOnes = fetched.filterNot { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" in existingKeys }
-                val merged = (fetched + existing.filterNot { old ->
-                    fetched.any { f -> f.host.equals(old.host, true) && f.port == old.port && f.protocol == old.protocol }
-                }).sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
-
-                val fastestId = merged.firstOrNull()?.id ?: settings.value.activeProxyServerId
-                settingsRepository.updateSettings {
-                    it.copy(
-                        customProxyServers = merged,
-                        activeProxyServerId = fastestId
-                    )
+            _isPingingServers.value = true
+            try {
+                val userCustomNodes = settings.value.customProxyServers.filter { it.isCustom }
+                val fetchedTop150 = PublicV2RayFetcher.fetchAndPingServers(
+                    feedUrl = url,
+                    maxKeepServers = PublicV2RayFetcher.TOP_SERVERS_LIMIT,
+                    onTopServersUpdated = { partialTop ->
+                        val combined = mergeAndSortTopServers(partialTop, userCustomNodes)
+                        val fastestId = combined.firstOrNull()?.id ?: settings.value.activeProxyServerId
+                        settingsRepository.updateSettings { cur ->
+                            cur.copy(
+                                customProxyServers = combined,
+                                activeProxyServerId = if (cur.vpnTunnelEnabled && cur.activeProxyServerId.isNotBlank()) {
+                                    cur.activeProxyServerId
+                                } else {
+                                    fastestId
+                                }
+                            )
+                        }
+                    }
+                )
+                if (fetchedTop150.isNotEmpty()) {
+                    val finalMerged = mergeAndSortTopServers(fetchedTop150, userCustomNodes)
+                    val fastestId = finalMerged.firstOrNull()?.id ?: settings.value.activeProxyServerId
+                    settingsRepository.updateSettings { cur ->
+                        cur.copy(
+                            customProxyServers = finalMerged,
+                            activeProxyServerId = if (cur.vpnTunnelEnabled && cur.activeProxyServerId.isNotBlank()) {
+                                cur.activeProxyServerId
+                            } else {
+                                fastestId
+                            }
+                        )
+                    }
+                    configRepository.syncStealthRulesToHooks()
+                    val best = finalMerged.firstOrNull()
+                    val pingLabel = if (best != null && best.latencyMs > 0) " (Fastest: ${best.latencyMs} ms)" else ""
+                    settingsRepository.postStatusMessage("Listed Top ${finalMerged.size} fastest servers$pingLabel")
+                    withContext(Dispatchers.Main) {
+                        onFinished(finalMerged.size)
+                    }
+                } else {
+                    withContext(Dispatchers.Main) {
+                        onFinished(0)
+                    }
                 }
-                configRepository.syncStealthRulesToHooks()
-                val best = merged.firstOrNull()
-                val pingLabel = if (best != null && best.latencyMs > 0) " (Fastest: ${best.latencyMs} ms)" else ""
-                settingsRepository.postStatusMessage("Loaded ${fetched.size} working servers$pingLabel")
-                withContext(Dispatchers.Main) {
-                    onFinished(fetched.size)
-                }
-            } else {
-                withContext(Dispatchers.Main) {
-                    onFinished(0)
-                }
+            } finally {
+                _isPingingServers.value = false
             }
         }
     }
 
+    private fun mergeAndSortTopServers(
+        fetched: List<VpnProxyServer>,
+        userCustomNodes: List<VpnProxyServer>
+    ): List<VpnProxyServer> {
+        val fetchedKeys = fetched.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }.toSet()
+        val preservedCustom = userCustomNodes.filterNot {
+            "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" in fetchedKeys
+        }
+        return (fetched + preservedCustom)
+            .sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+            .take(PublicV2RayFetcher.TOP_SERVERS_LIMIT)
+    }
+
     fun retestAllServerPings() {
         val currentServers = settings.value.customProxyServers
-        if (currentServers.isEmpty() || _isPingingServers.value) return
+        if (_isPingingServers.value) return
+        if (currentServers.isEmpty()) {
+            fetchPublicServersAndTestPings()
+            return
+        }
         viewModelScope.launch(Dispatchers.IO) {
             _isPingingServers.value = true
             try {
-                val semaphore = Semaphore(20)
-                val updated = coroutineScope {
-                    currentServers.map { srv ->
-                        async(Dispatchers.IO) {
-                            semaphore.withPermit {
-                                val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
-                                srv.copy(latencyMs = if (rtt > 0) rtt else 0)
-                            }
+                val updatedTop150 = PublicV2RayFetcher.pingAllServersConcurrently(
+                    servers = currentServers,
+                    maxKeepServers = PublicV2RayFetcher.TOP_SERVERS_LIMIT,
+                    onPartialUpdate = { partialSorted ->
+                        val fastest = partialSorted.firstOrNull { it.latencyMs > 0 }
+                        settingsRepository.updateSettings { cur ->
+                            cur.copy(
+                                customProxyServers = partialSorted,
+                                activeProxyServerId = if (cur.vpnTunnelEnabled && cur.activeProxyServerId.isNotBlank()) {
+                                    cur.activeProxyServerId
+                                } else {
+                                    fastest?.id ?: cur.activeProxyServerId
+                                }
+                            )
                         }
-                    }.awaitAll()
-                }.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+                    }
+                )
 
-                val fastest = updated.firstOrNull { it.latencyMs > 0 }
+                val fastest = updatedTop150.firstOrNull { it.latencyMs > 0 }
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
-                        customProxyServers = updated,
-                        activeProxyServerId = fastest?.id ?: cur.activeProxyServerId
+                        customProxyServers = updatedTop150,
+                        activeProxyServerId = if (cur.vpnTunnelEnabled && cur.activeProxyServerId.isNotBlank()) {
+                            cur.activeProxyServerId
+                        } else {
+                            fastest?.id ?: cur.activeProxyServerId
+                        }
                     )
                 }
-                val workingCount = updated.count { it.latencyMs > 0 }
+                configRepository.syncStealthRulesToHooks()
+                val workingCount = updatedTop150.count { it.latencyMs > 0 }
                 settingsRepository.postStatusMessage(
-                    if (workingCount > 0) "Ping test complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
+                    if (workingCount > 0) "Listed Top $workingCount working servers (Best: ${fastest?.latencyMs} ms)"
                     else "Ping test finished: No servers responded in time"
                 )
             } finally {
@@ -208,8 +258,8 @@ class SettingsViewModel(
     }
 
     /**
-     * Probes all saved proxy servers concurrently and removes dead (timed-out/invalid) or high-ping (> maxPingMs) nodes,
-     * keeping only fast working proxies and auto-selecting the lowest-ping server.
+     * Probes all saved proxy servers concurrently with multiple samples and removes dead (timed-out/invalid)
+     * or high-ping (> maxPingMs) nodes, keeping up to Top 150 fast working proxies and auto-selecting the lowest-ping server.
      */
     fun cleanDeadOrSlowProxies(maxPingMs: Int = PublicV2RayFetcher.DEFAULT_MAX_PING_MS) {
         val currentServers = settings.value.customProxyServers
@@ -226,7 +276,7 @@ class SettingsViewModel(
                 val res = PublicV2RayFetcher.cleanDeadAndHighPingServers(
                     servers = currentServers,
                     maxPingMs = maxPingMs,
-                    pingTimeoutMs = 1200
+                    pingTimeoutMs = 1100
                 )
                 val surviving = res.survivingServers
                 val totalRemoved = currentServers.size - surviving.size
@@ -249,7 +299,7 @@ class SettingsViewModel(
                 }
                 configRepository.syncStealthRulesToHooks()
                 val msg = if (surviving.isNotEmpty()) {
-                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} >${maxPingMs}ms) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
+                    "Cleaned $totalRemoved dead/slow proxies • Listed Top ${surviving.size} fast (${res.bestPingMs} ms)"
                 } else {
                     "Removed all $totalRemoved dead/slow servers. Tap 'Fetch' to get fresh working proxies."
                 }
