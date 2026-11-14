@@ -143,11 +143,14 @@ object XrayConfigGenerator {
         })
 
         // 2. Built-in DNS resolver (prevents DNS poisoning and works seamlessly with dns-out)
+        // Plain UDP DNS is sent THROUGH the proxy outbound, and many VLESS/VMess-over-WebSocket (CDN-fronted)
+        // servers do not carry UDP, so the lookup hangs and the tunnel check times out even though the server
+        // is healthy. DNS over TCP works on every proxy that carries TCP.
         root.put("dns", JSONObject().apply {
             put("servers", JSONArray().apply {
-                put("8.8.8.8")
-                put("1.1.1.1")
-                put("8.8.4.4")
+                put("tcp://8.8.8.8")
+                put("tcp://1.1.1.1")
+                put("tcp://8.8.4.4")
             })
             put("queryStrategy", "UseIPv4")
         })
@@ -301,7 +304,10 @@ object XrayConfigGenerator {
 
         // 6. Routing (Standalone RFC 1918 CIDRs + DNS routing — no external geoip.dat required)
         val routing = JSONObject().apply {
-            put("domainStrategy", "IPIfNonMatch")
+            // AsIs: never resolve domains locally just to evaluate IP rules. Domain targets are forwarded to the
+            // proxy server, which resolves them (same behaviour as v2rayNG's real-delay test). IPIfNonMatch made
+            // Xray do a client-side UDP DNS lookup through the proxy before every domain connection.
+            put("domainStrategy", "AsIs")
             val rules = JSONArray()
             // Route hijacked DNS traffic from any inbound to dns-out (which resolves via TCP over proxy)
             rules.put(JSONObject().apply {
