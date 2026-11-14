@@ -624,85 +624,18 @@ fun VpnProxyScreen(
 
                     HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
 
-                    if (publicFetchState is PublicFetchState.TestingPings && !showFetchDialog) {
-                        val st = publicFetchState as PublicFetchState.TestingPings
-                        val pct = if (st.total > 0) (st.tested.toFloat() / st.total.toFloat()).coerceIn(0f, 1f) else 0f
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Pinging all servers: ${st.tested} / ${st.total}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = "${st.workingFound} online" + if (st.bestPingMs > 0) " • Best ${st.bestPingMs} ms" else "",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF10B981),
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { pct },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(50))
-                            )
-                        }
-                    }
-
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
+                        horizontalArrangement = Arrangement.spacedBy(8.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
+                            .padding(horizontal = 14.dp, vertical = 10.dp)
                     ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.retestAllServerPings()
-                                showServerSheet = true
-                            },
-                            enabled = !isCleaningServers && !isPingingServers,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_ping_all_proxies")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Ping All Servers",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isPingingServers) "Pinging..." else "Ping All",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
                         OutlinedButton(
                             onClick = { viewModel.cleanDeadOrSlowProxies() },
                             enabled = !isCleaningServers && !isPingingServers && allServers.isNotEmpty(),
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .weight(1f)
                                 .testTag("btn_clean_dead_proxies")
@@ -711,12 +644,12 @@ fun VpnProxyScreen(
                                 imageVector = Icons.Default.Delete,
                                 contentDescription = "Clean Dead or Slow Proxies",
                                 tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
-                                fontSize = 11.sp,
+                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead / Slow",
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = JakartaFontFamily,
                                 maxLines = 1,
@@ -729,23 +662,23 @@ fun VpnProxyScreen(
                                 PublicV2RayFetcher.resetState()
                                 showFetchDialog = true
                             },
-                            enabled = !isCleaningServers && !isPingingServers,
+                            enabled = !isCleaningServers,
                             shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
                             modifier = Modifier
-                                .weight(1.1f)
+                                .weight(1f)
                                 .testTag("btn_quick_fetch_servers")
                         ) {
                             Icon(
                                 imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Fetch Top 150 Servers",
+                                contentDescription = "Fetch Working Servers",
                                 tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(15.dp)
                             )
-                            Spacer(modifier = Modifier.width(4.dp))
+                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
-                                text = "Fetch Top 150",
-                                fontSize = 11.sp,
+                                text = "Fetch Servers",
+                                fontSize = 11.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = JakartaFontFamily,
                                 maxLines = 1,
@@ -1572,7 +1505,7 @@ fun VpnProxyScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Fetches ALL servers from the subscription URL, pings every server concurrently with multiple TCP handshake samples, and lists the Top 150 fastest servers:",
+                        text = "Fetches servers from the public V2Ray list (or any JSON / subscription link), tests real pings, and lists working servers sorted by fastest speed:",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = scheme.onSurfaceVariant,
@@ -1616,7 +1549,7 @@ fun VpnProxyScreen(
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
-                                        text = "Multi-pinging: ${st.tested} / ${st.total}",
+                                        text = "Testing pings: ${st.tested} / ${st.total}",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = scheme.onSurface,
@@ -1639,7 +1572,7 @@ fun VpnProxyScreen(
                                 )
                                 if (st.bestPingMs > 0) {
                                     Text(
-                                        text = "Fastest server so far: ${st.bestPingMs} ms • Listing Top 150 live",
+                                        text = "Fastest server so far: ${st.bestPingMs} ms",
                                         fontSize = 11.sp,
                                         color = scheme.primary,
                                         fontFamily = FontFamily.Monospace
@@ -1654,7 +1587,7 @@ fun VpnProxyScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Listed Top ${st.workingServers.size} fastest servers (tested ${st.totalTested} total)!",
+                                    text = "Found ${st.workingServers.size} servers! Fastest server selected automatically.",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF10B981),
@@ -1807,12 +1740,11 @@ fun VpnProxyScreen(
             var filterCustomOnly by remember { mutableStateOf(false) }
 
             val filteredNodes = remember(allServers, selectedProtoFilter, filterCustomOnly) {
-                val base = when {
+                when {
                     filterCustomOnly -> allServers.filter { it.isCustom }
                     selectedProtoFilter != null -> allServers.filter { it.protocol == selectedProtoFilter }
                     else -> allServers
                 }
-                base.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
             }
 
             Column(
@@ -1828,7 +1760,7 @@ fun VpnProxyScreen(
                 ) {
                     Column(modifier = Modifier.weight(1f)) {
                         Text(
-                            text = "Top Servers (${filteredNodes.size})",
+                            text = "Select Server (${filteredNodes.size})",
                             fontSize = 18.sp,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onSurface,
@@ -1836,47 +1768,13 @@ fun VpnProxyScreen(
                         )
                         Text(
                             text = when {
-                                isCleaningServers -> "Removing dead & high-ping (>950ms) proxies..."
-                                isPingingServers -> "Multi-pinging concurrently & sorting Top 150..."
-                                else -> "Top ${filteredNodes.size} working servers • Sorted by lowest ping (ms)"
+                                isCleaningServers -> "Removing dead & high-ping (>450ms) proxies..."
+                                isPingingServers -> "Testing live pings..."
+                                else -> "Sorted by lowest ping (ms)"
                             },
                             fontSize = 11.5.sp,
                             color = if (isPingingServers || isCleaningServers) scheme.primary else scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
-                        )
-                    }
-                }
-
-                if (publicFetchState is PublicFetchState.TestingPings) {
-                    val st = publicFetchState as PublicFetchState.TestingPings
-                    val pct = if (st.total > 0) (st.tested.toFloat() / st.total.toFloat()).coerceIn(0f, 1f) else 0f
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Tested ${st.tested} / ${st.total} servers",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.primary,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "${st.workingFound} online" + if (st.bestPingMs > 0) " • Fastest: ${st.bestPingMs} ms" else "",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF10B981),
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { pct },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
                         )
                     }
                 }
@@ -1961,7 +1859,7 @@ fun VpnProxyScreen(
                             modifier = Modifier.size(14.dp)
                         )
                         Spacer(modifier = Modifier.width(4.dp))
-                        Text("Fetch Top 150", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                        Text("Fetch", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                     }
 
                     FilledTonalButton(
@@ -2074,7 +1972,7 @@ fun VpnProxyScreen(
                                     )
                                     Spacer(modifier = Modifier.height(4.dp))
                                     Text(
-                                        text = "Fetch all public V2Ray servers, test multi-pings concurrently, and list the Top 150 fastest servers automatically.",
+                                        text = "Fetch free public V2Ray servers automatically and test pings, or paste your own server link.",
                                         fontSize = 12.sp,
                                         color = scheme.onSurfaceVariant,
                                         fontFamily = JakartaFontFamily,
@@ -2098,7 +1996,7 @@ fun VpnProxyScreen(
                                         ) {
                                             Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
                                             Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Auto-Fetch Top 150", fontSize = 12.sp, fontFamily = JakartaFontFamily)
+                                            Text("Auto-Fetch Servers", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                                         }
 
                                         OutlinedButton(
@@ -2116,12 +2014,8 @@ fun VpnProxyScreen(
                         }
                     }
 
-                    items(filteredNodes.size, key = { idx -> filteredNodes[idx].id }) { index ->
-                        val server = filteredNodes[index]
+                    items(filteredNodes, key = { it.id }) { server ->
                         val isCurrent = activeServer != null && server.id == activeServer.id
-                        val secTag = if (server.security.isNotBlank() && server.security != "none") {
-                            "+${server.security.uppercase()}"
-                        } else ""
                         Card(
                             colors = CardDefaults.cardColors(
                                 containerColor = if (isCurrent) scheme.primaryContainer.copy(alpha = 0.5f)
@@ -2162,7 +2056,7 @@ fun VpnProxyScreen(
                                 Spacer(modifier = Modifier.width(12.dp))
                                 Column(modifier = Modifier.weight(1f)) {
                                     Text(
-                                        text = "#${index + 1} • ${server.host}:${server.port}",
+                                        text = "${server.host}:${server.port}",
                                         fontSize = 13.5.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = scheme.onSurface,
@@ -2171,7 +2065,7 @@ fun VpnProxyScreen(
                                         overflow = TextOverflow.Ellipsis
                                     )
                                     Text(
-                                        text = "${server.protocol.badge} (${server.network.uppercase()}$secTag) • ${server.countryName}",
+                                        text = "${server.protocol.badge} (${server.network.uppercase()}) • ${server.countryName}",
                                         fontSize = 11.sp,
                                         color = scheme.onSurfaceVariant,
                                         fontFamily = JakartaFontFamily,
