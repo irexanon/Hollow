@@ -142,15 +142,24 @@ object XrayConfigGenerator {
             put("loglevel", "warning")
         })
 
-        // 2. Built-in DNS resolver (prevents DNS poisoning and works seamlessly with dns-out)
-        // Plain UDP DNS is sent THROUGH the proxy outbound, and many VLESS/VMess-over-WebSocket (CDN-fronted)
-        // servers do not carry UDP, so the lookup hangs and the tunnel check times out even though the server
-        // is healthy. DNS over TCP works on every proxy that carries TCP.
+        // 2. Built-in DNS resolver, modelled on NetProxy-Magisk v6.0.1 (02_dns.json).
+        // DNS is sent THROUGH the proxy outbound, and many VLESS/VMess-over-WebSocket (CDN-fronted) servers do
+        // not carry UDP, so plain UDP DNS hangs even though the server is healthy. Like NetProxy we use DoH
+        // (TCP/443, works on every proxy that carries TCP) and pin the DoH hostnames in "hosts" so resolving
+        // the resolver never needs DNS itself. dns.google goes first: CDN worker proxies often cannot reach
+        // Cloudflare-hosted IPs, so cloudflare-dns.com is the second choice, plain DNS-over-TCP the last.
         root.put("dns", JSONObject().apply {
+            put("hosts", JSONObject().apply {
+                put("dns.google", JSONArray().apply { put("8.8.8.8"); put("8.8.4.4") })
+                put("one.one.one.one", JSONArray().apply { put("1.1.1.1"); put("1.0.0.1") })
+                put("cloudflare-dns.com", JSONArray().apply { put("104.16.249.249"); put("104.16.248.249") })
+                put("dns.cloudflare.com", JSONArray().apply { put("104.16.132.229"); put("104.16.133.229") })
+                put("dns.quad9.net", JSONArray().apply { put("9.9.9.9"); put("149.112.112.112") })
+            })
             put("servers", JSONArray().apply {
+                put("https://dns.google/dns-query")
+                put("https://cloudflare-dns.com/dns-query")
                 put("tcp://8.8.8.8")
-                put("tcp://1.1.1.1")
-                put("tcp://8.8.4.4")
             })
             put("queryStrategy", "UseIPv4")
         })
@@ -271,15 +280,12 @@ object XrayConfigGenerator {
         val proxyOutbound = buildProxyOutbound(server)
         outbounds.put(proxyOutbound)
 
-        // DNS outbound (converts UDP port 53 queries into TCP DNS queries routed through "proxy")
+        // DNS outbound with NO forwarder settings (NetProxy 04_outbounds.json): hijacked port-53 queries are
+        // answered by the built-in resolver above (DoH through "proxy") instead of being re-sent as raw
+        // DNS to 8.8.8.8.
         outbounds.put(JSONObject().apply {
             put("tag", "dns-out")
             put("protocol", "dns")
-            put("settings", JSONObject().apply {
-                put("network", "tcp")
-                put("address", "8.8.8.8")
-                put("port", 53)
-            })
         })
 
         // Direct outbound
@@ -326,6 +332,24 @@ object XrayConfigGenerator {
                 put("inboundTag", JSONArray().apply { put("dns-in") })
                 put("outboundTag", "dns-out")
             })
+            // Block UDP/443 (QUIC) so browsers fall back to TCP; proxies without UDP support (most CDN-fronted
+            // WS servers) otherwise stall on HTTP/3. Same as NetProxy's "block UDP 443" rule.
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("network", "udp")
+                put("port", "443")
+                put("outboundTag", "block")
+            })
+            // DoH resolvers always go through the proxy (NetProxy "Cloudflare DNS via proxy" rule)
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("domain", JSONArray().apply {
+                    put("domain:dns.google")
+                    put("domain:cloudflare-dns.com")
+                    put("domain:dns.cloudflare.com")
+                })
+                put("outboundTag", "proxy")
+            })
             // Route private LAN subnets directly
             rules.put(JSONObject().apply {
                 put("type", "field")
@@ -334,7 +358,12 @@ object XrayConfigGenerator {
                     PRIVATE_CIDRS.forEach { put(it) }
                 })
             })
-            // Default: everything else (including dns-out's upstream 8.8.8.8:53 TCP connection) goes through "proxy"
+            // Final rule: everything else goes through "proxy" (NetProxy "final proxy")
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("port", "0-65535")
+                put("outboundTag", "proxy")
+            })
             put("rules", rules)
         }
         root.put("routing", routing)
