@@ -16,10 +16,12 @@ import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountEntry
 import com.hollow.app.isolation.mount.MountManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
+import com.hollow.app.IsoVaultApp
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
 import com.hollow.app.isolation.v2ray.PublicFetchState
 import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
+import com.hollow.app.isolation.v2ray.ServerDelayTester
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.isolation.v2ray.XrayConfigGenerator
 import com.hollow.app.isolation.v2ray.XrayIptablesManager
@@ -171,22 +173,42 @@ class SettingsViewModel(
         }
     }
 
+    /**
+     * Real (v2rayNG-style) delay for a single server when the Xray engine is installed,
+     * otherwise falls back to a bare TCP connect time. Returns -1 if the server is dead.
+     */
+    private suspend fun measureServerDelay(srv: VpnProxyServer): Int {
+        val app = IsoVaultApp.instanceOrNull()
+        if (app != null && ServerDelayTester.isAvailable(app)) {
+            return ServerDelayTester.measure(app, listOf(srv))[srv.id] ?: -1
+        }
+        return HollowV2RayCore.probeLatency(srv)
+    }
+
     fun retestAllServerPings() {
         val currentServers = settings.value.customProxyServers
         if (currentServers.isEmpty() || _isPingingServers.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isPingingServers.value = true
             try {
-                val semaphore = Semaphore(20)
-                val updated = coroutineScope {
-                    currentServers.map { srv ->
-                        async(Dispatchers.IO) {
-                            semaphore.withPermit {
-                                val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
-                                srv.copy(latencyMs = if (rtt > 0) rtt else 0)
+                val app = IsoVaultApp.instanceOrNull()
+                val useRealDelay = app != null && ServerDelayTester.isAvailable(app)
+                val updated = if (useRealDelay) {
+                    // v2rayNG-style real delay: HTTPS generate_204 THROUGH each server (not a bare TCP connect).
+                    val delays = ServerDelayTester.measure(app!!, currentServers)
+                    currentServers.map { srv -> srv.copy(latencyMs = delays[srv.id]?.takeIf { it > 0 } ?: 0) }
+                } else {
+                    val semaphore = Semaphore(20)
+                    coroutineScope {
+                        currentServers.map { srv ->
+                            async(Dispatchers.IO) {
+                                semaphore.withPermit {
+                                    val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
+                                    srv.copy(latencyMs = if (rtt > 0) rtt else 0)
+                                }
                             }
-                        }
-                    }.awaitAll()
+                        }.awaitAll()
+                    }
                 }.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
 
                 val fastest = updated.firstOrNull { it.latencyMs > 0 }
@@ -198,8 +220,8 @@ class SettingsViewModel(
                 }
                 val workingCount = updated.count { it.latencyMs > 0 }
                 settingsRepository.postStatusMessage(
-                    if (workingCount > 0) "Ping test complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
-                    else "Ping test finished: No servers responded in time"
+                    if (workingCount > 0) "${if (useRealDelay) "Real-delay test" else "Ping test"} complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
+                    else "${if (useRealDelay) "Real-delay test" else "Ping test"} finished: No servers responded in time"
                 )
             } finally {
                 _isPingingServers.value = false
@@ -249,7 +271,7 @@ class SettingsViewModel(
                 }
                 configRepository.syncStealthRulesToHooks()
                 val msg = if (surviving.isNotEmpty()) {
-                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} >${maxPingMs}ms) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
+                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} too slow) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
                 } else {
                     "Removed all $totalRemoved dead/slow servers. Tap 'Fetch' to get fresh working proxies."
                 }
@@ -590,7 +612,7 @@ class SettingsViewModel(
         configRepository.syncStealthRulesToHooks()
         val srv = next.activeServer ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = HollowV2RayCore.probeLatency(srv)
+            val rtt = measureServerDelay(srv)
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
@@ -624,7 +646,7 @@ class SettingsViewModel(
         }
         configRepository.syncStealthRulesToHooks()
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = HollowV2RayCore.probeLatency(toAdd.first())
+            val rtt = measureServerDelay(toAdd.first())
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(

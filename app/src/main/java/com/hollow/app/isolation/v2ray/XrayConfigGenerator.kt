@@ -336,18 +336,18 @@ object XrayConfigGenerator {
         return root.toString(2)
     }
 
-    private fun buildProxyOutbound(server: VpnProxyServer): JSONObject {
+    internal fun buildProxyOutbound(server: VpnProxyServer, tag: String = "proxy"): JSONObject {
         if (server.rawOutboundJson.isNotBlank()) {
             try {
                 return JSONObject(server.rawOutboundJson).apply {
-                    put("tag", "proxy")
+                    put("tag", tag)
                 }
             } catch (_: Throwable) {
             }
         }
 
         val proxyOutbound = JSONObject()
-        proxyOutbound.put("tag", "proxy")
+        proxyOutbound.put("tag", tag)
 
         when (server.protocol) {
             VpnProtocol.VLESS -> {
@@ -504,6 +504,55 @@ object XrayConfigGenerator {
                 }
             }
         }
+    }
+
+    /**
+     * Builds a throw-away Xray config used ONLY for v2rayNG-style "real delay" testing.
+     *
+     * One loopback SOCKS5 inbound is created per server and routed (by inboundTag) to that server's own
+     * outbound, so a whole batch of servers can be tested through a single Xray process. Nothing here
+     * touches iptables, TPROXY, the stats API or the ports used by the live tunnel.
+     */
+    fun generateDelayTestConfigJson(entries: List<Pair<VpnProxyServer, Int>>): String {
+        val root = JSONObject()
+        root.put("log", JSONObject().apply { put("loglevel", "none") })
+
+        val inbounds = JSONArray()
+        val outbounds = JSONArray()
+        val rules = JSONArray()
+
+        entries.forEachIndexed { i, (server, port) ->
+            val inTag = "in-$i"
+            val outTag = "out-$i"
+            inbounds.put(JSONObject().apply {
+                put("tag", inTag)
+                put("listen", "127.0.0.1")
+                put("port", port)
+                put("protocol", "socks")
+                put("settings", JSONObject().apply {
+                    put("auth", "noauth")
+                    put("udp", false)
+                })
+            })
+            outbounds.put(buildProxyOutbound(server, outTag))
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("inboundTag", JSONArray().put(inTag))
+                put("outboundTag", outTag)
+            })
+        }
+        outbounds.put(JSONObject().apply {
+            put("tag", "direct")
+            put("protocol", "freedom")
+        })
+
+        root.put("inbounds", inbounds)
+        root.put("outbounds", outbounds)
+        root.put("routing", JSONObject().apply {
+            put("domainStrategy", "AsIs")
+            put("rules", rules)
+        })
+        return root.toString()
     }
 
     /**

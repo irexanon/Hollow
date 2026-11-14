@@ -1,6 +1,7 @@
 package com.hollow.app.isolation.v2ray
 
 import android.util.Base64
+import com.hollow.app.IsoVaultApp
 import com.hollow.app.isolation.model.VpnProtocol
 import com.hollow.app.isolation.model.VpnProxyPresets
 import com.hollow.app.isolation.model.VpnProxyServer
@@ -60,6 +61,43 @@ object PublicV2RayFetcher {
 
     const val DEFAULT_MAX_PING_MS = 450
 
+    /**
+     * Upper bound for the v2rayNG-style real delay (HTTPS generate_204 THROUGH the proxy). This is much
+     * larger than a bare TCP RTT because it includes the proxy handshake and the remote round trip.
+     */
+    const val DEFAULT_MAX_REAL_DELAY_MS = 2500
+
+    private data class RealDelayOutcome(
+        val servers: List<VpnProxyServer>,
+        val deadCount: Int,
+        val slowCount: Int
+    )
+
+    /**
+     * Second-stage filter: keeps only servers that actually pass real HTTPS traffic. Returns null when the
+     * Xray engine is not installed yet, in which case callers keep the TCP-only result.
+     */
+    private suspend fun realDelayFilter(
+        servers: List<VpnProxyServer>,
+        maxRealDelayMs: Int,
+        onProgress: ((done: Int, total: Int) -> Unit)? = null
+    ): RealDelayOutcome? {
+        val app = IsoVaultApp.instanceOrNull() ?: return null
+        if (!ServerDelayTester.isAvailable(app)) return null
+        val delays = ServerDelayTester.measure(app, servers, onProgress = onProgress)
+        var dead = 0
+        var slow = 0
+        val ok = servers.mapNotNull { srv ->
+            val d = delays[srv.id] ?: -1
+            when {
+                d <= 0 -> { dead++; null }
+                d > maxRealDelayMs -> { slow++; null }
+                else -> srv.copy(latencyMs = d)
+            }
+        }
+        return RealDelayOutcome(ok, dead, slow)
+    }
+
     private val _fetchState = MutableStateFlow<PublicFetchState>(PublicFetchState.Idle)
     val fetchState: StateFlow<PublicFetchState> = _fetchState.asStateFlow()
 
@@ -91,7 +129,8 @@ object PublicV2RayFetcher {
     suspend fun cleanDeadAndHighPingServers(
         servers: List<VpnProxyServer>,
         maxPingMs: Int = DEFAULT_MAX_PING_MS,
-        pingTimeoutMs: Int = 1200
+        pingTimeoutMs: Int = 1200,
+        maxRealDelayMs: Int = DEFAULT_MAX_REAL_DELAY_MS
     ): CleanProxiesResult = withContext(Dispatchers.IO) {
         if (servers.isEmpty()) {
             return@withContext CleanProxiesResult(emptyList(), 0, 0, 0)
@@ -125,12 +164,20 @@ object PublicV2RayFetcher {
             }.awaitAll()
         }
 
-        val surviving = probed
+        var surviving = probed
             .filterNotNull()
             .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
             .sortedBy { it.latencyMs }
             .take(150)
-        
+
+        // Stage 2 (v2rayNG "real delay"): a TCP connect does not prove the backend/UUID is alive.
+        // Push real HTTPS traffic through every TCP survivor and drop the ones that pass nothing.
+        realDelayFilter(surviving, maxRealDelayMs)?.let { verified ->
+            deadCount.addAndGet(verified.deadCount)
+            slowCount.addAndGet(verified.slowCount)
+            surviving = verified.servers.sortedBy { it.latencyMs }
+        }
+
         val bestPing = surviving.firstOrNull()?.latencyMs ?: 0
 
         CleanProxiesResult(
@@ -207,10 +254,25 @@ object PublicV2RayFetcher {
                 }.awaitAll()
             }
 
-            val workingSorted = results.filterNotNull().sortedBy { it.latencyMs }
+            var workingSorted = results.filterNotNull().sortedBy { it.latencyMs }
             if (workingSorted.isEmpty()) {
                 _fetchState.value = PublicFetchState.Error("All $total tested servers timed out or had high ping (> ${maxAllowedPingMs}ms). Try again.")
                 return@withContext emptyList()
+            }
+
+            // Stage 2 (v2rayNG "real delay"): TCP-reachable is not the same as working. Verify each server
+            // by pushing a real HTTPS request through it so dead backends / expired UUIDs never get listed.
+            val tcpSurvivors = workingSorted.size
+            _fetchState.value = PublicFetchState.Fetching("Verifying $tcpSurvivors servers with real traffic test...")
+            val verified = realDelayFilter(workingSorted, DEFAULT_MAX_REAL_DELAY_MS) { done, all ->
+                _fetchState.value = PublicFetchState.Fetching("Real-delay test: $done/$all servers checked")
+            }
+            if (verified != null) {
+                workingSorted = verified.servers.sortedBy { it.latencyMs }
+                if (workingSorted.isEmpty()) {
+                    _fetchState.value = PublicFetchState.Error("$tcpSurvivors servers accepted TCP but none passed real internet traffic. Try again later.")
+                    return@withContext emptyList()
+                }
             }
 
             _fetchState.value = PublicFetchState.Completed(
