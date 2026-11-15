@@ -200,6 +200,116 @@ object SystemStealthHook {
         return if (q != null && q.isNotEmpty()) q.last() else null
     }
 
+    // ---- Launcher-boundary user context --------------------------------------------------------
+    // The launcher's own icon cache / icon factory is the one place that is told EXPLICITLY which user an
+    // icon is for (a UserHandle or a LauncherActivityInfo/ItemInfo argument). Everything the launcher loads
+    // underneath that call (PackageItemInfo.loadIcon, PackageManager icon APIs, shared Resources.getDrawable)
+    // only sees hints that can name the wrong user for a clone: ApplicationInfo.uid copied from user 0, the
+    // PackageManager's own context user (always 0 in the launcher), or a Resources object shared by main + clone.
+    // So the user captured here wins over every guess made further down the stack.
+    private val launcherBoundaryUserStack = object : ThreadLocal<ArrayDeque<Int>>() {
+        override fun initialValue(): ArrayDeque<Int> = ArrayDeque()
+    }
+
+    private fun boundaryUserId(): Int? = launcherBoundaryUserStack.get()?.lastOrNull()
+
+    private val noUserFieldClasses: MutableSet<Class<*>> =
+        Collections.newSetFromMap(ConcurrentHashMap<Class<*>, Boolean>())
+
+    private fun userFromLauncherArgs(args: Array<Any?>?): Int? {
+        if (args == null) return null
+        for (a in args) {
+            if (a is android.os.UserHandle) return extractUserId(a)
+            if (a is LauncherActivityInfo) return extractUserId(try { a.user } catch (_: Throwable) { null })
+        }
+        // Launcher3 ItemInfo-like objects (AppInfo, WorkspaceItemInfo, ...) expose a public `user` field.
+        for (a in args) {
+            if (a == null) continue
+            val cls = a.javaClass
+            val n = cls.name
+            if (n.startsWith("java.") || n.startsWith("android.") || n.startsWith("kotlin.")) continue
+            if (cls in noUserFieldClasses) continue
+            if (!n.contains("Info") && !n.contains("Item")) continue
+            val u = try {
+                XposedHelpers.getObjectField(a, "user") as? android.os.UserHandle
+            } catch (_: Throwable) {
+                noUserFieldClasses.add(cls)
+                null
+            }
+            if (u != null) return extractUserId(u)
+        }
+        return null
+    }
+
+    private fun attachIconCacheUserContextHooks(lpparam: XC_LoadPackage.LoadPackageParam) {
+        val boundaryHook = object : XC_MethodHook() {
+            override fun beforeHookedMethod(param: MethodHookParam) {
+                val uid = userFromLauncherArgs(param.args) ?: return
+                launcherBoundaryUserStack.get()?.addLast(uid)
+                param.setObjectExtra("hollow_boundary_pushed", true)
+            }
+
+            override fun afterHookedMethod(param: MethodHookParam) {
+                if (param.getObjectExtra("hollow_boundary_pushed") == true) {
+                    val q = launcherBoundaryUserStack.get()
+                    if (q != null && q.isNotEmpty()) q.removeLast()
+                }
+            }
+        }
+        val classNames = listOf(
+            "com.android.launcher3.icons.cache.BaseIconCache",
+            "com.android.launcher3.icons.IconCache",
+            "com.android.launcher3.IconCache",
+            "com.android.launcher.IconCache",
+            "com.android.launcher3.icons.BaseIconFactory",
+            "com.android.launcher3.icons.LauncherIcons",
+            "com.android.launcher3.graphics.LauncherIcons",
+            "com.android.launcher3.icons.IconProvider",
+            "com.android.launcher3.IconProvider",
+            "com.android.launcher3.icons.cache.CachingLogic",
+            "com.android.launcher3.icons.cache.LauncherActivityCachingLogic",
+            "com.android.launcher3.LauncherActivityCachingLogic",
+            "com.android.launcher3.icons.cache.IconCacheUpdateHandler",
+            "com.android.launcher3.model.data.AppInfo"
+        )
+        var hooked = 0
+        for (name in classNames) {
+            val cls = XposedHelpers.findClassIfExists(name, lpparam.classLoader) ?: continue
+            val methods = try { cls.declaredMethods } catch (_: Throwable) { continue }
+            for (m in methods) {
+                if (java.lang.reflect.Modifier.isAbstract(m.modifiers) || m.isSynthetic || m.isBridge) continue
+                val takesUser = m.parameterTypes.any { t ->
+                    android.os.UserHandle::class.java.isAssignableFrom(t) ||
+                            LauncherActivityInfo::class.java.isAssignableFrom(t) ||
+                            t.name.endsWith("ItemInfo") || t.name.endsWith(".AppInfo") ||
+                            t.name.endsWith("WorkspaceItemInfo")
+                }
+                if (!takesUser) continue
+                try {
+                    XposedBridge.hookMethod(m, boundaryHook)
+                    hooked++
+                } catch (_: Throwable) {}
+            }
+        }
+        try { XposedBridge.log("[Hollow/icon] launcher-boundary user hooks installed: $hooked") } catch (_: Throwable) {}
+    }
+
+    // Rate-limited diagnostics (only for packages that have a stealth rule): shows in the LSPosed module log
+    // exactly which hook decided an icon and which user it believed it was loading for.
+    private val iconDebugSeen = ConcurrentHashMap<String, Long>()
+
+    private fun iconDebug(where: String, pkg: String?, userId: Int?, via: String, decision: String) {
+        if (pkg.isNullOrBlank()) return
+        val rules = cachedStealthMap
+        if (rules.isEmpty() || rules.keys.none { IsolationRuleManager.splitInstanceKey(it).first == pkg }) return
+        val key = "$where|$pkg|$userId|$via|$decision"
+        val now = System.currentTimeMillis()
+        val last = iconDebugSeen[key]
+        if (last != null && now - last < 5_000L) return
+        iconDebugSeen[key] = now
+        try { XposedBridge.log("[Hollow/icon] $where pkg=$pkg user=$userId via=$via -> $decision") } catch (_: Throwable) {}
+    }
+
     private fun extractContextUserId(ctx: Context?): Int? {
         if (ctx == null) return null
         return try {
@@ -732,6 +842,7 @@ object SystemStealthHook {
         // A0. OxygenOS 15 / Island Work Profile Tab & Classic Work Folder Suppression + Position Lock in Launchers
         if (isLauncherPackage(currentPkg)) {
             attachOxygenOsWorkAndPositionHooks(lpparam, currentPkg, xSharedPrefs)
+            attachIconCacheUserContextHooks(lpparam)
         }
 
         // A. Hook LauncherApps.getActivityList / resolveActivity / getApplicationInfo -> used by all modern launchers
@@ -1104,7 +1215,8 @@ object SystemStealthHook {
                         argUserHandle != null -> extractUserId(argUserHandle)
                         else -> null
                     }
-                    val userId = explicitUid
+                    val userId = boundaryUserId()
+                        ?: explicitUid
                         ?: currentIconLoadUserId()
                         ?: extractPmUserId(param.thisObject)
                         ?: (Process.myUid() / 100_000)
@@ -1235,7 +1347,8 @@ object SystemStealthHook {
         val itemIconHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val obj = param.thisObject
-                val userId = when (obj) {
+                val boundaryUser = boundaryUserId()
+                val userId = boundaryUser ?: when (obj) {
                     is LauncherActivityInfo -> extractUserId(try { obj.user } catch (_: Throwable) { null })
                     is android.content.pm.ComponentInfo -> {
                         val uid = obj.applicationInfo?.uid ?: 0
@@ -1270,10 +1383,15 @@ object SystemStealthHook {
                     else -> null
                 } ?: return
                 val rule = lookupRule(rules, targetPkg, userId)
-                if (rule != null &&
-                    shouldSpoofInCurrentClient(currentPkg, rule, userId) &&
-                    rule.customIconBase64.isNotBlank()
-                ) {
+                val eligible = rule != null &&
+                        shouldSpoofInCurrentClient(currentPkg, rule, userId) &&
+                        rule.customIconBase64.isNotBlank()
+                iconDebug(
+                    "item.${param.method.name}", targetPkg, userId,
+                    if (boundaryUser != null) "boundary" else "obj",
+                    if (eligible) "SPOOF" else if (rule == null) "no-rule-for-this-user" else "rule-not-eligible"
+                )
+                if (eligible && rule != null) {
                     param.result = resolveDisguiseDrawable(rule)
                     return
                 }
@@ -1333,10 +1451,14 @@ object SystemStealthHook {
                 val pending = pendingResourcesUser.get()
                     ?.takeIf { it.identity == identity && System.nanoTime() - it.atNanos < 250_000_000L }
                 val sharedByManyUsers = (resourcesUsersSeen[identity]?.size ?: 0) > 1
-                val userId = currentIconLoadUserId()
+                val userId = boundaryUserId()
+                    ?: currentIconLoadUserId()
                     ?: pending?.userId
                     ?: (if (!sharedByManyUsers) mappedUserId else null)
-                    ?: return
+                    ?: run {
+                        iconDebug("res.getDrawable", targetPkg, null, "none", "AMBIGUOUS-skip (Resources shared by several users, no user context)")
+                        return
+                    }
                 if (pending != null) pendingResourcesUser.remove()
                 val resId = param.args.firstOrNull() as? Int ?: return
                 if (resId == 0) return
@@ -1347,6 +1469,7 @@ object SystemStealthHook {
                 val rule = lookupRule(rules, targetPkg, userId) ?: return
                 if (!shouldSpoofInCurrentClient(currentPkg, rule, userId)) return
                 if (rule.customIconBase64.isBlank()) return
+                iconDebug("res.getDrawable", targetPkg, userId, "ctx", "SPOOF")
 
                 isInResDrawableHook.set(true)
                 try {
@@ -1386,7 +1509,7 @@ object SystemStealthHook {
                                     null
                                 }
                             }
-                            val userId = when {
+                            val userId = boundaryUserId() ?: when {
                                 firstArg is LauncherActivityInfo -> extractUserId(try { firstArg.user } catch (_: Throwable) { null })
                                 firstArg is ActivityInfo && (firstArg.applicationInfo?.uid ?: 0) > 0 ->
                                     firstArg.applicationInfo!!.uid / 100_000
