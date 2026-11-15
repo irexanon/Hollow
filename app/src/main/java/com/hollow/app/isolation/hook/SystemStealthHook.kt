@@ -231,6 +231,24 @@ object SystemStealthHook {
     private val customBitmapCache = ConcurrentHashMap<String, Bitmap>()
     private val knownPackageIconRes = ConcurrentHashMap<String, MutableSet<Int>>()
     private val resourcesToPkgMap = ConcurrentHashMap<Int, String>()
+
+    // A Resources object is SHARED by every user that installs the same APK path (main app + its clone), so the
+    // single resourcesToPkgMap entry above only remembers whichever user called getResourcesForApplication LAST.
+    // That made the launcher apply the main app's icon rule to the clone (or the other way round). So we also
+    // track EVERY user seen for a Resources object, plus a one-shot per-thread hint for the load about to happen.
+    private val resourcesUsersSeen = ConcurrentHashMap<Int, MutableSet<Int>>()
+
+    private class PendingResUser(val identity: Int, val userId: Int, val atNanos: Long)
+
+    private val pendingResourcesUser = ThreadLocal<PendingResUser?>()
+
+    private fun noteResourcesUser(resObj: Resources, userId: Int) {
+        val id = System.identityHashCode(resObj)
+        resourcesUsersSeen
+            .getOrPut(id) { Collections.newSetFromMap(ConcurrentHashMap<Int, Boolean>()) }
+            .add(userId)
+        pendingResourcesUser.set(PendingResUser(id, userId, System.nanoTime()))
+    }
     private val fakeUninstalledPackages: MutableSet<String> =
         Collections.newSetFromMap(ConcurrentHashMap<String, Boolean>())
 
@@ -972,6 +990,7 @@ object SystemStealthHook {
                                 else -> null
                             } ?: return
                             resourcesToPkgMap[System.identityHashCode(resObj)] = instKey
+                            noteResourcesUser(resObj, IsolationRuleManager.splitInstanceKey(instKey).second)
                         }
                     }
                 )
@@ -992,6 +1011,7 @@ object SystemStealthHook {
                             val resObj = try { createdCtx.resources } catch (_: Throwable) { null } ?: return
                             resourcesToPkgMap[System.identityHashCode(resObj)] =
                                 IsolationRuleManager.instanceKey(pkg, extractUserId(uh))
+                            noteResourcesUser(resObj, extractUserId(uh))
                         }
                     }
                 )
@@ -1302,7 +1322,22 @@ object SystemStealthHook {
                 val mappedInstKey = resourcesToPkgMap[System.identityHashCode(resObj)] ?: return
                 val (targetPkg, mappedUserId) = IsolationRuleManager.splitInstanceKey(mappedInstKey)
                 if (targetPkg == currentPkg) return
-                val userId = currentIconLoadUserId() ?: mappedUserId
+                // Which user is loading this drawable? Never trust the shared map entry on its own:
+                //  1) authoritative user pushed by the launcher-level call (LauncherActivityInfo.user, uid, ...)
+                //  2) the user of the getResourcesForApplication() call that produced THIS Resources on THIS
+                //     thread a moment ago (one-shot, so a later load cannot reuse a stale value)
+                //  3) the mapped user, but only if no other user ever shared this Resources object
+                // If main + clone share it and nothing says which one is loading, do not spoof at all rather
+                // than hand one user's icon to the other.
+                val identity = System.identityHashCode(resObj)
+                val pending = pendingResourcesUser.get()
+                    ?.takeIf { it.identity == identity && System.nanoTime() - it.atNanos < 250_000_000L }
+                val sharedByManyUsers = (resourcesUsersSeen[identity]?.size ?: 0) > 1
+                val userId = currentIconLoadUserId()
+                    ?: pending?.userId
+                    ?: (if (!sharedByManyUsers) mappedUserId else null)
+                    ?: return
+                if (pending != null) pendingResourcesUser.remove()
                 val resId = param.args.firstOrNull() as? Int ?: return
                 if (resId == 0) return
                 val knownSet = knownPackageIconRes[targetPkg]
