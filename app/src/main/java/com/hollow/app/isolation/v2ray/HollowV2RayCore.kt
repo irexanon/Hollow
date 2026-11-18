@@ -214,6 +214,48 @@ object HollowV2RayCore {
         // Running as UID 0 gives CAP_NET_ADMIN for TPROXY/REDIRECT, while GID 3005 allows iptables
         // to bypass ONLY Xray's own outbound traffic (-m owner --gid-owner 3005) without bypassing
         // Android's netd DNS daemon (which runs as UID 0, GID 0) and without overwriting netd fwmarks!
+        // ROOT: start Xray as a fully DETACHED daemon (own session, nohup, logs to a file, pid file), exactly like
+        // the NetProxy module does. Previously Xray was a child of the app process reading a stdout pipe, so
+        // swiping the app away / the app being killed closed the pipe and killed Xray while the iptables rules stayed.
+        if (rootAvailable) {
+            val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
+            val res = MountManager.runAsRoot(
+                """
+                mkdir -p '$dir'
+                : > '$dir/xray.log'
+                rm -f '$dir/xray.pid'
+                export XRAY_LOCATION_ASSET='$assetDir'
+                BB=""
+                for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
+                  if [ -x "${'$'}bb" ]; then BB="${'$'}bb"; break; fi
+                done
+                SS=""
+                command -v setsid >/dev/null 2>&1 && SS="setsid"
+                if [ -n "${'$'}BB" ]; then
+                  ${'$'}SS nohup "${'$'}BB" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath' >'$dir/xray.log' 2>&1 </dev/null &
+                else
+                  ${'$'}SS nohup su 0 -g 3005 -c "exec '$xrayBinPath' run -c '$effectiveConfigPath'" >'$dir/xray.log' 2>&1 </dev/null &
+                fi
+                echo ${'$'}! > '$dir/xray.pid'
+                """.trimIndent(),
+                timeoutSeconds = 6
+            )
+            Log.d(TAG, "detached launch exit=${res.exitCode} ${res.output}")
+            xrayDaemonJob = scope.launch(Dispatchers.IO) {
+                while (isActive) {
+                    val logs = MountManager.runAsRoot("tail -n 25 '$dir/xray.log' 2>/dev/null", timeoutSeconds = 3).output
+                    val lines = logs.lines().filter { it.isNotBlank() }
+                    if (lines.isNotEmpty()) {
+                        synchronized(lastDaemonOutput) {
+                            lastDaemonOutput.setLength(0)
+                            lines.forEach { lastDaemonOutput.appendLine(it) }
+                        }
+                        _coreLogsFlow.value = lines.takeLast(25)
+                    }
+                    delay(2000)
+                }
+            }
+        } else
         xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
                 val pb = if (rootAvailable) {
@@ -266,6 +308,9 @@ object HollowV2RayCore {
             if (proc != null && !proc.isAlive) {
                 break
             }
+            if (rootAvailable && attempt >= 6 && !isDaemonAlive()) {
+                break
+            }
         }
 
         if (!portBound) {
@@ -312,17 +357,7 @@ object HollowV2RayCore {
         _isRunningFlow.value = true
         _isBinaryReadyFlow.value = true
 
-        // Launch periodic latency & stats monitor
-        monitorJob = scope.launch(Dispatchers.IO) {
-            while (isActive && isRunning.get()) {
-                val rtt = verifyTunnelConnectivity(timeoutMs = 2500).takeIf { it > 0 } ?: probeLatency(server)
-                if (rtt > 0) {
-                    _liveLatencyMs.value = rtt
-                }
-                queryXrayTrafficStats(xrayBinPath, rootAvailable)
-                delay(5000)
-            }
-        }
+        startMonitor(scope, xrayBinPath, rootAvailable, server)
 
         StartResult(
             isSuccess = true,
@@ -501,6 +536,50 @@ object HollowV2RayCore {
         }
     }
 
+    private fun startMonitor(scope: CoroutineScope, xrayBinPath: String, rootAvailable: Boolean, server: VpnProxyServer?) {
+        monitorJob?.cancel()
+        monitorJob = scope.launch(Dispatchers.IO) {
+            while (isActive && isRunning.get()) {
+                var rtt = verifyTunnelConnectivity(timeoutMs = 2500)
+                if (rtt <= 0 && server != null) rtt = probeLatency(server)
+                if (rtt > 0) {
+                    _liveLatencyMs.value = rtt
+                }
+                queryXrayTrafficStats(xrayBinPath, rootAvailable)
+                delay(5000)
+            }
+        }
+    }
+
+    /** True when the detached root daemon recorded in xray.pid is still alive. */
+    private fun isDaemonAlive(): Boolean {
+        val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
+        val res = MountManager.runAsRoot(
+            "P=$(cat '$dir/xray.pid' 2>/dev/null); [ -n \"${'$'}P\" ] && kill -0 ${'$'}P 2>/dev/null && echo ALIVE",
+            timeoutSeconds = 3
+        )
+        return res.output.contains("ALIVE")
+    }
+
+    /**
+     * Re-attaches to an Xray daemon that outlived the app process (the daemon is detached, so closing / killing
+     * the app no longer tears the VPN down). Must run BEFORE any "safety flush" of iptables on app start.
+     * Returns true when a live daemon was adopted.
+     */
+    suspend fun adoptRunningDaemon(context: Context, scope: CoroutineScope): Boolean = withContext(Dispatchers.IO) {
+        if (isRunning.get()) return@withContext true
+        if (!MountManager.isRootAvailable()) return@withContext false
+        if (!isDaemonAlive() || !(isLocalPortOpen(LOCAL_SOCKS_PORT) || isLocalPortOpen(LOCAL_HTTP_PORT))) {
+            return@withContext false
+        }
+        val bin = XrayConfigGenerator.resolveXrayBinaryPath(context) ?: return@withContext false
+        isRunning.set(true)
+        _isRunningFlow.value = true
+        _isBinaryReadyFlow.value = true
+        startMonitor(scope, bin, true, null)
+        true
+    }
+
     /**
      * Stops the native Xray-core daemon and cleans up background jobs.
      */
@@ -521,7 +600,10 @@ object HollowV2RayCore {
         xrayDaemonJob = null
 
         if (MountManager.isRootAvailable()) {
-            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || true")
+            val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
+            MountManager.runAsRoot(
+                "P=$(cat '$dir/xray.pid' 2>/dev/null); [ -n \"${'$'}P\" ] && kill -9 ${'$'}P 2>/dev/null; rm -f '$dir/xray.pid'; killall -9 xray libxray.so 2>/dev/null || true"
+            )
         }
 
         _liveLatencyMs.value = 0

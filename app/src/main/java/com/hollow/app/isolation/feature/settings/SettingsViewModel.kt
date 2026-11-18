@@ -88,6 +88,11 @@ class SettingsViewModel(
     init {
         viewModelScope.launch(Dispatchers.IO) {
             HollowV2RayCore.checkBundledBinary(app)
+            // The Xray daemon is detached and survives the app being closed: re-attach to it instead of
+            // flushing iptables (which would silently disconnect a perfectly healthy tunnel).
+            if (HollowV2RayCore.adoptRunningDaemon(app, viewModelScope) && !settings.value.vpnTunnelEnabled) {
+                settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = true) }
+            }
             // Safety recovery: if VPN state was saved as enabled or previous broken rules exist while Xray is not running,
             // flush iptables immediately so device internet is never left blackholed.
             if (!HollowV2RayCore.isRunningFlow.value) {
