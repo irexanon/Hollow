@@ -113,11 +113,6 @@ jobs:
           body: |
             ## Hollow ${{ steps.assets.outputs.tag }}
 
-            ### Highlights
-            - **Per-User App Disguise Isolation:** Custom icons and disguises applied to Main profile apps stay strictly scoped to User 0 without leaking into Cloned (User 999) or Work Profile (User 10+) instances.
-            - **Xray / V2Ray Tunnel Reliability:** Fixed cleartext probe blocking, internal UDP DNS deadlocks on TCP-only nodes, Shadowsocks Base64 URI parsing, TLS/XHTTP transport handling, and expanded auto-failover.
-            - **Concurrent Server Discovery:** Fetches all parsed servers, probes TCP latency concurrently, and ranks up to the top 150 fastest working nodes.
-
             ### Requirements
             - Android 7.0+ (Android 12–16 recommended)
             - Root (Magisk / KernelSU / APatch) + LSPosed for system-level stealth & transparent proxy routing
