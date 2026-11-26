@@ -59,7 +59,8 @@ object PublicV2RayFetcher {
     const val DEFAULT_EBRASHA_URL =
         "https://raw.githubusercontent.com/mirrorrepomagic/free-v2ray-public-list/refs/heads/main/V2Ray-Config-By-EbraSha.txt"
 
-    const val DEFAULT_MAX_PING_MS = 450
+    const val DEFAULT_MAX_PING_MS = 800
+    const val MAX_LISTED_SERVERS = 150
 
     /**
      * Upper bound for the v2rayNG-style real delay (HTTPS generate_204 THROUGH the proxy). This is much
@@ -115,7 +116,12 @@ object PublicV2RayFetcher {
                 if (isReality && server.pbk.isBlank() && server.rawOutboundJson.isBlank()) return false
             }
             VpnProtocol.SHADOWSOCKS -> {
-                if (server.usernameOrUuid.isBlank() && server.passwordOrSecurity.isBlank() && server.rawOutboundJson.isBlank()) return false
+                if (server.rawOutboundJson.isBlank()) {
+                    if (server.usernameOrUuid.isBlank() && server.passwordOrSecurity.isBlank()) return false
+                    val method = XrayConfigGenerator.normalizeShadowsocksMethod(server.security)
+                        ?: XrayConfigGenerator.normalizeShadowsocksMethod(server.passwordOrSecurity)
+                    if (method == null) return false
+                }
             }
             else -> {}
         }
@@ -190,8 +196,8 @@ object PublicV2RayFetcher {
 
     suspend fun fetchAndPingServers(
         sourceUrl: String = DEFAULT_EBRASHA_URL,
-        maxServersToTest: Int = 140,
-        pingTimeoutMs: Int = 1200,
+        maxResults: Int = MAX_LISTED_SERVERS,
+        pingTimeoutMs: Int = 1500,
         maxAllowedPingMs: Int = DEFAULT_MAX_PING_MS
     ): List<VpnProxyServer> = withContext(Dispatchers.IO) {
         try {
@@ -206,7 +212,6 @@ object PublicV2RayFetcher {
             val parsedServers = parseAnyFormat(rawContent)
                 .filter { isServerConfigValid(it) }
                 .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
-                .take(maxServersToTest)
 
             if (parsedServers.isEmpty()) {
                 _fetchState.value = PublicFetchState.Error("No valid V2Ray servers found in the fetched data.")
@@ -217,7 +222,7 @@ object PublicV2RayFetcher {
             val testedCounter = AtomicInteger(0)
             val workingCounter = AtomicInteger(0)
             val bestPing = AtomicInteger(Int.MAX_VALUE)
-            val semaphore = Semaphore(24)
+            val semaphore = Semaphore(64)
 
             _fetchState.value = PublicFetchState.TestingPings(
                 tested = 0,
@@ -254,7 +259,7 @@ object PublicV2RayFetcher {
                 }.awaitAll()
             }
 
-            var workingSorted = results.filterNotNull().sortedBy { it.latencyMs }
+            var workingSorted = results.filterNotNull().sortedBy { it.latencyMs }.take(maxResults)
             if (workingSorted.isEmpty()) {
                 _fetchState.value = PublicFetchState.Error("All $total tested servers timed out or had high ping (> ${maxAllowedPingMs}ms). Try again.")
                 return@withContext emptyList()
@@ -372,11 +377,7 @@ object PublicV2RayFetcher {
         // 4. Try line-by-line or Base64 subscription decoding if still empty
         if (results.isEmpty()) {
             val decodedText = if (!trimmed.contains("://") && !trimmed.startsWith("{")) {
-                try {
-                    String(Base64.decode(trimmed, Base64.DEFAULT))
-                } catch (_: Throwable) {
-                    trimmed
-                }
+                VpnProxyPresets.decodeBase64Flex(trimmed) ?: trimmed
             } else {
                 trimmed
             }
@@ -657,15 +658,15 @@ object PublicV2RayFetcher {
 
     private fun measureTcpPing(host: String, port: Int, timeoutMs: Int): Int {
         return try {
-            var rttResult = -1
+            val resolved = java.net.InetAddress.getByName(host)
+            val addr = InetSocketAddress(resolved, port)
             val elapsed = measureTimeMillis {
                 Socket().use { socket ->
                     socket.tcpNoDelay = true
-                    socket.connect(InetSocketAddress(host, port), timeoutMs)
+                    socket.connect(addr, timeoutMs)
                 }
             }
-            rttResult = elapsed.toInt().coerceAtLeast(1)
-            rttResult
+            elapsed.toInt().coerceAtLeast(1)
         } catch (_: Throwable) {
             -1
         }

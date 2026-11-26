@@ -371,12 +371,47 @@ object XrayConfigGenerator {
         return root.toString(2)
     }
 
+    fun normalizeShadowsocksMethod(raw: String): String? {
+        val m = raw.trim().lowercase()
+        if (m.isEmpty()) return null
+        return when (m) {
+            "aes-128-gcm", "aead_aes_128_gcm" -> "aes-128-gcm"
+            "aes-256-gcm", "aead_aes_256_gcm" -> "aes-256-gcm"
+            "chacha20-poly1305", "chacha20-ietf-poly1305", "aead_chacha20_poly1305" -> "chacha20-ietf-poly1305"
+            "xchacha20-poly1305", "xchacha20-ietf-poly1305" -> "xchacha20-ietf-poly1305"
+            "2022-blake3-aes-128-gcm",
+            "2022-blake3-aes-256-gcm",
+            "2022-blake3-chacha20-poly1305",
+            "none", "plain" -> m
+            else -> null
+        }
+    }
+
+    private fun sanitizeRawOutbound(rawObj: JSONObject, tag: String): JSONObject {
+        rawObj.put("tag", tag)
+        rawObj.remove("proxySettings")
+        val stream = rawObj.optJSONObject("streamSettings")
+        if (stream != null) {
+            stream.optJSONObject("sockopt")?.let { sockopt ->
+                sockopt.remove("mark")
+                sockopt.remove("tproxy")
+                sockopt.remove("interface")
+                sockopt.remove("dialerProxy")
+                if (sockopt.length() == 0) {
+                    stream.remove("sockopt")
+                }
+            }
+            stream.optJSONObject("tlsSettings")?.let { tls ->
+                tls.put("allowInsecure", true)
+            }
+        }
+        return rawObj
+    }
+
     internal fun buildProxyOutbound(server: VpnProxyServer, tag: String = "proxy"): JSONObject {
         if (server.rawOutboundJson.isNotBlank()) {
             try {
-                return JSONObject(server.rawOutboundJson).apply {
-                    put("tag", tag)
-                }
+                return sanitizeRawOutbound(JSONObject(server.rawOutboundJson), tag)
             } catch (_: Throwable) {
             }
         }
@@ -436,17 +471,9 @@ object XrayConfigGenerator {
             VpnProtocol.SHADOWSOCKS -> {
                 proxyOutbound.put("protocol", "shadowsocks")
                 val servers = JSONArray()
-                val validMethods = setOf(
-                    "aes-128-gcm", "aes-256-gcm", "chacha20-poly1305",
-                    "chacha20-ietf-poly1305", "xchacha20-poly1305",
-                    "xchacha20-ietf-poly1305", "2022-blake3-aes-128-gcm",
-                    "2022-blake3-aes-256-gcm", "2022-blake3-chacha20-poly1305", "none", "plain"
-                )
-                val method = if (server.security.lowercase() in validMethods) {
-                    server.security.lowercase()
-                } else {
-                    "chacha20-ietf-poly1305"
-                }
+                val method = normalizeShadowsocksMethod(server.security)
+                    ?: normalizeShadowsocksMethod(server.passwordOrSecurity)
+                    ?: "chacha20-ietf-poly1305"
                 servers.put(JSONObject().apply {
                     put("address", server.host)
                     put("port", server.port)
@@ -479,10 +506,16 @@ object XrayConfigGenerator {
 
     private fun buildStreamSettings(server: VpnProxyServer, defaultTls: Boolean = false): JSONObject {
         val net = server.network.lowercase().ifBlank { "tcp" }
-        val isReality = server.security.equals("reality", true) ||
+        val explicitSecurity = server.security.trim().lowercase()
+        val isReality = explicitSecurity == "reality" ||
                 server.passwordOrSecurity.equals("reality", true) ||
                 server.pbk.isNotBlank()
-        val isTls = !isReality && (defaultTls || server.security.equals("tls", true) || server.port == 443)
+        val isExplicitNone = explicitSecurity == "none"
+        val isTls = !isReality && !isExplicitNone && (
+            explicitSecurity == "tls" ||
+                defaultTls ||
+                (explicitSecurity.isBlank() && server.port == 443)
+            )
 
         return JSONObject().apply {
             put("network", net)
@@ -502,7 +535,7 @@ object XrayConfigGenerator {
                     put("security", "tls")
                     put("tlsSettings", JSONObject().apply {
                         put("serverName", server.sni.ifBlank { server.hostHeader.ifBlank { server.host } })
-                        put("allowInsecure", false)
+                        put("allowInsecure", true)
                         if (server.fp.isNotBlank()) {
                             put("fingerprint", server.fp)
                         }
@@ -517,9 +550,10 @@ object XrayConfigGenerator {
                 "ws" -> {
                     put("wsSettings", JSONObject().apply {
                         put("path", server.path.ifBlank { "/" })
-                        if (server.hostHeader.isNotBlank() || server.sni.isNotBlank()) {
+                        val hostHdr = server.hostHeader.ifBlank { server.sni }
+                        if (hostHdr.isNotBlank()) {
                             put("headers", JSONObject().apply {
-                                put("Host", server.hostHeader.ifBlank { server.sni })
+                                put("Host", hostHdr)
                             })
                         }
                     })
@@ -534,6 +568,31 @@ object XrayConfigGenerator {
                         put("path", server.path.ifBlank { "/" })
                         if (server.hostHeader.isNotBlank()) {
                             put("host", server.hostHeader)
+                        }
+                    })
+                }
+                "xhttp" -> {
+                    put("xhttpSettings", JSONObject().apply {
+                        put("path", server.path.ifBlank { "/" })
+                        if (server.hostHeader.isNotBlank()) {
+                            put("host", server.hostHeader)
+                        }
+                    })
+                }
+                "splithttp" -> {
+                    put("splithttpSettings", JSONObject().apply {
+                        put("path", server.path.ifBlank { "/" })
+                        if (server.hostHeader.isNotBlank()) {
+                            put("host", server.hostHeader)
+                        }
+                    })
+                }
+                "h2", "http" -> {
+                    put("httpSettings", JSONObject().apply {
+                        put("path", server.path.ifBlank { "/" })
+                        val hostHdr = server.hostHeader.ifBlank { server.sni }
+                        if (hostHdr.isNotBlank()) {
+                            put("host", JSONArray().apply { put(hostHdr) })
                         }
                     })
                 }

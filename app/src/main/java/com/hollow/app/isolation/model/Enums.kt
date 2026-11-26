@@ -360,6 +360,52 @@ object VpnProxyPresets {
     }
 
     /**
+     * Decodes standard, URL-safe, whitespace-containing, URL-encoded, or unpadded Base64 strings cleanly.
+     */
+    fun decodeBase64Flex(input: String): String? {
+        return try {
+            var cleaned = input.trim()
+            if (cleaned.contains("%")) {
+                cleaned = try { java.net.URLDecoder.decode(cleaned, "UTF-8") } catch (_: Throwable) { cleaned }
+            }
+            cleaned = cleaned
+                .replace("\r", "")
+                .replace("\n", "")
+                .replace(" ", "")
+                .replace("-", "+")
+                .replace("_", "/")
+            val rem = cleaned.length % 4
+            if (rem != 0) {
+                cleaned += "=".repeat(4 - rem)
+            }
+            String(Base64.decode(cleaned, Base64.DEFAULT), Charsets.UTF_8)
+        } catch (_: Throwable) {
+            null
+        }
+    }
+
+    private fun splitHostAndPort(hostPort: String, defaultPort: Int): Pair<String, Int> {
+        val clean = hostPort.trim()
+        if (clean.startsWith("[")) {
+            val endBracket = clean.indexOf(']')
+            if (endBracket > 1) {
+                val host = clean.substring(1, endBracket).trim()
+                val portPart = clean.substring(endBracket + 1).removePrefix(":")
+                val port = portPart.toIntOrNull() ?: defaultPort
+                return host to port
+            }
+        }
+        val colonIdx = clean.lastIndexOf(':')
+        return if (colonIdx > 0 && clean.indexOf(':') == colonIdx) {
+            val host = clean.substring(0, colonIdx).trim()
+            val port = clean.substring(colonIdx + 1).toIntOrNull() ?: defaultPort
+            host to port
+        } else {
+            clean to defaultPort
+        }
+    }
+
+    /**
      * Parses vless://, vmess://, ss://, trojan://, socks://, or host:port strings into a VpnProxyServer.
      */
     fun parseUri(raw: String): VpnProxyServer? {
@@ -379,7 +425,7 @@ object VpnProxyPresets {
 
             if (protocol == VpnProtocol.VMESS && !trimmed.substringAfter("://").contains("@")) {
                 val b64 = trimmed.substringAfter("://").substringBefore("#").trim()
-                val decoded = String(Base64.decode(b64, Base64.DEFAULT))
+                val decoded = decodeBase64Flex(b64) ?: return null
                 val json = org.json.JSONObject(decoded)
                 val host = json.optString("add", "").trim()
                 if (host.isEmpty()) return null
@@ -415,24 +461,26 @@ object VpnProxyPresets {
                 val remark = afterScheme.substringAfter("#", "").let {
                     try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Throwable) { it }
                 }.trim()
-                val mainPart = afterScheme.substringBefore("#").substringBefore("?")
+                val mainPart = afterScheme.substringBefore("#").substringBefore("?").trim()
                 val resolvedMain = if (!mainPart.contains("@")) {
-                    try {
-                        String(Base64.decode(mainPart, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
-                    } catch (_: Throwable) { mainPart }
-                } else mainPart
-                val userInfo = resolvedMain.substringBeforeLast("@", "")
-                val decodedUser = if (!userInfo.contains(":") && userInfo.isNotBlank()) {
-                    try {
-                        String(Base64.decode(userInfo, Base64.URL_SAFE or Base64.NO_WRAP or Base64.DEFAULT))
-                    } catch (_: Throwable) { userInfo }
-                } else userInfo
-                val hostPort = resolvedMain.substringAfterLast("@", resolvedMain)
-                val host = hostPort.substringBeforeLast(":").trim()
-                val port = hostPort.substringAfterLast(":", "8388").toIntOrNull() ?: 8388
+                    decodeBase64Flex(mainPart) ?: return null
+                } else {
+                    mainPart
+                }
+                if (!resolvedMain.contains("@")) return null
+                val userInfoRaw = resolvedMain.substringBeforeLast("@", "").trim()
+                val decodedUser = if (!userInfoRaw.contains(":") && userInfoRaw.isNotBlank()) {
+                    decodeBase64Flex(userInfoRaw) ?: return null
+                } else {
+                    try { java.net.URLDecoder.decode(userInfoRaw, "UTF-8") } catch (_: Throwable) { userInfoRaw }
+                }
+                if (!decodedUser.contains(":")) return null
+                val hostPort = resolvedMain.substringAfterLast("@", "").substringBefore("/")
+                val (host, port) = splitHostAndPort(hostPort, 8388)
                 if (host.isEmpty()) return null
-                val method = decodedUser.substringBefore(":", "chacha20-ietf-poly1305")
-                val password = decodedUser.substringAfter(":", decodedUser)
+                val method = decodedUser.substringBefore(":").trim()
+                val password = decodedUser.substringAfter(":").trim()
+                if (method.isEmpty() || password.isEmpty()) return null
                 return buildServerNode(
                     protocol = protocol,
                     host = host,
@@ -454,10 +502,12 @@ object VpnProxyPresets {
                 try { java.net.URLDecoder.decode(it, "UTF-8") } catch (_: Throwable) { it }
             }.trim()
             val hostPart = body.substringAfter("@", body).substringBefore("?").substringBefore("#").substringBefore("/")
-            val host = hostPart.substringBefore(":").trim()
+            val (host, port) = splitHostAndPort(hostPart, protocol.defaultPort)
             if (host.isEmpty()) return null
-            val port = hostPart.substringAfter(":", "${protocol.defaultPort}").toIntOrNull() ?: protocol.defaultPort
-            val userPart = if (body.contains("@")) body.substringBefore("@").trim() else ""
+            val userPart = if (body.contains("@")) {
+                val rawUser = body.substringBefore("@").trim()
+                try { java.net.URLDecoder.decode(rawUser, "UTF-8") } catch (_: Throwable) { rawUser }
+            } else ""
 
             val queryStr = if (body.contains("?")) body.substringAfter("?").substringBefore("#") else ""
             val queryParams = mutableMapOf<String, String>()
@@ -468,7 +518,11 @@ object VpnProxyPresets {
                     queryParams[k] = try { java.net.URLDecoder.decode(v, "UTF-8") } catch (_: Throwable) { v }
                 }
             }
-            val securityParam = queryParams["security"] ?: if (port == 443) "tls" else "none"
+            val securityParam = queryParams["security"] ?: when {
+                protocol == VpnProtocol.TROJAN -> "tls"
+                port == 443 -> "tls"
+                else -> "none"
+            }
             val flowParam = queryParams["flow"] ?: ""
             val sniParam = queryParams["sni"] ?: queryParams["peer"] ?: queryParams["host"] ?: ""
             val pbkParam = queryParams["pbk"] ?: ""

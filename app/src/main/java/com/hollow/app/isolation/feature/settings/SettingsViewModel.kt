@@ -486,14 +486,14 @@ class SettingsViewModel(
                 }
 
                 // Step 3: Start Xray daemon and verify end-to-end internet connectivity through the tunnel.
-                // If the primary selected server is dead (common with free public lists), automatically try up to 3
+                // If the primary selected server is dead (common with free public lists), automatically try up to 7
                 // backup low-ping servers from the user's list and prune dead ones!
                 val candidates = buildList {
                     add(srv)
                     currentSettings.customProxyServers
                         .filter { it.id != srv.id }
                         .sortedBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
-                        .take(3)
+                        .take(7)
                         .forEach { add(it) }
                 }
 

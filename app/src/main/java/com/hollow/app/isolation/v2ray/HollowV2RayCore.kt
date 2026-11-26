@@ -330,8 +330,8 @@ object HollowV2RayCore {
         // Many public V2Ray nodes accept TCP on port 443 (Cloudflare CDN) even when the backend VLESS/VMess/Trojan
         // server is dead or UUID is invalid. Checking real traffic here guarantees we NEVER blackhole the user's phone!
         if (verifyEndToEndTunnel) {
-            val tunnelPing = verifyTunnelConnectivity(timeoutMs = 3800)
-            if (tunnelPing <= 0) {
+            val probeResult = verifyTunnelConnectivityDetailed(timeoutMs = 4500)
+            if (probeResult.pingMs <= 0) {
                 val logHint = synchronized(lastDaemonOutput) {
                     lastDaemonOutput.toString().lines().lastOrNull { it.isNotBlank() } ?: ""
                 }
@@ -341,15 +341,18 @@ object HollowV2RayCore {
                     isBinaryMissing = false,
                     isDeadProxyNode = true,
                     errorMessage = buildString {
-                        append("Proxy server ${server.host}:${server.port} (${server.protocol.badge}) accepted TCP but failed to pass real internet traffic (dead backend or expired UUID/key).")
+                        append("Proxy server ${server.host}:${server.port} (${server.protocol.badge}) accepted TCP but failed to pass real internet traffic (dead backend or invalid/expired UUID/key).")
+                        if (probeResult.errorDetail.isNotBlank()) {
+                            append("\n\nProbe: ${probeResult.errorDetail}")
+                        }
                         if (logHint.isNotBlank()) {
-                            append("\n\nXray log: $logHint")
+                            append("\nXray log: $logHint")
                         }
                         append("\n\nUse 'Clean Dead / Slow' or 'Fetch Working Servers' to switch to a live proxy.")
                     }
                 )
             }
-            _liveLatencyMs.value = tunnelPing
+            _liveLatencyMs.value = probeResult.pingMs
         }
 
         // Verified running, listening, and passing real internet traffic!
@@ -365,18 +368,54 @@ object HollowV2RayCore {
         )
     }
 
+    data class TunnelProbeResult(
+        val pingMs: Int,
+        val errorDetail: String = ""
+    )
+
     /**
-     * Tests real end-to-end HTTP 204 connectivity through Xray's local HTTP (10809) or SOCKS5 (10808) inbound
+     * Tests real end-to-end connectivity through Xray's local HTTP (10809) or SOCKS5 (10808) inbound
      * BEFORE iptables rules are applied. Returns round-trip time in ms if traffic flows through the proxy, or -1 if dead.
      */
-    fun verifyTunnelConnectivity(timeoutMs: Int = 3800): Int {
-        val testUrls = listOf(
-            "http://cp.cloudflare.com/generate_204",
-            "http://connectivitycheck.gstatic.com/generate_204",
-            "http://www.msftconnecttest.com/connecttest.txt"
+    fun verifyTunnelConnectivity(timeoutMs: Int = 4500): Int {
+        return verifyTunnelConnectivityDetailed(timeoutMs).pingMs
+    }
+
+    /**
+     * Multi-tier end-to-end tunnel verification:
+     * 1. Raw TCP socket -> Xray HTTP proxy (127.0.0.1:10809) with remote-resolved domain & direct IP targets.
+     * 2. Raw RFC 1928 SOCKS5h (ATYP 0x03 domain & 0x01 IP) -> Xray SOCKS5 inbound (127.0.0.1:10808).
+     * 3. HTTPS HttpURLConnection via HTTP CONNECT tunnel on 127.0.0.1:10809.
+     */
+    fun verifyTunnelConnectivityDetailed(timeoutMs: Int = 4500): TunnelProbeResult {
+        var lastError = ""
+
+        val httpTargets = listOf(
+            Triple("cp.cloudflare.com", 80, "/generate_204"),
+            Triple("connectivitycheck.gstatic.com", 80, "/generate_204"),
+            Triple("1.1.1.1", 80, "/cdn-cgi/trace")
         )
-        // 1. Try via Xray's local HTTP proxy (127.0.0.1:10809)
-        for (urlStr in testUrls) {
+        for ((host, port, path) in httpTargets) {
+            val res = probeViaRawHttpProxy(host, port, path, timeoutMs)
+            if (res.pingMs > 0) return res
+            if (res.errorDetail.isNotBlank()) lastError = res.errorDetail
+        }
+
+        val socksTargets = listOf(
+            Triple("cp.cloudflare.com", 80, "/generate_204"),
+            Triple("1.1.1.1", 80, "/cdn-cgi/trace")
+        )
+        for ((host, port, path) in socksTargets) {
+            val res = probeViaRawSocks5h(host, port, path, timeoutMs)
+            if (res.pingMs > 0) return res
+            if (res.errorDetail.isNotBlank()) lastError = res.errorDetail
+        }
+
+        val httpsUrls = listOf(
+            "https://cp.cloudflare.com/generate_204",
+            "https://www.gstatic.com/generate_204"
+        )
+        for (urlStr in httpsUrls) {
             try {
                 var code = -1
                 val elapsed = measureTimeMillis {
@@ -396,51 +435,164 @@ object HollowV2RayCore {
                     conn.disconnect()
                 }
                 if (code in 200..399) {
-                    return elapsed.toInt().coerceAtLeast(1)
+                    return TunnelProbeResult(elapsed.toInt().coerceAtLeast(1))
+                } else {
+                    lastError = "HTTPS CONNECT $urlStr returned HTTP $code"
                 }
-            } catch (_: Throwable) {
+            } catch (t: Throwable) {
+                lastError = "HTTPS CONNECT: ${t.javaClass.simpleName}: ${t.message ?: ""}".trim()
             }
         }
 
-        // 2. Fallback via Xray's local SOCKS5 proxy (127.0.0.1:10808)
-        for (urlStr in testUrls.take(2)) {
-            try {
-                var code = -1
-                val elapsed = measureTimeMillis {
-                    val proxy = java.net.Proxy(
-                        java.net.Proxy.Type.SOCKS,
-                        InetSocketAddress("127.0.0.1", LOCAL_SOCKS_PORT)
-                    )
-                    val conn = (java.net.URL(urlStr).openConnection(proxy) as java.net.HttpURLConnection).apply {
-                        connectTimeout = timeoutMs
-                        readTimeout = timeoutMs
-                        instanceFollowRedirects = false
-                        useCaches = false
-                        setRequestProperty("Connection", "close")
+        return TunnelProbeResult(-1, lastError.ifBlank { "No response through local proxy" })
+    }
+
+    private fun probeViaRawHttpProxy(host: String, port: Int, path: String, timeoutMs: Int): TunnelProbeResult {
+        return try {
+            var statusLine = ""
+            val elapsed = measureTimeMillis {
+                Socket().use { socket ->
+                    socket.tcpNoDelay = true
+                    socket.soTimeout = timeoutMs
+                    socket.connect(InetSocketAddress("127.0.0.1", LOCAL_HTTP_PORT), timeoutMs)
+                    val out = socket.getOutputStream()
+                    val targetUrl = if (port == 80) "http://$host$path" else "http://$host:$port$path"
+                    val req = "GET $targetUrl HTTP/1.1\r\n" +
+                        "Host: $host\r\n" +
+                        "User-Agent: HollowTunnelCheck/2.0\r\n" +
+                        "Proxy-Connection: close\r\n" +
+                        "Connection: close\r\n\r\n"
+                    out.write(req.toByteArray(Charsets.US_ASCII))
+                    out.flush()
+                    statusLine = readAsciiLine(socket.getInputStream())
+                }
+            }
+            val code = parseHttpStatusCode(statusLine)
+            if (code in 200..399) {
+                TunnelProbeResult(elapsed.toInt().coerceAtLeast(1))
+            } else {
+                TunnelProbeResult(-1, "HTTP proxy ($host): ${statusLine.ifBlank { "empty response (EOF)" }}")
+            }
+        } catch (t: Throwable) {
+            TunnelProbeResult(-1, "HTTP proxy ($host): ${t.javaClass.simpleName}: ${t.message ?: ""}".trim())
+        }
+    }
+
+    private fun probeViaRawSocks5h(host: String, port: Int, path: String, timeoutMs: Int): TunnelProbeResult {
+        return try {
+            var statusLine = ""
+            var socksReplyError = ""
+            val elapsed = measureTimeMillis {
+                Socket().use { socket ->
+                    socket.tcpNoDelay = true
+                    socket.soTimeout = timeoutMs
+                    socket.connect(InetSocketAddress("127.0.0.1", LOCAL_SOCKS_PORT), timeoutMs)
+                    val input = socket.getInputStream()
+                    val output = socket.getOutputStream()
+
+                    output.write(byteArrayOf(0x05, 0x01, 0x00))
+                    output.flush()
+                    val greet = readExactBytes(input, 2)
+                    if (greet == null || greet[0].toInt() != 5 || greet[1].toInt() != 0) {
+                        socksReplyError = "SOCKS5 greeting rejected"
+                        return@use
                     }
-                    code = conn.responseCode
-                    conn.disconnect()
-                }
-                if (code in 200..399) {
-                    return elapsed.toInt().coerceAtLeast(1)
-                }
-            } catch (_: Throwable) {
-            }
-        }
 
-        // 3. Root curl fallback through local SOCKS5 proxy
-        if (MountManager.isRootAvailable()) {
-            val startMs = System.currentTimeMillis()
-            val res = MountManager.runAsRoot(
-                "curl -s -I -m 3 --socks5-hostname 127.0.0.1:$LOCAL_SOCKS_PORT http://cp.cloudflare.com/generate_204 2>/dev/null | head -n 1",
-                timeoutSeconds = 4
-            )
-            if (res.output.contains("204") || res.output.contains("200") || res.output.contains("HTTP/")) {
-                return (System.currentTimeMillis() - startMs).toInt().coerceAtLeast(1)
-            }
-        }
+                    val ipv4Parts = host.split(".")
+                    val isIpv4 = ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }
+                    val reqBytes = if (isIpv4) {
+                        byteArrayOf(
+                            0x05, 0x01, 0x00, 0x01,
+                            ipv4Parts[0].toInt().toByte(),
+                            ipv4Parts[1].toInt().toByte(),
+                            ipv4Parts[2].toInt().toByte(),
+                            ipv4Parts[3].toInt().toByte(),
+                            ((port shr 8) and 0xFF).toByte(),
+                            (port and 0xFF).toByte()
+                        )
+                    } else {
+                        val hostBytes = host.toByteArray(Charsets.US_ASCII)
+                        ByteArray(4 + 1 + hostBytes.size + 2).apply {
+                            this[0] = 0x05
+                            this[1] = 0x01
+                            this[2] = 0x00
+                            this[3] = 0x03
+                            this[4] = hostBytes.size.toByte()
+                            System.arraycopy(hostBytes, 0, this, 5, hostBytes.size)
+                            this[5 + hostBytes.size] = ((port shr 8) and 0xFF).toByte()
+                            this[6 + hostBytes.size] = (port and 0xFF).toByte()
+                        }
+                    }
+                    output.write(reqBytes)
+                    output.flush()
 
-        return -1
+                    val repHeader = readExactBytes(input, 4)
+                    if (repHeader == null || repHeader[0].toInt() != 5) {
+                        socksReplyError = "SOCKS5 invalid reply header"
+                        return@use
+                    }
+                    val repCode = repHeader[1].toInt() and 0xFF
+                    if (repCode != 0) {
+                        socksReplyError = "SOCKS5 CONNECT failed (code $repCode)"
+                        return@use
+                    }
+                    when (repHeader[3].toInt() and 0xFF) {
+                        0x01 -> readExactBytes(input, 4 + 2)
+                        0x03 -> {
+                            val lenByte = input.read()
+                            if (lenByte > 0) readExactBytes(input, lenByte + 2)
+                        }
+                        0x04 -> readExactBytes(input, 16 + 2)
+                    }
+
+                    val httpReq = "GET $path HTTP/1.1\r\n" +
+                        "Host: $host\r\n" +
+                        "User-Agent: HollowTunnelCheck/2.0\r\n" +
+                        "Connection: close\r\n\r\n"
+                    output.write(httpReq.toByteArray(Charsets.US_ASCII))
+                    output.flush()
+                    statusLine = readAsciiLine(input)
+                }
+            }
+            if (socksReplyError.isNotBlank()) {
+                return TunnelProbeResult(-1, "SOCKS5 ($host): $socksReplyError")
+            }
+            val code = parseHttpStatusCode(statusLine)
+            if (code in 200..399) {
+                TunnelProbeResult(elapsed.toInt().coerceAtLeast(1))
+            } else {
+                TunnelProbeResult(-1, "SOCKS5 ($host): ${statusLine.ifBlank { "empty response (EOF)" }}")
+            }
+        } catch (t: Throwable) {
+            TunnelProbeResult(-1, "SOCKS5 ($host): ${t.javaClass.simpleName}: ${t.message ?: ""}".trim())
+        }
+    }
+
+    private fun readExactBytes(input: java.io.InputStream, count: Int): ByteArray? {
+        val buf = ByteArray(count)
+        var offset = 0
+        while (offset < count) {
+            val n = input.read(buf, offset, count - offset)
+            if (n < 0) return null
+            offset += n
+        }
+        return buf
+    }
+
+    private fun readAsciiLine(input: java.io.InputStream, maxLen: Int = 256): String {
+        val sb = StringBuilder()
+        while (sb.length < maxLen) {
+            val b = input.read()
+            if (b == -1 || b == '\n'.code) break
+            if (b != '\r'.code) sb.append(b.toChar())
+        }
+        return sb.toString().trim()
+    }
+
+    private fun parseHttpStatusCode(statusLine: String): Int {
+        if (!statusLine.startsWith("HTTP/", ignoreCase = true)) return -1
+        val parts = statusLine.split(" ")
+        return parts.getOrNull(1)?.toIntOrNull() ?: -1
     }
 
     private fun validateConfigWithBinary(
@@ -616,15 +768,15 @@ object HollowV2RayCore {
      */
     suspend fun probeLatency(server: VpnProxyServer, timeoutMs: Int = 2500): Int = withContext(Dispatchers.IO) {
         try {
-            var rtt = -1L
+            val resolved = java.net.InetAddress.getByName(server.host)
+            val addr = InetSocketAddress(resolved, server.port)
             val elapsed = measureTimeMillis {
                 Socket().use { socket ->
                     socket.tcpNoDelay = true
-                    socket.connect(InetSocketAddress(server.host, server.port), timeoutMs)
+                    socket.connect(addr, timeoutMs)
                 }
             }
-            rtt = elapsed.coerceAtLeast(1L)
-            rtt.toInt()
+            elapsed.toInt().coerceAtLeast(1)
         } catch (_: Throwable) {
             -1
         }
