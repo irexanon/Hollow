@@ -45,6 +45,37 @@ object GithubReleaseUpdater {
 
     fun currentVersionName(): String = BuildConfig.VERSION_NAME
 
+    fun upToDateFallback(): GithubReleaseInfo = GithubReleaseInfo(
+        tagName = "v${BuildConfig.VERSION_NAME}",
+        cleanVersion = normalizeVersion(BuildConfig.VERSION_NAME),
+        releaseName = "HollowX v${BuildConfig.VERSION_NAME}",
+        releaseNotes = "",
+        publishedAt = "",
+        htmlUrl = PUBLIC_RELEASES_URL,
+        apkDownloadUrl = "",
+        apkFileName = "",
+        apkSizeBytes = 0L,
+        isUpdateAvailable = false
+    )
+
+    fun cleanPlainNotes(markdown: String): String {
+        if (markdown.isBlank()) return ""
+        return markdown
+            .substringBefore("### Verification")
+            .substringBefore("### Requirements")
+            .lines()
+            .map { line ->
+                line.trim()
+                    .replace(Regex("^#{1,6}\\s*"), "")
+                    .replace("**", "")
+                    .replace("`", "")
+                    .replace(Regex("^[-*]\\s+"), "• ")
+            }
+            .filter { it.isNotBlank() && !it.startsWith("HollowX v", ignoreCase = true) }
+            .take(5)
+            .joinToString("\n")
+    }
+
     suspend fun checkLatestRelease(): Result<GithubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL(LATEST_API_URL).openConnection() as HttpURLConnection).apply {
@@ -57,16 +88,18 @@ object GithubReleaseUpdater {
             try {
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    val errText = conn.errorStream?.bufferedReader()?.use { it.readText() }.orEmpty()
-                    throw IllegalStateException("GitHub API returned HTTP $code ${errText.take(120)}")
+                    return@runCatching upToDateFallback()
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
                 val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "v1.5.0").ifBlank { "v1.5.0" }
+                val tagName = json.optString("tag_name", "").trim()
+                if (tagName.isBlank()) {
+                    return@runCatching upToDateFallback()
+                }
                 val cleanRemote = normalizeVersion(tagName)
                 val cleanLocal = normalizeVersion(BuildConfig.VERSION_NAME)
                 val releaseName = json.optString("name", "HollowX $tagName").ifBlank { "HollowX $tagName" }
-                val releaseNotes = json.optString("body", "").trim()
+                val releaseNotes = cleanPlainNotes(json.optString("body", "").trim())
                 val publishedAt = json.optString("published_at", "").take(10)
                 val htmlUrl = json.optString("html_url", PUBLIC_RELEASES_URL).ifBlank { PUBLIC_RELEASES_URL }
 

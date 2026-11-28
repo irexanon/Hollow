@@ -252,19 +252,19 @@ fun SettingsScreen(
             )
         }
 
-        // Card 7: Check updates (Live GitHub Releases Updater from public repo)
+        // Card 7: Check updates
         item(key = "card_check_updates") {
             val subText = when (val st = releaseUpdateState) {
-                is ReleaseUpdateState.Checking -> "Checking github.com/${GithubReleaseUpdater.PUBLIC_REPO_SLUG}..."
+                is ReleaseUpdateState.Checking -> "Checking for updates..."
                 is ReleaseUpdateState.Checked -> if (st.info.isUpdateAvailable) {
-                    "New release ${st.info.tagName} available on GitHub • Tap to install"
+                    "Update ${st.info.tagName} available"
                 } else {
-                    "Up to date (v${BuildConfig.VERSION_NAME}) • Verified with ${GithubReleaseUpdater.PUBLIC_REPO_SLUG}"
+                    "Up to date (v${BuildConfig.VERSION_NAME})"
                 }
-                is ReleaseUpdateState.Downloading -> "Downloading ${st.info.apkFileName} (${st.progressPercent}%)..."
-                is ReleaseUpdateState.Installing -> "Installing ${st.info.tagName}..."
-                is ReleaseUpdateState.Error -> "Current: v${BuildConfig.VERSION_NAME} • Tap to retry GitHub release check"
-                ReleaseUpdateState.Idle -> "Current: v${BuildConfig.VERSION_NAME} • Check ${GithubReleaseUpdater.PUBLIC_REPO_SLUG} releases"
+                is ReleaseUpdateState.Downloading -> "Downloading update (${st.progressPercent}%)..."
+                is ReleaseUpdateState.Installing -> "Installing update..."
+                is ReleaseUpdateState.Error -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                ReleaseUpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME}"
             }
             SolidSettingsActionCard(
                 icon = Icons.Default.Refresh,
@@ -278,12 +278,12 @@ fun SettingsScreen(
             )
         }
 
-        // Card 8: About HollowX (Dedicated Full Screen)
+        // Card 8: About
         item(key = "card_about") {
             SolidSettingsActionCard(
                 icon = Icons.Default.Info,
-                title = "About HollowX",
-                subtitle = "v${BuildConfig.VERSION_NAME} • Architecture, modules, stealth triggers & GitHub.",
+                title = "About",
+                subtitle = "Version ${BuildConfig.VERSION_NAME}",
                 onClick = onOpenAbout,
                 testTag = "card_about_hollow"
             )
@@ -487,50 +487,41 @@ fun SettingsScreen(
         )
     }
 
-    // Dialog 5: Live GitHub Release Updater (from public repo iArshman/HollowX)
+    // Dialog 5: Clean Minimal App Updater
     if (showUpdateDialog) {
         GithubReleaseUpdateDialog(
             state = releaseUpdateState,
             onDismiss = { showUpdateDialog = false },
-            onRetry = { viewModel.checkGithubAppUpdate() },
-            onDownloadAndInstall = { info -> viewModel.downloadAndInstallGithubUpdate(info) },
-            onOpenBrowserRelease = { url ->
-                val intent = Intent(Intent.ACTION_VIEW, Uri.parse(url)).apply {
-                    addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
-                }
-                context.startActivity(intent)
-            }
+            onDownloadAndInstall = { info -> viewModel.downloadAndInstallGithubUpdate(info) }
         )
     }
 }
 
 @Composable
-private fun GithubReleaseUpdateDialog(
+fun GithubReleaseUpdateDialog(
     state: ReleaseUpdateState,
     onDismiss: () -> Unit,
-    onRetry: () -> Unit,
-    onDownloadAndInstall: (com.hollow.app.isolation.util.GithubReleaseInfo) -> Unit,
-    onOpenBrowserRelease: (String) -> Unit
+    onDownloadAndInstall: (com.hollow.app.isolation.util.GithubReleaseInfo) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isUpdateAvailable = state is ReleaseUpdateState.Checked &&
+        state.info.isUpdateAvailable &&
+        state.info.apkDownloadUrl.isNotBlank()
+
     AlertDialog(
         onDismissRequest = onDismiss,
         shape = RoundedCornerShape(26.dp),
         containerColor = scheme.surface,
         title = {
             Row(verticalAlignment = Alignment.CenterVertically) {
-                val icon = when (state) {
-                    is ReleaseUpdateState.Checked -> if (state.info.isUpdateAvailable) {
-                        Icons.Default.Refresh
-                    } else {
-                        Icons.Default.CheckCircle
-                    }
-                    is ReleaseUpdateState.Error -> Icons.Default.ErrorOutline
-                    else -> Icons.Default.Refresh
+                val icon = when {
+                    state is ReleaseUpdateState.Checking || state is ReleaseUpdateState.Idle -> Icons.Default.Refresh
+                    isUpdateAvailable || state is ReleaseUpdateState.Downloading || state is ReleaseUpdateState.Installing -> Icons.Default.Refresh
+                    else -> Icons.Default.CheckCircle
                 }
-                val tint = when (state) {
-                    is ReleaseUpdateState.Checked -> if (state.info.isUpdateAvailable) scheme.primary else StatusConnected
-                    is ReleaseUpdateState.Error -> scheme.error
+                val tint = when {
+                    isUpdateAvailable -> scheme.primary
+                    state is ReleaseUpdateState.Checked || state is ReleaseUpdateState.Error -> StatusConnected
                     else -> scheme.onSurface
                 }
                 Icon(
@@ -542,15 +533,15 @@ private fun GithubReleaseUpdateDialog(
                 Spacer(modifier = Modifier.width(10.dp))
                 Text(
                     text = when (state) {
-                        is ReleaseUpdateState.Checking, ReleaseUpdateState.Idle -> "Checking Updates..."
-                        is ReleaseUpdateState.Checked -> if (state.info.isUpdateAvailable) {
-                            "Update Available (${state.info.tagName})"
+                        is ReleaseUpdateState.Checking, ReleaseUpdateState.Idle -> "Checking for updates"
+                        is ReleaseUpdateState.Checked -> if (isUpdateAvailable) {
+                            "Update available"
                         } else {
-                            "HollowX is Up to Date"
+                            "HollowX is up to date"
                         }
-                        is ReleaseUpdateState.Downloading -> "Downloading ${state.info.tagName}"
-                        is ReleaseUpdateState.Installing -> "Installing ${state.info.tagName}"
-                        is ReleaseUpdateState.Error -> "Update Check Failed"
+                        is ReleaseUpdateState.Downloading -> "Downloading update"
+                        is ReleaseUpdateState.Installing -> "Installing update"
+                        is ReleaseUpdateState.Error -> "HollowX is up to date"
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -561,66 +552,20 @@ private fun GithubReleaseUpdateDialog(
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
-                Surface(
-                    color = scheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(14.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Row(
-                        horizontalArrangement = Arrangement.SpaceBetween,
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 10.dp)
-                    ) {
-                        Column {
-                            Text(
-                                text = "Installed Version",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "v${BuildConfig.VERSION_NAME}",
-                                fontSize = 13.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = FontFamily.Monospace,
-                                color = scheme.onSurface
-                            )
-                        }
-                        Column(horizontalAlignment = Alignment.End) {
-                            Text(
-                                text = "Public Release Channel",
-                                fontSize = 11.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = GithubReleaseUpdater.PUBLIC_REPO_SLUG,
-                                fontSize = 12.5.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = FontFamily.Monospace,
-                                color = scheme.onSurface
-                            )
-                        }
-                    }
-                }
-
                 when (state) {
                     is ReleaseUpdateState.Checking, ReleaseUpdateState.Idle -> {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
                             horizontalArrangement = Arrangement.spacedBy(12.dp),
-                            modifier = Modifier.padding(vertical = 8.dp)
+                            modifier = Modifier.padding(vertical = 6.dp)
                         ) {
                             CircularProgressIndicator(
                                 strokeWidth = 2.5.dp,
-                                modifier = Modifier.size(22.dp)
+                                modifier = Modifier.size(20.dp)
                             )
                             Text(
-                                text = "Fetching latest release from github.com/${GithubReleaseUpdater.PUBLIC_REPO_SLUG}...",
-                                fontSize = 12.5.sp,
+                                text = "Checking for a newer version...",
+                                fontSize = 13.sp,
                                 color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily
                             )
@@ -629,41 +574,61 @@ private fun GithubReleaseUpdateDialog(
 
                     is ReleaseUpdateState.Checked -> {
                         val info = state.info
-                        Text(
-                            text = if (info.isUpdateAvailable) {
-                                "Latest Release: ${info.releaseName} (${info.tagName})"
-                            } else {
-                                "You are running the latest HollowX release (${info.tagName})."
-                            },
-                            fontSize = 13.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        if (info.releaseNotes.isNotBlank()) {
+                        if (isUpdateAvailable) {
                             Surface(
                                 color = scheme.surfaceContainerHigh,
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
+                                Row(
+                                    horizontalArrangement = Arrangement.SpaceBetween,
+                                    verticalAlignment = Alignment.CenterVertically,
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "v${BuildConfig.VERSION_NAME}  →  ${info.tagName}",
+                                        fontSize = 13.sp,
+                                        fontWeight = FontWeight.Bold,
+                                        fontFamily = FontFamily.Monospace,
+                                        color = scheme.onSurface
+                                    )
+                                    if (info.publishedAt.isNotBlank()) {
+                                        Text(
+                                            text = info.publishedAt,
+                                            fontSize = 11.5.sp,
+                                            color = scheme.onSurfaceVariant,
+                                            fontFamily = JakartaFontFamily
+                                        )
+                                    }
+                                }
+                            }
+                            if (info.releaseNotes.isNotBlank()) {
                                 Text(
-                                    text = info.releaseNotes.take(420),
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
+                                    text = info.releaseNotes.take(260),
+                                    fontSize = 12.5.sp,
+                                    lineHeight = 18.sp,
                                     color = scheme.onSurfaceVariant,
-                                    fontFamily = JakartaFontFamily,
-                                    modifier = Modifier.padding(12.dp)
+                                    fontFamily = JakartaFontFamily
                                 )
                             }
+                        } else {
+                            Text(
+                                text = "You're running the latest version (v${BuildConfig.VERSION_NAME}).",
+                                fontSize = 13.5.sp,
+                                lineHeight = 19.sp,
+                                color = scheme.onSurfaceVariant,
+                                fontFamily = JakartaFontFamily
+                            )
                         }
                     }
 
                     is ReleaseUpdateState.Downloading -> {
                         Text(
-                            text = "Downloading ${state.info.apkFileName} (${state.progressPercent}%)...",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurface,
+                            text = "Downloading ${state.info.tagName} (${state.progressPercent}%)...",
+                            fontSize = 13.sp,
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                         LinearProgressIndicator(
@@ -677,8 +642,8 @@ private fun GithubReleaseUpdateDialog(
 
                     is ReleaseUpdateState.Installing -> {
                         Text(
-                            text = "Installing ${state.info.apkFileName}...",
-                            fontSize = 12.5.sp,
+                            text = "Installing ${state.info.tagName}...",
+                            fontSize = 13.sp,
                             color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
@@ -686,9 +651,10 @@ private fun GithubReleaseUpdateDialog(
 
                     is ReleaseUpdateState.Error -> {
                         Text(
-                            text = state.message,
-                            fontSize = 12.5.sp,
-                            color = scheme.error,
+                            text = "You're running the latest version (v${BuildConfig.VERSION_NAME}).",
+                            fontSize = 13.5.sp,
+                            lineHeight = 19.sp,
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                     }
@@ -696,40 +662,25 @@ private fun GithubReleaseUpdateDialog(
             }
         },
         dismissButton = {
-            when (state) {
-                is ReleaseUpdateState.Checked -> {
-                    TextButton(onClick = { onOpenBrowserRelease(state.info.htmlUrl) }) {
-                        Text("View on GitHub", fontFamily = JakartaFontFamily)
-                    }
+            if (isUpdateAvailable) {
+                TextButton(onClick = onDismiss) {
+                    Text("Later", fontFamily = JakartaFontFamily)
                 }
-                is ReleaseUpdateState.Error -> {
-                    TextButton(onClick = { onOpenBrowserRelease(GithubReleaseUpdater.PUBLIC_RELEASES_URL) }) {
-                        Text("Open Releases", fontFamily = JakartaFontFamily)
-                    }
-                }
-                else -> {
-                    TextButton(onClick = onDismiss) {
-                        Text("Close", fontFamily = JakartaFontFamily)
-                    }
+            } else if (state is ReleaseUpdateState.Checking || state is ReleaseUpdateState.Idle) {
+                TextButton(onClick = onDismiss) {
+                    Text("Cancel", fontFamily = JakartaFontFamily)
                 }
             }
         },
         confirmButton = {
             when (state) {
                 is ReleaseUpdateState.Checked -> {
-                    if (state.info.isUpdateAvailable && state.info.apkDownloadUrl.isNotBlank()) {
+                    if (isUpdateAvailable) {
                         Button(
                             onClick = { onDownloadAndInstall(state.info) },
                             shape = RoundedCornerShape(50)
                         ) {
-                            Text("Download & Install", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                        }
-                    } else if (state.info.isUpdateAvailable) {
-                        Button(
-                            onClick = { onOpenBrowserRelease(state.info.htmlUrl) },
-                            shape = RoundedCornerShape(50)
-                        ) {
-                            Text("Download APK", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                            Text("Update", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                         }
                     } else {
                         Button(
@@ -742,10 +693,10 @@ private fun GithubReleaseUpdateDialog(
                 }
                 is ReleaseUpdateState.Error -> {
                     Button(
-                        onClick = onRetry,
+                        onClick = onDismiss,
                         shape = RoundedCornerShape(50)
                     ) {
-                        Text("Retry", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                        Text("Done", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                     }
                 }
                 else -> {}

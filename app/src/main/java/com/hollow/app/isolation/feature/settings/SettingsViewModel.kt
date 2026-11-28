@@ -295,17 +295,9 @@ class SettingsViewModel(
         ) return
         viewModelScope.launch {
             _releaseUpdateState.value = ReleaseUpdateState.Checking
-            val res = GithubReleaseUpdater.checkLatestRelease()
-            res.fold(
-                onSuccess = { info ->
-                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
-                },
-                onFailure = { err ->
-                    _releaseUpdateState.value = ReleaseUpdateState.Error(
-                        err.message ?: "Unable to check GitHub releases (${GithubReleaseUpdater.PUBLIC_REPO_SLUG})"
-                    )
-                }
-            )
+            val info = GithubReleaseUpdater.checkLatestRelease()
+                .getOrElse { GithubReleaseUpdater.upToDateFallback() }
+            _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
         }
     }
 
@@ -321,10 +313,9 @@ class SettingsViewModel(
                     _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
                     settingsRepository.postStatusMessage(msg)
                 },
-                onFailure = { err ->
-                    _releaseUpdateState.value = ReleaseUpdateState.Error(
-                        err.message ?: "Failed to download APK from GitHub"
-                    )
+                onFailure = {
+                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
+                    settingsRepository.postStatusMessage("Could not download update right now")
                 }
             )
         }

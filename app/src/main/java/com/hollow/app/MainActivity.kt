@@ -324,12 +324,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                 onBack = { currentScreen = NavDestination.DASHBOARD }
                             )
                             NavDestination.ABOUT -> AboutScreen(
-                                viewModel = viewModel,
-                                onBack = { currentScreen = NavDestination.SETTINGS },
-                                onOpenUpdater = {
-                                    currentScreen = NavDestination.SETTINGS
-                                    viewModel.checkGithubAppUpdate()
-                                }
+                                onBack = { currentScreen = NavDestination.SETTINGS }
                             )
                         }
                     }
