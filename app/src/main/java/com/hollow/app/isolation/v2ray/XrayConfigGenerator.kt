@@ -142,24 +142,22 @@ object XrayConfigGenerator {
             put("loglevel", "warning")
         })
 
-        // 2. Built-in DNS resolver, modelled on NetProxy-Magisk v6.0.1 (02_dns.json).
-        // DNS is sent THROUGH the proxy outbound, and many VLESS/VMess-over-WebSocket (CDN-fronted) servers do
-        // not carry UDP, so plain UDP DNS hangs even though the server is healthy. Like NetProxy we use DoH
-        // (TCP/443, works on every proxy that carries TCP) and pin the DoH hostnames in "hosts" so resolving
-        // the resolver never needs DNS itself. dns.google goes first: CDN worker proxies often cannot reach
-        // Cloudflare-hosted IPs, so cloudflare-dns.com is the second choice, plain DNS-over-TCP the last.
+        // 2. Built-in DNS resolver (used strictly for Xray's own server hostname resolution via direct outbound,
+        // preventing UDP DNS deadlocks on TCP-only proxies; app DNS on port 53 uses dns-in -> dns-out TCP over proxy)
         root.put("dns", JSONObject().apply {
-            put("hosts", JSONObject().apply {
-                put("dns.google", JSONArray().apply { put("8.8.8.8"); put("8.8.4.4") })
-                put("one.one.one.one", JSONArray().apply { put("1.1.1.1"); put("1.0.0.1") })
-                put("cloudflare-dns.com", JSONArray().apply { put("104.16.249.249"); put("104.16.248.249") })
-                put("dns.cloudflare.com", JSONArray().apply { put("104.16.132.229"); put("104.16.133.229") })
-                put("dns.quad9.net", JSONArray().apply { put("9.9.9.9"); put("149.112.112.112") })
-            })
+            put("tag", "dns-internal")
             put("servers", JSONArray().apply {
-                put("https://dns.google/dns-query")
-                put("https://cloudflare-dns.com/dns-query")
-                put("tcp://8.8.8.8")
+                if (!isIpLiteral(server.host)) {
+                    put(JSONObject().apply {
+                        put("address", "localhost")
+                        put("domains", JSONArray().apply {
+                            put("full:${server.host}")
+                        })
+                    })
+                }
+                put("tcp+local://1.1.1.1")
+                put("tcp+local://8.8.8.8")
+                put("localhost")
             })
             put("queryStrategy", "UseIPv4")
         })
@@ -280,12 +278,15 @@ object XrayConfigGenerator {
         val proxyOutbound = buildProxyOutbound(server)
         outbounds.put(proxyOutbound)
 
-        // DNS outbound with NO forwarder settings (NetProxy 04_outbounds.json): hijacked port-53 queries are
-        // answered by the built-in resolver above (DoH through "proxy") instead of being re-sent as raw
-        // DNS to 8.8.8.8.
+        // DNS outbound (converts UDP port 53 queries into TCP DNS queries routed through "proxy")
         outbounds.put(JSONObject().apply {
             put("tag", "dns-out")
             put("protocol", "dns")
+            put("settings", JSONObject().apply {
+                put("network", "tcp")
+                put("address", "8.8.8.8")
+                put("port", 53)
+            })
         })
 
         // Direct outbound
@@ -308,14 +309,17 @@ object XrayConfigGenerator {
 
         root.put("outbounds", outbounds)
 
-        // 6. Routing (Standalone RFC 1918 CIDRs + DNS routing — no external geoip.dat required)
+        // 6. Routing (AsIs prevents blocking every domain connection on UDP DNS over TCP-only proxies)
         val routing = JSONObject().apply {
-            // AsIs: never resolve domains locally just to evaluate IP rules. Domain targets are forwarded to the
-            // proxy server, which resolves them (same behaviour as v2rayNG's real-delay test). IPIfNonMatch made
-            // Xray do a client-side UDP DNS lookup through the proxy before every domain connection.
             put("domainStrategy", "AsIs")
             val rules = JSONArray()
-            // Route hijacked DNS traffic from any inbound to dns-out (which resolves via TCP over proxy)
+            // Keep Xray's own internal DNS queries direct so resolving proxy server hostnames never deadlocks
+            rules.put(JSONObject().apply {
+                put("type", "field")
+                put("inboundTag", JSONArray().apply { put("dns-internal") })
+                put("outboundTag", "direct")
+            })
+            // Route hijacked DNS traffic from any inbound to dns-out (which resolves via TCP:53 over proxy)
             rules.put(JSONObject().apply {
                 put("type", "field")
                 put("inboundTag", JSONArray().apply {
@@ -332,24 +336,6 @@ object XrayConfigGenerator {
                 put("inboundTag", JSONArray().apply { put("dns-in") })
                 put("outboundTag", "dns-out")
             })
-            // Block UDP/443 (QUIC) so browsers fall back to TCP; proxies without UDP support (most CDN-fronted
-            // WS servers) otherwise stall on HTTP/3. Same as NetProxy's "block UDP 443" rule.
-            rules.put(JSONObject().apply {
-                put("type", "field")
-                put("network", "udp")
-                put("port", "443")
-                put("outboundTag", "block")
-            })
-            // DoH resolvers always go through the proxy (NetProxy "Cloudflare DNS via proxy" rule)
-            rules.put(JSONObject().apply {
-                put("type", "field")
-                put("domain", JSONArray().apply {
-                    put("domain:dns.google")
-                    put("domain:cloudflare-dns.com")
-                    put("domain:dns.cloudflare.com")
-                })
-                put("outboundTag", "proxy")
-            })
             // Route private LAN subnets directly
             rules.put(JSONObject().apply {
                 put("type", "field")
@@ -358,12 +344,7 @@ object XrayConfigGenerator {
                     PRIVATE_CIDRS.forEach { put(it) }
                 })
             })
-            // Final rule: everything else goes through "proxy" (NetProxy "final proxy")
-            rules.put(JSONObject().apply {
-                put("type", "field")
-                put("port", "0-65535")
-                put("outboundTag", "proxy")
-            })
+            // Default: everything else (including dns-out's upstream 8.8.8.8:53 TCP connection) goes through "proxy"
             put("rules", rules)
         }
         root.put("routing", routing)
@@ -371,6 +352,17 @@ object XrayConfigGenerator {
         return root.toString(2)
     }
 
+    private fun isIpLiteral(host: String): Boolean {
+        val trimmed = host.trim().removePrefix("[").removeSuffix("]")
+        if (trimmed.contains(":")) return true // IPv6 literal
+        val parts = trimmed.split(".")
+        return parts.size == 4 && parts.all { it.toIntOrNull() in 0..255 }
+    }
+
+    /**
+     * Normalizes Shadowsocks cipher names to Xray-core v25/v26 supported values,
+     * returning null if the cipher is legacy/unsupported by Xray.
+     */
     fun normalizeShadowsocksMethod(raw: String): String? {
         val m = raw.trim().lowercase()
         if (m.isEmpty()) return null
@@ -387,12 +379,14 @@ object XrayConfigGenerator {
         }
     }
 
-    private fun sanitizeRawOutbound(rawObj: JSONObject, tag: String): JSONObject {
-        rawObj.put("tag", tag)
+    private fun sanitizeRawOutbound(rawObj: JSONObject): JSONObject {
+        rawObj.put("tag", "proxy")
+        // Remove broken dialerProxy / proxySettings chains referencing missing outbound tags
         rawObj.remove("proxySettings")
         val stream = rawObj.optJSONObject("streamSettings")
         if (stream != null) {
             stream.optJSONObject("sockopt")?.let { sockopt ->
+                // Never overwrite Android netd SO_MARK or bind missing interfaces/dialerProxies
                 sockopt.remove("mark")
                 sockopt.remove("tproxy")
                 sockopt.remove("interface")
@@ -408,16 +402,16 @@ object XrayConfigGenerator {
         return rawObj
     }
 
-    internal fun buildProxyOutbound(server: VpnProxyServer, tag: String = "proxy"): JSONObject {
+    private fun buildProxyOutbound(server: VpnProxyServer): JSONObject {
         if (server.rawOutboundJson.isNotBlank()) {
             try {
-                return sanitizeRawOutbound(JSONObject(server.rawOutboundJson), tag)
+                return sanitizeRawOutbound(JSONObject(server.rawOutboundJson))
             } catch (_: Throwable) {
             }
         }
 
         val proxyOutbound = JSONObject()
-        proxyOutbound.put("tag", tag)
+        proxyOutbound.put("tag", "proxy")
 
         when (server.protocol) {
             VpnProtocol.VLESS -> {
@@ -598,55 +592,6 @@ object XrayConfigGenerator {
                 }
             }
         }
-    }
-
-    /**
-     * Builds a throw-away Xray config used ONLY for v2rayNG-style "real delay" testing.
-     *
-     * One loopback SOCKS5 inbound is created per server and routed (by inboundTag) to that server's own
-     * outbound, so a whole batch of servers can be tested through a single Xray process. Nothing here
-     * touches iptables, TPROXY, the stats API or the ports used by the live tunnel.
-     */
-    fun generateDelayTestConfigJson(entries: List<Pair<VpnProxyServer, Int>>): String {
-        val root = JSONObject()
-        root.put("log", JSONObject().apply { put("loglevel", "none") })
-
-        val inbounds = JSONArray()
-        val outbounds = JSONArray()
-        val rules = JSONArray()
-
-        entries.forEachIndexed { i, (server, port) ->
-            val inTag = "in-$i"
-            val outTag = "out-$i"
-            inbounds.put(JSONObject().apply {
-                put("tag", inTag)
-                put("listen", "127.0.0.1")
-                put("port", port)
-                put("protocol", "socks")
-                put("settings", JSONObject().apply {
-                    put("auth", "noauth")
-                    put("udp", false)
-                })
-            })
-            outbounds.put(buildProxyOutbound(server, outTag))
-            rules.put(JSONObject().apply {
-                put("type", "field")
-                put("inboundTag", JSONArray().put(inTag))
-                put("outboundTag", outTag)
-            })
-        }
-        outbounds.put(JSONObject().apply {
-            put("tag", "direct")
-            put("protocol", "freedom")
-        })
-
-        root.put("inbounds", inbounds)
-        root.put("outbounds", outbounds)
-        root.put("routing", JSONObject().apply {
-            put("domainStrategy", "AsIs")
-            put("rules", rules)
-        })
-        return root.toString()
     }
 
     /**

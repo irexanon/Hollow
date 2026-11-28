@@ -214,48 +214,6 @@ object HollowV2RayCore {
         // Running as UID 0 gives CAP_NET_ADMIN for TPROXY/REDIRECT, while GID 3005 allows iptables
         // to bypass ONLY Xray's own outbound traffic (-m owner --gid-owner 3005) without bypassing
         // Android's netd DNS daemon (which runs as UID 0, GID 0) and without overwriting netd fwmarks!
-        // ROOT: start Xray as a fully DETACHED daemon (own session, nohup, logs to a file, pid file), exactly like
-        // the NetProxy module does. Previously Xray was a child of the app process reading a stdout pipe, so
-        // swiping the app away / the app being killed closed the pipe and killed Xray while the iptables rules stayed.
-        if (rootAvailable) {
-            val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
-            val res = MountManager.runAsRoot(
-                """
-                mkdir -p '$dir'
-                : > '$dir/xray.log'
-                rm -f '$dir/xray.pid'
-                export XRAY_LOCATION_ASSET='$assetDir'
-                BB=""
-                for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
-                  if [ -x "${'$'}bb" ]; then BB="${'$'}bb"; break; fi
-                done
-                SS=""
-                command -v setsid >/dev/null 2>&1 && SS="setsid"
-                if [ -n "${'$'}BB" ]; then
-                  ${'$'}SS nohup "${'$'}BB" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath' >'$dir/xray.log' 2>&1 </dev/null &
-                else
-                  ${'$'}SS nohup su 0 -g 3005 -c "exec '$xrayBinPath' run -c '$effectiveConfigPath'" >'$dir/xray.log' 2>&1 </dev/null &
-                fi
-                echo ${'$'}! > '$dir/xray.pid'
-                """.trimIndent(),
-                timeoutSeconds = 6
-            )
-            Log.d(TAG, "detached launch exit=${res.exitCode} ${res.output}")
-            xrayDaemonJob = scope.launch(Dispatchers.IO) {
-                while (isActive) {
-                    val logs = MountManager.runAsRoot("tail -n 25 '$dir/xray.log' 2>/dev/null", timeoutSeconds = 3).output
-                    val lines = logs.lines().filter { it.isNotBlank() }
-                    if (lines.isNotEmpty()) {
-                        synchronized(lastDaemonOutput) {
-                            lastDaemonOutput.setLength(0)
-                            lines.forEach { lastDaemonOutput.appendLine(it) }
-                        }
-                        _coreLogsFlow.value = lines.takeLast(25)
-                    }
-                    delay(2000)
-                }
-            }
-        } else
         xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
                 val pb = if (rootAvailable) {
@@ -308,9 +266,6 @@ object HollowV2RayCore {
             if (proc != null && !proc.isAlive) {
                 break
             }
-            if (rootAvailable && attempt >= 6 && !isDaemonAlive()) {
-                break
-            }
         }
 
         if (!portBound) {
@@ -360,7 +315,17 @@ object HollowV2RayCore {
         _isRunningFlow.value = true
         _isBinaryReadyFlow.value = true
 
-        startMonitor(scope, xrayBinPath, rootAvailable, server)
+        // Launch periodic latency & stats monitor
+        monitorJob = scope.launch(Dispatchers.IO) {
+            while (isActive && isRunning.get()) {
+                val rtt = verifyTunnelConnectivity(timeoutMs = 3000).takeIf { it > 0 } ?: probeLatency(server)
+                if (rtt > 0) {
+                    _liveLatencyMs.value = rtt
+                }
+                queryXrayTrafficStats(xrayBinPath, rootAvailable)
+                delay(5000)
+            }
+        }
 
         StartResult(
             isSuccess = true,
@@ -382,14 +347,16 @@ object HollowV2RayCore {
     }
 
     /**
-     * Multi-tier end-to-end tunnel verification:
+     * Multi-tier end-to-end tunnel verification completely immune to Android cleartext restrictions and Java local-DNS quirks:
      * 1. Raw TCP socket -> Xray HTTP proxy (127.0.0.1:10809) with remote-resolved domain & direct IP targets.
      * 2. Raw RFC 1928 SOCKS5h (ATYP 0x03 domain & 0x01 IP) -> Xray SOCKS5 inbound (127.0.0.1:10808).
-     * 3. HTTPS HttpURLConnection via HTTP CONNECT tunnel on 127.0.0.1:10809.
+     * 3. HTTPS HttpURLConnection via HTTP CONNECT tunnel on 127.0.0.1:10809 (works even if port 80 is filtered).
      */
     fun verifyTunnelConnectivityDetailed(timeoutMs: Int = 4500): TunnelProbeResult {
         var lastError = ""
 
+        // Tier 1: Raw socket HTTP Proxy GET through Xray HTTP inbound (127.0.0.1:10809)
+        // Bypasses Android NetworkSecurityPolicy cleartext checks and sends full URL so Xray resolves DNS remotely.
         val httpTargets = listOf(
             Triple("cp.cloudflare.com", 80, "/generate_204"),
             Triple("connectivitycheck.gstatic.com", 80, "/generate_204"),
@@ -401,6 +368,7 @@ object HollowV2RayCore {
             if (res.errorDetail.isNotBlank()) lastError = res.errorDetail
         }
 
+        // Tier 2: Raw RFC 1928 SOCKS5h handshake (ATYP 0x03 domain name / ATYP 0x01 IPv4) on 127.0.0.1:10808
         val socksTargets = listOf(
             Triple("cp.cloudflare.com", 80, "/generate_204"),
             Triple("1.1.1.1", 80, "/cdn-cgi/trace")
@@ -411,6 +379,7 @@ object HollowV2RayCore {
             if (res.errorDetail.isNotBlank()) lastError = res.errorDetail
         }
 
+        // Tier 3: HTTPS CONNECT via Xray HTTP proxy (works even when proxy or ISP blocks port 80)
         val httpsUrls = listOf(
             "https://cp.cloudflare.com/generate_204",
             "https://www.gstatic.com/generate_204"
@@ -490,6 +459,7 @@ object HollowV2RayCore {
                     val input = socket.getInputStream()
                     val output = socket.getOutputStream()
 
+                    // 1. Greeting: VER=5, NMETHODS=1, METHOD=0 (No Auth)
                     output.write(byteArrayOf(0x05, 0x01, 0x00))
                     output.flush()
                     val greet = readExactBytes(input, 2)
@@ -498,6 +468,7 @@ object HollowV2RayCore {
                         return@use
                     }
 
+                    // 2. CONNECT request: ATYP=0x01 for IPv4 literal, ATYP=0x03 for domain name (remote DNS)
                     val ipv4Parts = host.split(".")
                     val isIpv4 = ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }
                     val reqBytes = if (isIpv4) {
@@ -526,6 +497,7 @@ object HollowV2RayCore {
                     output.write(reqBytes)
                     output.flush()
 
+                    // 3. Read SOCKS5 reply header (VER, REP, RSV, ATYP)
                     val repHeader = readExactBytes(input, 4)
                     if (repHeader == null || repHeader[0].toInt() != 5) {
                         socksReplyError = "SOCKS5 invalid reply header"
@@ -536,6 +508,7 @@ object HollowV2RayCore {
                         socksReplyError = "SOCKS5 CONNECT failed (code $repCode)"
                         return@use
                     }
+                    // Consume bound address + port
                     when (repHeader[3].toInt() and 0xFF) {
                         0x01 -> readExactBytes(input, 4 + 2)
                         0x03 -> {
@@ -545,6 +518,7 @@ object HollowV2RayCore {
                         0x04 -> readExactBytes(input, 16 + 2)
                     }
 
+                    // 4. Send minimal HTTP/1.1 GET over the established SOCKS5 tunnel
                     val httpReq = "GET $path HTTP/1.1\r\n" +
                         "Host: $host\r\n" +
                         "User-Agent: HollowTunnelCheck/2.0\r\n" +
@@ -688,50 +662,6 @@ object HollowV2RayCore {
         }
     }
 
-    private fun startMonitor(scope: CoroutineScope, xrayBinPath: String, rootAvailable: Boolean, server: VpnProxyServer?) {
-        monitorJob?.cancel()
-        monitorJob = scope.launch(Dispatchers.IO) {
-            while (isActive && isRunning.get()) {
-                var rtt = verifyTunnelConnectivity(timeoutMs = 2500)
-                if (rtt <= 0 && server != null) rtt = probeLatency(server)
-                if (rtt > 0) {
-                    _liveLatencyMs.value = rtt
-                }
-                queryXrayTrafficStats(xrayBinPath, rootAvailable)
-                delay(5000)
-            }
-        }
-    }
-
-    /** True when the detached root daemon recorded in xray.pid is still alive. */
-    private fun isDaemonAlive(): Boolean {
-        val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
-        val res = MountManager.runAsRoot(
-            "P=$(cat '$dir/xray.pid' 2>/dev/null); [ -n \"${'$'}P\" ] && kill -0 ${'$'}P 2>/dev/null && echo ALIVE",
-            timeoutSeconds = 3
-        )
-        return res.output.contains("ALIVE")
-    }
-
-    /**
-     * Re-attaches to an Xray daemon that outlived the app process (the daemon is detached, so closing / killing
-     * the app no longer tears the VPN down). Must run BEFORE any "safety flush" of iptables on app start.
-     * Returns true when a live daemon was adopted.
-     */
-    suspend fun adoptRunningDaemon(context: Context, scope: CoroutineScope): Boolean = withContext(Dispatchers.IO) {
-        if (isRunning.get()) return@withContext true
-        if (!MountManager.isRootAvailable()) return@withContext false
-        if (!isDaemonAlive() || !(isLocalPortOpen(LOCAL_SOCKS_PORT) || isLocalPortOpen(LOCAL_HTTP_PORT))) {
-            return@withContext false
-        }
-        val bin = XrayConfigGenerator.resolveXrayBinaryPath(context) ?: return@withContext false
-        isRunning.set(true)
-        _isRunningFlow.value = true
-        _isBinaryReadyFlow.value = true
-        startMonitor(scope, bin, true, null)
-        true
-    }
-
     /**
      * Stops the native Xray-core daemon and cleans up background jobs.
      */
@@ -752,10 +682,7 @@ object HollowV2RayCore {
         xrayDaemonJob = null
 
         if (MountManager.isRootAvailable()) {
-            val dir = XrayBinaryDownloader.ROOT_XRAY_DIR
-            MountManager.runAsRoot(
-                "P=$(cat '$dir/xray.pid' 2>/dev/null); [ -n \"${'$'}P\" ] && kill -9 ${'$'}P 2>/dev/null; rm -f '$dir/xray.pid'; killall -9 xray libxray.so 2>/dev/null || true"
-            )
+            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || true")
         }
 
         _liveLatencyMs.value = 0

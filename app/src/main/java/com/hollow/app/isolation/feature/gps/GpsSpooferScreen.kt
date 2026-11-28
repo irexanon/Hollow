@@ -80,11 +80,11 @@ import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
 
-private val AppBgColor = Color(0xFF090909)
-private val CardBgColor = Color(0xFF131313)
-private val CardBorderColor = Color(0xFF212121)
-private val IconBgColor = Color(0xFF212121)
-private val TextMutedColor = Color(0xFF8A8A8A)
+private val AppBgColor = Color(0xFF131314)
+private val CardBgColor = Color(0xFF1E1F20)
+private val CardBorderColor = Color(0xFF2E3033)
+private val IconBgColor = Color(0xFF282A2C)
+private val TextMutedColor = Color(0xFF9AA0A6)
 private val AccentGreen = Color(0xFF26AF6D)
 
 private fun countryCodeToFlagEmoji(countryCode: String): String {
@@ -237,7 +237,7 @@ fun GpsSpooferScreen(
                         shape = RoundedCornerShape(50),
                         colors = ButtonDefaults.buttonColors(
                             containerColor = Color.White,
-                            contentColor = Color(0xFF090909)
+                            contentColor = Color(0xFF131314)
                         ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier.height(36.dp).testTag("btn_add_gps_app")
@@ -372,7 +372,7 @@ fun GpsSpooferScreen(
                             shape = RoundedCornerShape(50),
                             colors = ButtonDefaults.buttonColors(
                                 containerColor = Color.White,
-                                contentColor = Color(0xFF090909)
+                                contentColor = Color(0xFF131314)
                             ),
                             contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
                         ) {
@@ -588,10 +588,10 @@ private fun GpsAppItemRow(
                 checked = appInfo.spoofLocationEnabled,
                 onCheckedChange = onToggle,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF090909),
+                    checkedThumbColor = Color(0xFF131314),
                     checkedTrackColor = Color.White,
                     uncheckedThumbColor = TextMutedColor,
-                    uncheckedTrackColor = Color(0xFF212121),
+                    uncheckedTrackColor = Color(0xFF282A2C),
                     uncheckedBorderColor = Color.Transparent
                 ),
                 modifier = Modifier.testTag("switch_gps_${appInfo.instanceKey}")
@@ -747,7 +747,7 @@ private fun EditAppGpsBottomSheet(
                                 text = city.label,
                                 fontSize = 12.sp,
                                 fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                color = if (isSelected) Color(0xFF090909) else Color.White,
+                                color = if (isSelected) Color(0xFF131314) else Color.White,
                                 fontFamily = JakartaFontFamily
                             )
                         }
@@ -865,7 +865,7 @@ private fun EditAppGpsBottomSheet(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
-                        contentColor = Color(0xFF090909)
+                        contentColor = Color(0xFF131314)
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                     modifier = Modifier.weight(1f).testTag("btn_save_gps_dialog")
@@ -979,10 +979,10 @@ private fun SolidGpsToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF090909),
+                    checkedThumbColor = Color(0xFF131314),
                     checkedTrackColor = Color.White,
                     uncheckedThumbColor = TextMutedColor,
-                    uncheckedTrackColor = Color(0xFF212121),
+                    uncheckedTrackColor = Color(0xFF282A2C),
                     uncheckedBorderColor = Color.Transparent
                 )
             )
@@ -1150,7 +1150,7 @@ private fun QuickTeleportGlobalBottomSheet(
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF090909),
+                                    tint = Color(0xFF131314),
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1196,7 +1196,7 @@ private fun QuickTeleportGlobalBottomSheet(
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
                         containerColor = Color.White,
-                        contentColor = Color(0xFF090909)
+                        contentColor = Color(0xFF131314)
                     ),
                     contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
                     modifier = Modifier.weight(1f)

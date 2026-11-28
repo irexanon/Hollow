@@ -26,6 +26,7 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
+import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -64,10 +65,12 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hollow.app.isolation.feature.about.AboutScreen
 import com.hollow.app.isolation.feature.apphider.AppHiderScreen
 import com.hollow.app.isolation.feature.audit.AuditLogsScreen
 import com.hollow.app.isolation.feature.dashboard.DashboardScreen
 import com.hollow.app.isolation.feature.devicespoofer.DeviceSpooferScreen
+import com.hollow.app.isolation.feature.onboarding.GettingStartedScreen
 import com.hollow.app.isolation.feature.settings.SettingsScreen
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
 import com.hollow.app.isolation.feature.terminal.MountTerminalScreen
@@ -85,7 +88,9 @@ enum class NavDestination(val label: String) {
     AUDIT("Logs"),
     SETTINGS("Settings"),
     MOUNTS("System"),
-    VPN_PROXY("VPN & Proxy")
+    VPN_PROXY("VPN & Proxy"),
+    GETTING_STARTED("Getting Started"),
+    ABOUT("About HollowX")
 }
 
 class MainActivity : ComponentActivity() {
@@ -148,8 +153,37 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
         return
     }
 
+    // Show first-launch Getting Started, Permissions & Guidelines screen until completed or skipped
+    if (!settings.hasCompletedOnboarding) {
+        Scaffold(
+            modifier = Modifier.fillMaxSize(),
+            containerColor = scheme.background,
+            snackbarHost = { SnackbarHost(snackbarHostState) }
+        ) { onboardingPadding ->
+            Box(
+                modifier = Modifier
+                    .fillMaxSize()
+                    .padding(onboardingPadding)
+            ) {
+                GettingStartedScreen(
+                    viewModel = viewModel,
+                    isOnboardingMode = true,
+                    onCompleteOnboarding = {
+                        viewModel.completeOnboarding()
+                        currentScreen = NavDestination.DASHBOARD
+                    }
+                )
+            }
+        }
+        return
+    }
+
     BackHandler(enabled = currentScreen != NavDestination.DASHBOARD) {
-        currentScreen = NavDestination.DASHBOARD
+        currentScreen = if (currentScreen == NavDestination.ABOUT) {
+            NavDestination.SETTINGS
+        } else {
+            NavDestination.DASHBOARD
+        }
     }
 
     Scaffold(
@@ -200,11 +234,11 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                         )
                                         Spacer(modifier = Modifier.width(12.dp))
                                         Text(
-                                            text = "Hollow",
+                                            text = "HollowX",
                                             fontSize = 22.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = JakartaFontFamily,
-                                            color = Color.White
+                                            color = scheme.onBackground
                                         )
                                     }
                                 } else {
@@ -220,13 +254,24 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                             actions = {
                                 if (screen == NavDestination.DASHBOARD) {
                                     IconButton(
+                                        onClick = { currentScreen = NavDestination.GETTING_STARTED },
+                                        modifier = Modifier.testTag("top_bar_guide_button")
+                                    ) {
+                                        Icon(
+                                            imageVector = Icons.Default.HelpOutline,
+                                            contentDescription = "Getting Started & Guide",
+                                            tint = scheme.onBackground,
+                                            modifier = Modifier.size(23.dp)
+                                        )
+                                    }
+                                    IconButton(
                                         onClick = { currentScreen = NavDestination.SETTINGS },
                                         modifier = Modifier.testTag("top_bar_settings_button")
                                     ) {
                                         Icon(
                                             imageVector = Icons.Default.Settings,
                                             contentDescription = "Settings",
-                                            tint = Color.White,
+                                            tint = scheme.onBackground,
                                             modifier = Modifier.size(24.dp)
                                         )
                                     }
@@ -269,7 +314,22 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                             NavDestination.SETTINGS -> SettingsScreen(
                                 viewModel = viewModel,
                                 onBack = { currentScreen = NavDestination.DASHBOARD },
-                                onOpenDiagnostics = { currentScreen = NavDestination.MOUNTS }
+                                onOpenDiagnostics = { currentScreen = NavDestination.MOUNTS },
+                                onOpenGettingStarted = { currentScreen = NavDestination.GETTING_STARTED },
+                                onOpenAbout = { currentScreen = NavDestination.ABOUT }
+                            )
+                            NavDestination.GETTING_STARTED -> GettingStartedScreen(
+                                viewModel = viewModel,
+                                isOnboardingMode = false,
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
+                            NavDestination.ABOUT -> AboutScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = NavDestination.SETTINGS },
+                                onOpenUpdater = {
+                                    currentScreen = NavDestination.SETTINGS
+                                    viewModel.checkGithubAppUpdate()
+                                }
                             )
                         }
                     }
@@ -317,7 +377,7 @@ private fun HollowPinLockScreen(
         Spacer(modifier = Modifier.height(20.dp))
 
         Text(
-            text = "Hollow Locked",
+            text = "HollowX Locked",
             fontSize = 24.sp,
             fontWeight = FontWeight.ExtraBold,
             fontFamily = JakartaFontFamily,
@@ -325,8 +385,8 @@ private fun HollowPinLockScreen(
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
-            text = if (useTextPasswordMode) "Enter your password to unlock Hollow"
-            else "Enter your PIN to unlock Hollow",
+            text = if (useTextPasswordMode) "Enter your password to unlock HollowX"
+            else "Enter your PIN to unlock HollowX",
             fontSize = 13.sp,
             color = scheme.onSurfaceVariant,
             fontFamily = JakartaFontFamily,

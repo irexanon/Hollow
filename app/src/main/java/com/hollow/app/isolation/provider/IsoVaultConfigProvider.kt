@@ -107,6 +107,10 @@ class IsoVaultConfigProvider : ContentProvider() {
                 "systemUiTriggerEnabled",
                 prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
             )
+            result.putString(
+                "customDialerCode",
+                prefs.getString(IsolationRuleManager.KEY_CUSTOM_DIALER_CODE, "") ?: ""
+            )
             result.putBoolean(
                 "hideWorkProfileInLauncher",
                 prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)

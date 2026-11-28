@@ -175,6 +175,7 @@ object IsolationRuleManager {
     const val KEY_STEALTH_TABLE = "global_stealth_table_v1"
     const val KEY_IDENTITY_TABLE = "global_identity_table_v1"
     const val KEY_SYSTEMUI_TRIGGER = "systemui_trigger_enabled"
+    const val KEY_CUSTOM_DIALER_CODE = "custom_dialer_code"
     const val KEY_HIDE_WORK_PROFILE_TAB = "hide_work_profile_in_launcher"
     const val KEY_REMOVE_WORK_BADGE = "remove_work_profile_badge"
     const val KEY_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
@@ -182,10 +183,13 @@ object IsolationRuleManager {
     const val KEY_CLONED_USER_IDS = "detected_cloned_user_ids"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
-    fun publishSystemUiTrigger(enabled: Boolean) {
+    fun publishSystemUiTrigger(enabled: Boolean, customDialerCode: String = "") {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
-            getReadableSharedPrefs(app).edit().putBoolean(KEY_SYSTEMUI_TRIGGER, enabled).commit()
+            getReadableSharedPrefs(app).edit()
+                .putBoolean(KEY_SYSTEMUI_TRIGGER, enabled)
+                .putString(KEY_CUSTOM_DIALER_CODE, customDialerCode.filter { it.isDigit() })
+                .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
         }
@@ -551,6 +555,7 @@ object IsolationRuleManager {
                 .putString(KEY_STEALTH_TABLE, serialized)
                 .putString(KEY_IDENTITY_TABLE, serializedIdentity)
                 .putBoolean(KEY_SYSTEMUI_TRIGGER, settings.systemUiTriggerEnabled)
+                .putString(KEY_CUSTOM_DIALER_CODE, settings.customDialerCode.filter { it.isDigit() })
                 .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, settings.hideWorkProfileInLauncher)
                 .putBoolean(KEY_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
                 .putBoolean(KEY_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)

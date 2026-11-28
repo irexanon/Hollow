@@ -377,8 +377,9 @@ fun LsposedStatusBanner(
         label = "ring_spin_deg"
     )
 
-    val cardBgColor = Color(0xFF131313)
-    val cardBorderColor = Color(0xFF222222)
+    val scheme = MaterialTheme.colorScheme
+    val cardBgColor = scheme.surface
+    val cardBorderColor = scheme.outlineVariant
 
     val (titleLine1, titleLine2) = when {
         isChecking -> Pair("Your Privacy", "Your Rules")
@@ -425,7 +426,7 @@ fun LsposedStatusBanner(
                 }
                 drawPath(
                     path = darkPanelPath,
-                    color = Color(0xFF0D0D0F)
+                    color = scheme.surfaceContainerLow
                 )
 
                 // Subtle diagonal separator highlight
@@ -545,13 +546,13 @@ fun LsposedStatusBanner(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(Color(0xFF1A1A1D))
-                                .border(1.dp, Color(0xFF2C2C30), RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceVariant)
+                                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(14.dp))
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
                                 contentDescription = null,
-                                tint = Color.White,
+                                tint = scheme.onSurface,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -561,9 +562,9 @@ fun LsposedStatusBanner(
 
                     // Status Pill (Working / Inactive) inside the Dot Section
                     Surface(
-                        color = Color(0xFF232325),
+                        color = scheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, Color(0xFF323236)),
+                        border = BorderStroke(1.dp, scheme.outlineVariant),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable { onToggle() }
@@ -573,7 +574,7 @@ fun LsposedStatusBanner(
                             fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             fontFamily = JakartaFontFamily,
-                            color = if (isFullyActive) Color.White else Color(0xFFB0B0B5),
+                            color = if (isFullyActive) scheme.onSurface else scheme.onSurfaceVariant,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                         )
                     }

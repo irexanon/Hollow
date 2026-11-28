@@ -341,6 +341,11 @@ data class VpnProxyServer(
     val network: String = "tcp",
     val path: String = "",
     val hostHeader: String = "",
+    val headerType: String = "none",
+    val alpn: String = "",
+    val allowInsecure: Boolean = false,
+    val authority: String = "",
+    val xhttpMode: String = "",
     val rawOutboundJson: String = "",
     val isCustom: Boolean = false
 ) {

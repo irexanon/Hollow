@@ -1,0 +1,247 @@
+name: Publish Release to Public Repo
+
+on:
+  workflow_dispatch:
+    inputs:
+      target_repo:
+        description: "Target public repo (owner/repo or https://github.com/owner/repo)"
+        required: false
+        default: "iArshman/HollowX"
+        type: string
+      release_tag:
+        description: "Release tag to mirror from this repo (e.g. latest or v1.5.0)"
+        required: true
+        default: "v1.5.0"
+        type: string
+      sync_readme:
+        description: "Also sync README.md (product landing page only) to target repo"
+        required: false
+        default: true
+        type: boolean
+
+permissions:
+  contents: read
+
+jobs:
+  publish-public:
+    name: Mirror Release & README to Public Repo
+    runs-on: ubuntu-latest
+    steps:
+      - name: Checkout README only
+        uses: actions/checkout@v4
+        with:
+          sparse-checkout: |
+            README.md
+          sparse-checkout-cone-mode: false
+
+      - name: Mirror Release to Target Public Repo
+        env:
+          SOURCE_REPO: ${{ github.repository }}
+          SOURCE_TOKEN: ${{ secrets.GITHUB_TOKEN }}
+          PUBLIC_REPO_TOKEN: ${{ secrets.PUBLIC_REPO_TOKEN }}
+          INPUT_TARGET_REPO: ${{ inputs.target_repo }}
+          VAR_TARGET_REPO: ${{ vars.PUBLIC_TARGET_REPO }}
+          INPUT_RELEASE_TAG: ${{ inputs.release_tag }}
+          INPUT_SYNC_README: ${{ inputs.sync_readme }}
+        run: |
+          node << 'EOF'
+          const fs = require("fs");
+
+          const sourceRepo = (process.env.SOURCE_REPO || "").trim();
+          const sourceToken = (process.env.SOURCE_TOKEN || "").trim();
+          const targetToken = (process.env.PUBLIC_REPO_TOKEN || "").trim();
+          const rawTarget = (process.env.INPUT_TARGET_REPO || process.env.VAR_TARGET_REPO || "iArshman/HollowX").trim();
+          const rawTag = (process.env.INPUT_RELEASE_TAG || "v1.5.0").trim();
+          const syncReadme = String(process.env.INPUT_SYNC_README || "true").toLowerCase() === "true";
+
+          if (!targetToken) {
+            console.error("::error::Missing PUBLIC_REPO_TOKEN secret. Add your public GitHub account's PAT under Settings -> Secrets and variables -> Actions -> Repository secrets.");
+            process.exit(1);
+          }
+
+          let targetRepo = rawTarget
+            .replace(/^https?:\/\/github\.com\//i, "")
+            .replace(/\.git$/i, "")
+            .replace(/^\/+|\/+$/g, "");
+
+          if (!/^[^/\s]+\/[^/\s]+$/.test(targetRepo)) {
+            console.error("::error::Invalid target_repo. Provide 'owner/repo' (e.g. iArshman/HollowX).");
+            process.exit(1);
+          }
+
+          async function ghJson(token, method, url, body) {
+            const res = await fetch(url, {
+              method,
+              headers: {
+                Authorization: `Bearer ${token}`,
+                Accept: "application/vnd.github+json",
+                "User-Agent": "hollowx-public-publisher",
+                ...(body ? { "Content-Type": "application/json" } : {})
+              },
+              body: body ? JSON.stringify(body) : undefined
+            });
+            const text = await res.text();
+            if (!res.ok) {
+              throw new Error(`${method} ${url} failed (${res.status}): ${text.slice(0, 300)}`);
+            }
+            return text ? JSON.parse(text) : null;
+          }
+
+          (async () => {
+            // 1. Fetch source release from current private repo
+            const sourceRelUrl = rawTag === "latest"
+              ? `https://api.github.com/repos/${sourceRepo}/releases/latest`
+              : `https://api.github.com/repos/${sourceRepo}/releases/tags/${encodeURIComponent(rawTag)}`;
+            const srcRelease = await ghJson(sourceToken, "GET", sourceRelUrl);
+            const releaseAssets = (srcRelease.assets || []).filter((a) => /\.(apk|sha256)$/i.test(a.name));
+            if (releaseAssets.length === 0) {
+              throw new Error(`No .apk assets found in source release '${srcRelease.tag_name}'.`);
+            }
+            console.log(`Source release: ${srcRelease.tag_name} (${srcRelease.name}) with ${releaseAssets.length} asset(s).`);
+
+            // 2. Verify target repo access & resolve target token owner identity
+            const [targetInfo, targetUser] = await Promise.all([
+              ghJson(targetToken, "GET", `https://api.github.com/repos/${targetRepo}`),
+              ghJson(targetToken, "GET", "https://api.github.com/user")
+            ]);
+            const targetBranch = targetInfo.default_branch || "main";
+            const commitIdentity = {
+              name: targetUser.name || targetUser.login || "iArshman",
+              email: targetUser.email || `${targetUser.id}+${targetUser.login}@users.noreply.github.com`
+            };
+
+            // 3. Optionally sync ONLY README.md (product landing page, with download links rewritten to targetRepo)
+            if (syncReadme && fs.existsSync("README.md")) {
+              let readmeContent = fs.readFileSync("README.md", "utf8");
+              readmeContent = readmeContent.split(sourceRepo).join(targetRepo);
+              let existingSha = undefined;
+              const checkReadme = await fetch(
+                `https://api.github.com/repos/${targetRepo}/contents/README.md`,
+                {
+                  headers: {
+                    Authorization: `Bearer ${targetToken}`,
+                    Accept: "application/vnd.github+json",
+                    "User-Agent": "hollowx-public-publisher"
+                  }
+                }
+              );
+              if (checkReadme.ok) {
+                const existing = await checkReadme.json();
+                existingSha = existing.sha;
+              }
+              await ghJson(targetToken, "PUT", `https://api.github.com/repos/${targetRepo}/contents/README.md`, {
+                message: `docs: update README for ${srcRelease.tag_name}`,
+                content: Buffer.from(readmeContent, "utf8").toString("base64"),
+                ...(existingSha ? { sha: existingSha } : {}),
+                branch: targetBranch,
+                author: commitIdentity,
+                committer: commitIdentity
+              });
+              console.log(`Synced README.md to ${targetRepo} (${targetBranch}) as ${commitIdentity.name}.`);
+            }
+
+            // 4. Create or update matching release in target public repo
+            let targetRelease;
+            const checkRel = await fetch(
+              `https://api.github.com/repos/${targetRepo}/releases/tags/${encodeURIComponent(srcRelease.tag_name)}`,
+              {
+                headers: {
+                  Authorization: `Bearer ${targetToken}`,
+                  Accept: "application/vnd.github+json",
+                  "User-Agent": "hollowx-public-publisher"
+                }
+              }
+            );
+            const cleanBody = (srcRelease.body || "").split(sourceRepo).join(targetRepo);
+            if (checkRel.ok) {
+              const existingRel = await checkRel.json();
+              targetRelease = await ghJson(
+                targetToken,
+                "PATCH",
+                `https://api.github.com/repos/${targetRepo}/releases/${existingRel.id}`,
+                {
+                  name: srcRelease.name || `HollowX ${srcRelease.tag_name}`,
+                  body: cleanBody,
+                  draft: false,
+                  prerelease: Boolean(srcRelease.prerelease)
+                }
+              );
+              console.log(`Updated existing release ${srcRelease.tag_name} on ${targetRepo}.`);
+            } else {
+              targetRelease = await ghJson(
+                targetToken,
+                "POST",
+                `https://api.github.com/repos/${targetRepo}/releases`,
+                {
+                  tag_name: srcRelease.tag_name,
+                  target_commitish: targetBranch,
+                  name: srcRelease.name || `HollowX ${srcRelease.tag_name}`,
+                  body: cleanBody,
+                  draft: false,
+                  prerelease: Boolean(srcRelease.prerelease)
+                }
+              );
+              console.log(`Created release ${srcRelease.tag_name} on ${targetRepo}.`);
+            }
+
+            // 5. Download each APK/SHA256 from source repo and upload to target repo release
+            const uploadBase = targetRelease.upload_url.replace(/\{[^}]*\}/g, "");
+            const uploadedNames = [];
+            for (const asset of releaseAssets) {
+              for (const existingAsset of (targetRelease.assets || [])) {
+                if (existingAsset.name === asset.name) {
+                  await ghJson(
+                    targetToken,
+                    "DELETE",
+                    `https://api.github.com/repos/${targetRepo}/releases/assets/${existingAsset.id}`
+                  );
+                }
+              }
+              const dlRes = await fetch(asset.url, {
+                headers: {
+                  Authorization: `Bearer ${sourceToken}`,
+                  Accept: "application/octet-stream",
+                  "User-Agent": "hollowx-public-publisher"
+                },
+                redirect: "follow"
+              });
+              if (!dlRes.ok) {
+                throw new Error(`Failed downloading asset ${asset.name} (${dlRes.status}).`);
+              }
+              const assetBuffer = Buffer.from(await dlRes.arrayBuffer());
+              const contentType = /\.apk$/i.test(asset.name)
+                ? "application/vnd.android.package-archive"
+                : "text/plain";
+              const upRes = await fetch(`${uploadBase}?name=${encodeURIComponent(asset.name)}`, {
+                method: "POST",
+                headers: {
+                  Authorization: `Bearer ${targetToken}`,
+                  Accept: "application/vnd.github+json",
+                  "Content-Type": contentType,
+                  "User-Agent": "hollowx-public-publisher"
+                },
+                body: assetBuffer
+              });
+              if (!upRes.ok) {
+                throw new Error(`Failed uploading ${asset.name} to ${targetRepo} (${upRes.status}): ${(await upRes.text()).slice(0, 200)}`);
+              }
+              uploadedNames.push(asset.name);
+              console.log(`Uploaded ${asset.name} (${(assetBuffer.length / (1024 * 1024)).toFixed(2)} MB) to ${targetRepo}.`);
+            }
+
+            // 6. Write clean summary
+            if (process.env.GITHUB_STEP_SUMMARY) {
+              const summary = [
+                `### Published Release to \`${targetRepo}\``,
+                `- **Tag:** \`${srcRelease.tag_name}\``,
+                `- **Release URL:** ${targetRelease.html_url}`,
+                `- **Assets Uploaded:** ${uploadedNames.map((n) => `\`${n}\``).join(", ")}`,
+                `- **README Synced:** ${syncReadme ? "Yes" : "No"}`
+              ].join("\n") + "\n";
+              fs.appendFileSync(process.env.GITHUB_STEP_SUMMARY, summary);
+            }
+          })().catch((err) => {
+            console.error("::error::" + (err && err.message ? err.message : String(err)));
+            process.exit(1);
+          });
+          EOF

@@ -154,7 +154,7 @@ fun DashboardScreen(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.88.sp,
-                color = Color(0xFF888888),
+                color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily,
                 modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp)
             )
@@ -244,16 +244,16 @@ fun DashboardScreen(
                 fontSize = 11.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.88.sp,
-                color = Color(0xFF888888),
+                color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily,
                 modifier = Modifier.padding(top = 8.dp, start = 2.dp, bottom = 2.dp)
             )
         }
 
-        // Horizontal Logs Action Card (bg-cardBg #131313, rounded-[1.75rem] 28.dp)
+        // Horizontal Logs Action Card
         item(key = "card_activity_log") {
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+                colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(28.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
@@ -273,12 +273,12 @@ fun DashboardScreen(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(14.dp))
-                            .background(Color(0xFF212121))
+                            .background(scheme.surfaceContainerHigh)
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
                             contentDescription = "Logs",
-                            tint = Color.White,
+                            tint = scheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -289,21 +289,21 @@ fun DashboardScreen(
                                 text = "Logs",
                                 fontSize = 15.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color.White,
+                                color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
-                                    .background(Color(0xFF212121))
+                                    .background(scheme.surfaceContainerHigh)
                                     .padding(horizontal = 8.dp, vertical = 2.dp)
                             ) {
                                 Text(
                                     text = "${recentLogs.size} events",
                                     fontSize = 11.sp,
                                     fontWeight = FontWeight.Medium,
-                                    color = Color(0xFF8A8A8A),
+                                    color = scheme.onSurfaceVariant,
                                     fontFamily = JakartaFontFamily
                                 )
                             }
@@ -312,7 +312,7 @@ fun DashboardScreen(
                         Text(
                             text = if (recentLogs.isEmpty()) "Live security audit trail is clear" else "Tap to inspect intercepted events & timestamps",
                             fontSize = 12.sp,
-                            color = Color(0xFF8A8A8A),
+                            color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             fontFamily = JakartaFontFamily
@@ -322,7 +322,7 @@ fun DashboardScreen(
                     Icon(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = "Open Logs",
-                        tint = Color(0xFF8A8A8A),
+                        tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(16.dp)
                     )
                 }
@@ -389,7 +389,7 @@ private fun LsposedDiagnosticsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
-        containerColor = Color(0xFF131313),
+        containerColor = scheme.surface,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
@@ -429,7 +429,7 @@ private fun LsposedDiagnosticsBottomSheet(
                         fontSize = 17.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily,
-                        color = Color.White
+                        color = scheme.onSurface
                     )
                     Text(
                         text = when {
@@ -447,14 +447,14 @@ private fun LsposedDiagnosticsBottomSheet(
                     Icon(
                         imageVector = Icons.Default.Refresh,
                         contentDescription = "Refresh Diagnostics",
-                        tint = Color(0xFF8A8A8A)
+                        tint = scheme.onSurfaceVariant
                     )
                 }
             }
 
             // Diagnostic Card 1: Root & SU
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(
                     1.dp,
@@ -499,7 +499,7 @@ private fun LsposedDiagnosticsBottomSheet(
                         text = rootStatus,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = scheme.onSurface,
                         fontFamily = JakartaFontFamily
                     )
                     if (!isRootActive) {
@@ -507,7 +507,7 @@ private fun LsposedDiagnosticsBottomSheet(
                         Text(
                             text = "Tap 'Request Root' or enable Superuser for Hollow in Magisk / KernelSU / APatch.",
                             fontSize = 11.5.sp,
-                            color = Color(0xFF8A8A8A),
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                     }
@@ -516,7 +516,7 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 2: LSPosed Module Status
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(
                     1.dp,
@@ -547,7 +547,7 @@ private fun LsposedDiagnosticsBottomSheet(
                         text = hookStatusSummary,
                         fontSize = 13.sp,
                         fontWeight = FontWeight.SemiBold,
-                        color = Color.White,
+                        color = scheme.onSurface,
                         fontFamily = JakartaFontFamily
                     )
                     Spacer(modifier = Modifier.height(3.dp))
@@ -558,7 +558,7 @@ private fun LsposedDiagnosticsBottomSheet(
                             "How to activate: Open LSPosed Manager → Modules → Enable 'Hollow' → Select System Framework & target apps → Reboot."
                         },
                         fontSize = 11.5.sp,
-                        color = Color(0xFF8A8A8A),
+                        color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily
                     )
                 }
@@ -566,7 +566,7 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 3: SELinux & Mounts
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1B1B1B)),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(18.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant.copy(alpha = 0.5f)),
                 modifier = Modifier.fillMaxWidth()
@@ -582,7 +582,7 @@ private fun LsposedDiagnosticsBottomSheet(
                                 text = "SYSTEM NAMESPACES",
                                 fontSize = 11.sp,
                                 fontWeight = FontWeight.Bold,
-                                color = Color(0xFF8A8A8A),
+                                color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.height(4.dp))
@@ -590,7 +590,7 @@ private fun LsposedDiagnosticsBottomSheet(
                                 text = "SELinux: $selinuxStatus • $mountCount Mounts",
                                 fontSize = 13.sp,
                                 fontWeight = FontWeight.SemiBold,
-                                color = Color.White,
+                                color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
                             )
                         }
@@ -622,8 +622,9 @@ private fun BentoModuleTile(
     testTag: String,
     modifier: Modifier = Modifier
 ) {
+    val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF131313)),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(28.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
@@ -648,12 +649,12 @@ private fun BentoModuleTile(
                     modifier = Modifier
                         .size(40.dp)
                         .clip(RoundedCornerShape(16.dp))
-                        .background(Color(0xFF212121))
+                        .background(scheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = scheme.onSurface,
                         modifier = Modifier.size(20.dp)
                     )
                 }
@@ -662,7 +663,7 @@ private fun BentoModuleTile(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
-                        .background(Color(0xFF212121))
+                        .background(scheme.surfaceContainerHigh)
                         .padding(horizontal = 10.dp, vertical = 4.dp)
                 ) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
@@ -670,14 +671,14 @@ private fun BentoModuleTile(
                             text = badgeText,
                             fontSize = 11.5.sp,
                             fontWeight = FontWeight.SemiBold,
-                            color = Color(0xFF8A8A8A),
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = Color(0xFF8A8A8A),
+                            tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(12.dp)
                         )
                     }
@@ -689,7 +690,7 @@ private fun BentoModuleTile(
                     text = title,
                     fontSize = 15.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontFamily = JakartaFontFamily
@@ -698,7 +699,7 @@ private fun BentoModuleTile(
                 Text(
                     text = subtitle,
                     fontSize = 12.sp,
-                    color = Color(0xFF8A8A8A),
+                    color = scheme.onSurfaceVariant,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     fontFamily = JakartaFontFamily

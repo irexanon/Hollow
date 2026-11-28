@@ -63,7 +63,7 @@ fun HollowSplashScreen(
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF0B0F17))
+            .background(Color(0xFF131314))
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -85,11 +85,11 @@ fun HollowSplashScreen(
                 modifier = Modifier
                     .size(80.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF131B2A))
+                    .background(Color(0xFF1E1F20))
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
-                    contentDescription = "Hollow Logo",
+                    contentDescription = "HollowX Logo",
                     tint = Color.Unspecified,
                     modifier = Modifier.size(44.dp)
                 )
@@ -99,7 +99,7 @@ fun HollowSplashScreen(
 
             // App Name
             Text(
-                text = "Hollow",
+                text = "HollowX",
                 fontSize = 26.sp,
                 fontWeight = FontWeight.Bold,
                 fontFamily = JakartaFontFamily,

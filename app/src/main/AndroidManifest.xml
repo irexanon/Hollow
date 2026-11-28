@@ -40,7 +40,7 @@
             android:value="true" />
         <meta-data
             android:name="xposeddescription"
-            android:value="Storage isolation, SystemUI stealth hider, app disguise engine, and encrypted vault for Android" />
+            android:value="HollowX — SystemUI stealth hider, app disguise engine, per-app identity &amp; GPS spoofer, and Xray transparent proxy for Android" />
         <meta-data
             android:name="xposedminversion"
             android:value="93" />
@@ -53,7 +53,7 @@
 
         <!--
             Core MainActivity: Always enabled so LSPosed Manager (MODULE_SETTINGS),
-            Secret Dialer (*#*#465569#*#*), and SystemUI triggers can always open Hollow
+            Custom Secret Dialer (*#*#CODE#*#*), and SystemUI triggers can always open HollowX
             even when the launcher icon is completely hidden or disguised.
         -->
         <activity
@@ -230,9 +230,7 @@
             android:exported="true">
             <intent-filter>
                 <action android:name="android.provider.Telephony.SECRET_CODE" />
-                <data
-                    android:host="465569"
-                    android:scheme="android_secret_code" />
+                <data android:scheme="android_secret_code" />
             </intent-filter>
         </receiver>
 

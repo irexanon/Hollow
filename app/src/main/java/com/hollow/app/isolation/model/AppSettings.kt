@@ -10,6 +10,8 @@ data class AppSettings(
     val darkTheme: Boolean = true,
     /** Material You Dynamic Color on Android 12+. */
     val dynamicColor: Boolean = false,
+    /** Whether the user has completed or dismissed the Getting Started & Permissions screen. */
+    val hasCompletedOnboarding: Boolean = false,
     /** How Hollow itself appears in launchers & SystemUI. */
     val hollowVisibilityMode: LauncherVisibilityMode = LauncherVisibilityMode.VISIBLE,
     /** Custom spoofed launcher name for Hollow when disguised. */
@@ -24,6 +26,8 @@ data class AppSettings(
     val hollowSpoofInSettings: Boolean = true,
     /** Injects a direct stealth entry trigger into SystemUI (Quick Settings Clock/Header long-press). */
     val systemUiTriggerEnabled: Boolean = true,
+    /** User-defined custom dialer code (digits only, dialed as *#*#CODE#*#*). Empty if not set. */
+    val customDialerCode: String = "",
     /** Selected Hollow launcher icon style when Hollow is visible. */
     val hollowIconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
     /** Require a PIN / password to open Hollow. */
@@ -70,6 +74,7 @@ object SettingsStore {
     private const val FILE = "isovault_settings"
     private const val K_DARK = "dark_theme_v2"
     private const val K_DYNAMIC = "dynamic_color"
+    private const val K_ONBOARDING_COMPLETED = "onboarding_completed_v3"
     private const val K_HOLLOW_VISIBILITY = "hollow_visibility_mode"
     private const val K_HOLLOW_NAME = "hollow_custom_name"
     private const val K_HOLLOW_ICON = "hollow_icon_preset"
@@ -77,6 +82,7 @@ object SettingsStore {
     private const val K_HOLLOW_DONOR_PKG = "hollow_donor_pkg"
     private const val K_HOLLOW_SPOOF_SETTINGS = "hollow_spoof_settings"
     private const val K_SYSTEMUI_TRIGGER = "systemui_trigger_enabled"
+    private const val K_CUSTOM_DIALER_CODE = "custom_dialer_code"
     private const val K_HOLLOW_ICON_THEME = "hollow_icon_theme"
     private const val K_PIN_LOCK_ENABLED = "pin_lock_enabled"
     private const val K_APP_PIN_CODE = "app_pin_code"
@@ -138,6 +144,7 @@ object SettingsStore {
         return AppSettings(
             darkTheme = p.getBoolean(K_DARK, true),
             dynamicColor = p.getBoolean(K_DYNAMIC, false),
+            hasCompletedOnboarding = p.getBoolean(K_ONBOARDING_COMPLETED, false),
             hollowVisibilityMode = hollowVis,
             hollowCustomName = p.getString(K_HOLLOW_NAME, "Calculator") ?: "Calculator",
             hollowIconPreset = hollowIcon,
@@ -145,6 +152,7 @@ object SettingsStore {
             hollowCustomIconDonorPkg = p.getString(K_HOLLOW_DONOR_PKG, "") ?: "",
             hollowSpoofInSettings = p.getBoolean(K_HOLLOW_SPOOF_SETTINGS, true),
             systemUiTriggerEnabled = p.getBoolean(K_SYSTEMUI_TRIGGER, true),
+            customDialerCode = p.getString(K_CUSTOM_DIALER_CODE, "")?.filter { it.isDigit() } ?: "",
             hollowIconTheme = iconTheme,
             pinLockEnabled = p.getBoolean(K_PIN_LOCK_ENABLED, false),
             appPinCode = p.getString(K_APP_PIN_CODE, "") ?: "",
@@ -180,6 +188,7 @@ object SettingsStore {
         context.getSharedPreferences(FILE, Context.MODE_PRIVATE).edit()
             .putBoolean(K_DARK, settings.darkTheme)
             .putBoolean(K_DYNAMIC, settings.dynamicColor)
+            .putBoolean(K_ONBOARDING_COMPLETED, settings.hasCompletedOnboarding)
             .putString(K_HOLLOW_VISIBILITY, settings.hollowVisibilityMode.name)
             .putString(K_HOLLOW_NAME, settings.hollowCustomName)
             .putString(K_HOLLOW_ICON, settings.hollowIconPreset.name)
@@ -187,6 +196,7 @@ object SettingsStore {
             .putString(K_HOLLOW_DONOR_PKG, settings.hollowCustomIconDonorPkg)
             .putBoolean(K_HOLLOW_SPOOF_SETTINGS, settings.hollowSpoofInSettings)
             .putBoolean(K_SYSTEMUI_TRIGGER, settings.systemUiTriggerEnabled)
+            .putString(K_CUSTOM_DIALER_CODE, settings.customDialerCode.filter { it.isDigit() })
             .putString(K_HOLLOW_ICON_THEME, settings.hollowIconTheme.name)
             .putBoolean(K_PIN_LOCK_ENABLED, settings.pinLockEnabled)
             .putString(K_APP_PIN_CODE, settings.appPinCode)
@@ -216,7 +226,10 @@ object SettingsStore {
             .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
             .commit()
-        IsolationRuleManager.publishSystemUiTrigger(settings.systemUiTriggerEnabled)
+        IsolationRuleManager.publishSystemUiTrigger(
+            enabled = settings.systemUiTriggerEnabled,
+            customDialerCode = settings.customDialerCode.filter { it.isDigit() }
+        )
         IsolationRuleManager.publishWorkAndLauncherSettings(
             hideWorkTab = settings.hideWorkProfileInLauncher,
             removeWorkBadge = settings.removeWorkProfileBadge,
@@ -252,6 +265,11 @@ object SettingsStore {
                 .put("network", s.network)
                 .put("path", s.path)
                 .put("hostHeader", s.hostHeader)
+                .put("headerType", s.headerType)
+                .put("alpn", s.alpn)
+                .put("allowInsecure", s.allowInsecure)
+                .put("authority", s.authority)
+                .put("xhttpMode", s.xhttpMode)
                 .put("rawOutboundJson", s.rawOutboundJson)
                 .put("isCustom", s.isCustom)
             arr.put(obj)
@@ -297,6 +315,11 @@ object SettingsStore {
                         network = o.optString("network", "tcp"),
                         path = o.optString("path", ""),
                         hostHeader = o.optString("hostHeader", ""),
+                        headerType = o.optString("headerType", "none"),
+                        alpn = o.optString("alpn", ""),
+                        allowInsecure = o.optBoolean("allowInsecure", false),
+                        authority = o.optString("authority", ""),
+                        xhttpMode = o.optString("xhttpMode", ""),
                         rawOutboundJson = o.optString("rawOutboundJson", ""),
                         isCustom = o.optBoolean("isCustom", o.optString("id", "").startsWith("custom_"))
                     )

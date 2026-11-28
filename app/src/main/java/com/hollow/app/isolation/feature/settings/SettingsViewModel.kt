@@ -16,12 +16,13 @@ import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountEntry
 import com.hollow.app.isolation.mount.MountManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
-import com.hollow.app.IsoVaultApp
+import com.hollow.app.isolation.util.GithubReleaseInfo
+import com.hollow.app.isolation.util.GithubReleaseUpdater
+import com.hollow.app.isolation.util.ReleaseUpdateState
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
 import com.hollow.app.isolation.v2ray.PublicFetchState
 import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
-import com.hollow.app.isolation.v2ray.ServerDelayTester
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.isolation.v2ray.XrayConfigGenerator
 import com.hollow.app.isolation.v2ray.XrayIptablesManager
@@ -45,6 +46,7 @@ class SettingsViewModel(
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
     val isLsposedActive: StateFlow<Boolean> = settingsRepository.isLsposedActive
+    val isRootActive: StateFlow<Boolean> = settingsRepository.isRootActive
     val rootStatus: StateFlow<String> = settingsRepository.rootStatus
     val terminalLogs: StateFlow<List<String>> = settingsRepository.terminalLogs
     val systemMounts: StateFlow<List<MountEntry>> = settingsRepository.systemMounts
@@ -85,14 +87,12 @@ class SettingsViewModel(
     private val _isSessionUnlocked = MutableStateFlow(false)
     val isSessionUnlocked: StateFlow<Boolean> = _isSessionUnlocked.asStateFlow()
 
+    private val _releaseUpdateState = MutableStateFlow<ReleaseUpdateState>(ReleaseUpdateState.Idle)
+    val releaseUpdateState: StateFlow<ReleaseUpdateState> = _releaseUpdateState.asStateFlow()
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             HollowV2RayCore.checkBundledBinary(app)
-            // The Xray daemon is detached and survives the app being closed: re-attach to it instead of
-            // flushing iptables (which would silently disconnect a perfectly healthy tunnel).
-            if (HollowV2RayCore.adoptRunningDaemon(app, viewModelScope) && !settings.value.vpnTunnelEnabled) {
-                settingsRepository.updateSettings { it.copy(vpnTunnelEnabled = true) }
-            }
             // Safety recovery: if VPN state was saved as enabled or previous broken rules exist while Xray is not running,
             // flush iptables immediately so device internet is never left blackholed.
             if (!HollowV2RayCore.isRunningFlow.value) {
@@ -149,12 +149,13 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             val fetched = PublicV2RayFetcher.fetchAndPingServers(url)
             if (fetched.isNotEmpty()) {
-                val existing = settings.value.customProxyServers
-                val existingKeys = existing.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" }.toSet()
-                val newOnes = fetched.filterNot { "${it.protocol.name}:${it.host.lowercase()}:${it.port}" in existingKeys }
-                val merged = (fetched + existing.filterNot { old ->
-                    fetched.any { f -> f.host.equals(old.host, true) && f.port == old.port && f.protocol == old.protocol }
-                }).sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+                val userCustom = settings.value.customProxyServers.filter { it.isCustom }
+                val fetchedKeys = fetched.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }.toSet()
+                val keptCustom = userCustom.filterNot {
+                    "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" in fetchedKeys
+                }
+                val merged = (keptCustom + fetched)
+                    .sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
 
                 val fastestId = merged.firstOrNull()?.id ?: settings.value.activeProxyServerId
                 settingsRepository.updateSettings {
@@ -166,7 +167,7 @@ class SettingsViewModel(
                 configRepository.syncStealthRulesToHooks()
                 val best = merged.firstOrNull()
                 val pingLabel = if (best != null && best.latencyMs > 0) " (Fastest: ${best.latencyMs} ms)" else ""
-                settingsRepository.postStatusMessage("Loaded ${fetched.size} working servers$pingLabel")
+                settingsRepository.postStatusMessage("Loaded top ${fetched.size} working servers$pingLabel")
                 withContext(Dispatchers.Main) {
                     onFinished(fetched.size)
                 }
@@ -178,42 +179,22 @@ class SettingsViewModel(
         }
     }
 
-    /**
-     * Real (v2rayNG-style) delay for a single server when the Xray engine is installed,
-     * otherwise falls back to a bare TCP connect time. Returns -1 if the server is dead.
-     */
-    private suspend fun measureServerDelay(srv: VpnProxyServer): Int {
-        val app = IsoVaultApp.instanceOrNull()
-        if (app != null && ServerDelayTester.isAvailable(app)) {
-            return ServerDelayTester.measure(app, listOf(srv))[srv.id] ?: -1
-        }
-        return HollowV2RayCore.probeLatency(srv)
-    }
-
     fun retestAllServerPings() {
         val currentServers = settings.value.customProxyServers
         if (currentServers.isEmpty() || _isPingingServers.value) return
         viewModelScope.launch(Dispatchers.IO) {
             _isPingingServers.value = true
             try {
-                val app = IsoVaultApp.instanceOrNull()
-                val useRealDelay = app != null && ServerDelayTester.isAvailable(app)
-                val updated = if (useRealDelay) {
-                    // v2rayNG-style real delay: HTTPS generate_204 THROUGH each server (not a bare TCP connect).
-                    val delays = ServerDelayTester.measure(app!!, currentServers)
-                    currentServers.map { srv -> srv.copy(latencyMs = delays[srv.id]?.takeIf { it > 0 } ?: 0) }
-                } else {
-                    val semaphore = Semaphore(20)
-                    coroutineScope {
-                        currentServers.map { srv ->
-                            async(Dispatchers.IO) {
-                                semaphore.withPermit {
-                                    val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
-                                    srv.copy(latencyMs = if (rtt > 0) rtt else 0)
-                                }
+                val semaphore = Semaphore(64)
+                val updated = coroutineScope {
+                    currentServers.map { srv ->
+                        async(Dispatchers.IO) {
+                            semaphore.withPermit {
+                                val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
+                                srv.copy(latencyMs = if (rtt > 0) rtt else 0)
                             }
-                        }.awaitAll()
-                    }
+                        }
+                    }.awaitAll()
                 }.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
 
                 val fastest = updated.firstOrNull { it.latencyMs > 0 }
@@ -225,8 +206,8 @@ class SettingsViewModel(
                 }
                 val workingCount = updated.count { it.latencyMs > 0 }
                 settingsRepository.postStatusMessage(
-                    if (workingCount > 0) "${if (useRealDelay) "Real-delay test" else "Ping test"} complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
-                    else "${if (useRealDelay) "Real-delay test" else "Ping test"} finished: No servers responded in time"
+                    if (workingCount > 0) "Ping test complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
+                    else "Ping test finished: No servers responded in time"
                 )
             } finally {
                 _isPingingServers.value = false
@@ -276,7 +257,7 @@ class SettingsViewModel(
                 }
                 configRepository.syncStealthRulesToHooks()
                 val msg = if (surviving.isNotEmpty()) {
-                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} too slow) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
+                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} >${maxPingMs}ms) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
                 } else {
                     "Removed all $totalRemoved dead/slow servers. Tap 'Fetch' to get fresh working proxies."
                 }
@@ -304,7 +285,48 @@ class SettingsViewModel(
                 iconPreset = next.hollowIconPreset,
                 iconTheme = theme
             )
-            settingsRepository.postStatusMessage("Hollow icon updated to ${theme.label}")
+            settingsRepository.postStatusMessage("HollowX icon updated to ${theme.label}")
+        }
+    }
+
+    fun checkGithubAppUpdate() {
+        if (_releaseUpdateState.value is ReleaseUpdateState.Checking ||
+            _releaseUpdateState.value is ReleaseUpdateState.Downloading
+        ) return
+        viewModelScope.launch {
+            _releaseUpdateState.value = ReleaseUpdateState.Checking
+            val res = GithubReleaseUpdater.checkLatestRelease()
+            res.fold(
+                onSuccess = { info ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
+                },
+                onFailure = { err ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Error(
+                        err.message ?: "Unable to check GitHub releases (${GithubReleaseUpdater.PUBLIC_REPO_SLUG})"
+                    )
+                }
+            )
+        }
+    }
+
+    fun downloadAndInstallGithubUpdate(info: GithubReleaseInfo) {
+        if (_releaseUpdateState.value is ReleaseUpdateState.Downloading) return
+        viewModelScope.launch {
+            _releaseUpdateState.value = ReleaseUpdateState.Downloading(info, 0)
+            val res = GithubReleaseUpdater.downloadAndInstallApk(app, info) { pct ->
+                _releaseUpdateState.value = ReleaseUpdateState.Downloading(info, pct)
+            }
+            res.fold(
+                onSuccess = { msg ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
+                    settingsRepository.postStatusMessage(msg)
+                },
+                onFailure = { err ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Error(
+                        err.message ?: "Failed to download APK from GitHub"
+                    )
+                }
+            )
         }
     }
 
@@ -312,6 +334,20 @@ class SettingsViewModel(
         viewModelScope.launch {
             settingsRepository.checkRoot()
         }
+    }
+
+    fun refreshDiagnostics() {
+        viewModelScope.launch {
+            settingsRepository.refreshDiagnostics(forceRefresh = true)
+        }
+    }
+
+    fun completeOnboarding() {
+        settingsRepository.updateSettings { it.copy(hasCompletedOnboarding = true) }
+    }
+
+    fun postNotice(message: String) {
+        settingsRepository.postStatusMessage(message)
     }
 
     fun runRootCheck() {
@@ -336,9 +372,11 @@ class SettingsViewModel(
         systemUiTriggerEnabled: Boolean,
         customIconBase64: String = "",
         customIconDonorPkg: String = "",
-        spoofInSettings: Boolean = true
+        spoofInSettings: Boolean = true,
+        customDialerCode: String = settings.value.customDialerCode
     ) {
         viewModelScope.launch(Dispatchers.IO) {
+            val cleanDialer = customDialerCode.filter { it.isDigit() }
             val next = settingsRepository.updateSettings {
                 it.copy(
                     hollowVisibilityMode = visibilityMode,
@@ -347,7 +385,8 @@ class SettingsViewModel(
                     systemUiTriggerEnabled = systemUiTriggerEnabled,
                     hollowCustomIconBase64 = customIconBase64,
                     hollowCustomIconDonorPkg = customIconDonorPkg,
-                    hollowSpoofInSettings = spoofInSettings
+                    hollowSpoofInSettings = spoofInSettings,
+                    customDialerCode = cleanDialer
                 )
             }
             configRepository.syncStealthRulesToHooksNow()
@@ -362,12 +401,42 @@ class SettingsViewModel(
                 refreshSettings = spoofInSettings
             )
 
+            val dialerHint = if (next.customDialerCode.isNotBlank()) {
+                " or *#*#${next.customDialerCode}#*#*"
+            } else {
+                ""
+            }
             val msg = when (visibilityMode) {
-                LauncherVisibilityMode.HIDDEN -> "Hollow hidden completely • Access via LSPosed or *#*#465569#*#*"
-                LauncherVisibilityMode.DISGUISED -> "Hollow disguised as ${next.hollowCustomName}"
-                LauncherVisibilityMode.VISIBLE -> "Hollow launcher visibility restored"
+                LauncherVisibilityMode.HIDDEN -> "HollowX hidden completely • Access via LSPosed$dialerHint"
+                LauncherVisibilityMode.DISGUISED -> "HollowX disguised as ${next.hollowCustomName}"
+                LauncherVisibilityMode.VISIBLE -> "HollowX launcher visibility restored"
             }
             settingsRepository.postStatusMessage(msg)
+        }
+    }
+
+    fun setCustomDialerCode(code: String) {
+        val clean = code.filter { it.isDigit() }
+        if (clean.length < 3) {
+            settingsRepository.postStatusMessage("Dialer code must be at least 3 digits")
+            return
+        }
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.updateSettings {
+                it.copy(customDialerCode = clean)
+            }
+            configRepository.syncStealthRulesToHooksNow()
+            settingsRepository.postStatusMessage("Dialer code set to *#*#$clean#*#*")
+        }
+    }
+
+    fun clearCustomDialerCode() {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.updateSettings {
+                it.copy(customDialerCode = "")
+            }
+            configRepository.syncStealthRulesToHooksNow()
+            settingsRepository.postStatusMessage("Custom dialer code removed")
         }
     }
 
@@ -381,7 +450,8 @@ class SettingsViewModel(
             systemUiTriggerEnabled = current.systemUiTriggerEnabled,
             customIconBase64 = current.hollowCustomIconBase64,
             customIconDonorPkg = current.hollowCustomIconDonorPkg,
-            spoofInSettings = current.hollowSpoofInSettings
+            spoofInSettings = current.hollowSpoofInSettings,
+            customDialerCode = current.customDialerCode
         )
     }
 
@@ -617,7 +687,7 @@ class SettingsViewModel(
         configRepository.syncStealthRulesToHooks()
         val srv = next.activeServer ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = measureServerDelay(srv)
+            val rtt = HollowV2RayCore.probeLatency(srv)
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
@@ -651,7 +721,7 @@ class SettingsViewModel(
         }
         configRepository.syncStealthRulesToHooks()
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = measureServerDelay(toAdd.first())
+            val rtt = HollowV2RayCore.probeLatency(toAdd.first())
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
