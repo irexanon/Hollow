@@ -10,10 +10,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -24,6 +22,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -54,6 +53,7 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -62,7 +62,6 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -272,25 +271,13 @@ fun VpnProxyScreen(
             item(key = "hero_card") {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(26.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (isConnected) scheme.primary.copy(alpha = 0.5f) else scheme.outlineVariant
-                    ),
+                    shape = RoundedCornerShape(24.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .background(
-                                Brush.verticalGradient(
-                                    listOf(
-                                        if (isConnected) scheme.primary.copy(alpha = 0.12f) else Color.Transparent,
-                                        Color.Transparent
-                                    )
-                                )
-                            )
                             .padding(vertical = 22.dp, horizontal = 20.dp)
                     ) {
                         // Status Badge
@@ -373,23 +360,21 @@ fun VpnProxyScreen(
                                             alpha = pulseAlpha1
                                         }
                                         .clip(CircleShape)
-                                        .border(2.dp, scheme.primary, CircleShape)
-                                        .background(scheme.primary.copy(alpha = 0.16f))
+                                        .background(scheme.primary.copy(alpha = 0.22f))
                                 )
                             }
 
-                            // Outer ambient halo
+                            // Outer ambient tonal ring (solid, no border stroke)
                             Box(
                                 modifier = Modifier
                                     .fillMaxSize()
                                     .clip(CircleShape)
-                                    .border(
-                                        width = if (isConnected || isConnecting) 3.dp else 1.5.dp,
-                                        color = buttonGlowColor,
-                                        shape = CircleShape
-                                    )
                                     .background(
-                                        if (isConnected) scheme.primary.copy(alpha = 0.08f) else Color.Transparent
+                                        when {
+                                            isConnected -> scheme.primary.copy(alpha = 0.14f)
+                                            isConnecting -> StatusWarningAmber.copy(alpha = 0.16f)
+                                            else -> scheme.surfaceContainerLow
+                                        }
                                     )
                             )
 
@@ -532,7 +517,6 @@ fun VpnProxyScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
@@ -639,10 +623,6 @@ fun VpnProxyScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(
-                        1.dp,
-                        if (settings.connectWholeDevice) scheme.primary.copy(alpha = 0.6f) else scheme.outlineVariant
-                    ),
                     modifier = Modifier.fillMaxWidth().testTag("card_connect_whole_device")
                 ) {
                     Row(
@@ -688,7 +668,10 @@ fun VpnProxyScreen(
                             onCheckedChange = { viewModel.toggleConnectWholeDevice(it) },
                             colors = SwitchDefaults.colors(
                                 checkedThumbColor = scheme.onPrimary,
-                                checkedTrackColor = scheme.primary
+                                checkedTrackColor = scheme.primary,
+                                uncheckedThumbColor = scheme.onSurfaceVariant,
+                                uncheckedTrackColor = scheme.surfaceContainerHigh,
+                                uncheckedBorderColor = Color.Transparent
                             ),
                             modifier = Modifier.testTag("switch_connect_whole_device")
                         )
@@ -701,7 +684,6 @@ fun VpnProxyScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
@@ -752,9 +734,13 @@ fun VpnProxyScreen(
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = { showSplitTunnelSheet = true },
                             shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurface
+                            ),
                             contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
                         ) {
                             Text(
@@ -773,7 +759,6 @@ fun VpnProxyScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth().testTag("card_root_tunneling_suite")
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -812,11 +797,6 @@ fun VpnProxyScreen(
                                 color = if (isBinaryReady) Color(0xFF10B981).copy(alpha = 0.16f)
                                 else Color(0xFFF59E0B).copy(alpha = 0.18f),
                                 shape = RoundedCornerShape(50),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (isBinaryReady) Color(0xFF10B981).copy(alpha = 0.6f)
-                                    else Color(0xFFF59E0B).copy(alpha = 0.7f)
-                                ),
                                 modifier = Modifier.clickable {
                                     viewModel.openBinaryDownloadDialog(connectAfter = false)
                                 }
@@ -883,9 +863,12 @@ fun VpnProxyScreen(
                                             maxLines = 1
                                         )
                                     },
+                                    border = null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = scheme.primaryContainer,
-                                        selectedLabelColor = scheme.onPrimaryContainer
+                                        selectedContainerColor = scheme.primary,
+                                        selectedLabelColor = scheme.onPrimary,
+                                        containerColor = scheme.surfaceContainerHigh,
+                                        labelColor = scheme.onSurfaceVariant
                                     ),
                                     shape = RoundedCornerShape(10.dp)
                                 )
@@ -928,12 +911,8 @@ fun VpnProxyScreen(
                             filterModes.forEach { (fKey, label) ->
                                 val isSelected = settings.appFilterMode == fKey
                                 Surface(
-                                    color = if (isSelected) scheme.primaryContainer else scheme.surfaceContainerLow,
+                                    color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
                                     shape = RoundedCornerShape(12.dp),
-                                    border = BorderStroke(
-                                        1.dp,
-                                        if (isSelected) scheme.primary else scheme.outlineVariant
-                                    ),
                                     modifier = Modifier
                                         .weight(1f)
                                         .clip(RoundedCornerShape(12.dp))
@@ -947,7 +926,7 @@ fun VpnProxyScreen(
                                             text = label,
                                             fontSize = 11.5.sp,
                                             fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) scheme.onPrimaryContainer else scheme.onSurface,
+                                            color = if (isSelected) scheme.onPrimary else scheme.onSurface,
                                             fontFamily = JakartaFontFamily,
                                             textAlign = TextAlign.Center,
                                             maxLines = 1,
@@ -1041,7 +1020,7 @@ fun VpnProxyScreen(
                             modifier = Modifier.fillMaxWidth(),
                             horizontalArrangement = Arrangement.spacedBy(8.dp)
                         ) {
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = {
                                     scope.launch {
                                         val output = viewModel.runOemFirewallFix()
@@ -1049,6 +1028,10 @@ fun VpnProxyScreen(
                                         showOemFixDialog = true
                                     }
                                 },
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface
+                                ),
                                 modifier = Modifier.weight(1f),
                                 shape = RoundedCornerShape(12.dp)
                             ) {
@@ -1093,7 +1076,6 @@ fun VpnProxyScreen(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(modifier = Modifier.padding(16.dp)) {
@@ -1623,6 +1605,7 @@ fun VpnProxyScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 12.dp)
             ) {
                 Row(
@@ -1715,6 +1698,7 @@ fun VpnProxyScreen(
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp, vertical = 8.dp)
             ) {
                 Row(
@@ -1859,7 +1843,10 @@ fun VpnProxyScreen(
                                 onCheckedChange = { viewModel.toggleAppVpnProxy(appInfo, it) },
                                 colors = SwitchDefaults.colors(
                                     checkedThumbColor = scheme.onPrimary,
-                                    checkedTrackColor = scheme.primary
+                                    checkedTrackColor = scheme.primary,
+                                    uncheckedThumbColor = scheme.onSurfaceVariant,
+                                    uncheckedTrackColor = scheme.surfaceContainerHigh,
+                                    uncheckedBorderColor = Color.Transparent
                                 ),
                                 modifier = Modifier.scale(0.8f)
                             )
@@ -1922,14 +1909,17 @@ fun VpnProxyScreen(
                         modifier = Modifier.padding(vertical = 2.dp)
                     )
 
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             showImportDialog = false
                             PublicV2RayFetcher.resetState()
                             showFetchDialog = true
                         },
                         shape = RoundedCornerShape(14.dp),
-                        border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.6f)),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("btn_fetch_via_url_in_add_dialog")
@@ -1937,7 +1927,7 @@ fun VpnProxyScreen(
                         Icon(
                             imageVector = Icons.Default.KeyboardArrowDown,
                             contentDescription = null,
-                            tint = scheme.primary,
+                            tint = scheme.onSurface,
                             modifier = Modifier.size(18.dp)
                         )
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1945,7 +1935,7 @@ fun VpnProxyScreen(
                             text = "Fetch via URL (Auto-Fetch & Ping)",
                             fontSize = 12.5.sp,
                             fontWeight = FontWeight.Bold,
-                            color = scheme.primary,
+                            color = scheme.onSurface,
                             fontFamily = JakartaFontFamily
                         )
                     }
@@ -2013,7 +2003,10 @@ private fun VpnOptionRow(
             onCheckedChange = onCheckedChange,
             colors = SwitchDefaults.colors(
                 checkedThumbColor = scheme.onPrimary,
-                checkedTrackColor = scheme.primary
+                checkedTrackColor = scheme.primary,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedTrackColor = scheme.surfaceContainerHigh,
+                uncheckedBorderColor = Color.Transparent
             ),
             modifier = Modifier.scale(0.85f)
         )

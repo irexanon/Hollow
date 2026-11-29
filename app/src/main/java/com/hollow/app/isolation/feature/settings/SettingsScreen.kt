@@ -2,7 +2,6 @@ package com.hollow.app.isolation.feature.settings
 
 import android.content.Intent
 import android.net.Uri
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -40,11 +39,11 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
@@ -389,9 +388,13 @@ fun SettingsScreen(
                                     fontFamily = JakartaFontFamily
                                 )
                             }
-                            OutlinedButton(
+                            FilledTonalButton(
                                 onClick = { viewModel.checkRoot() },
                                 shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = scheme.surfaceContainerHighest,
+                                    contentColor = scheme.onSurface
+                                ),
                                 contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
                             ) {
                                 Text("Verify", fontSize = 12.sp, fontFamily = JakartaFontFamily)
@@ -685,7 +688,6 @@ private fun SolidSettingsToggleCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -762,7 +764,6 @@ private fun SolidSettingsActionCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -899,10 +900,13 @@ private fun DialerCodeSetupDialog(
 
                 if (hasExisting) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = onClearCode,
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("btn_clear_dialer_code")
@@ -1041,7 +1045,7 @@ private fun PinSetupDialog(
 
                 if (isPinCurrentlyEnabled) {
                     Spacer(modifier = Modifier.height(4.dp))
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             if (oldPinInput.trim() != currentPin) {
                                 errorMsg = "Enter your current PIN / password above to turn off lock"
@@ -1050,7 +1054,10 @@ private fun PinSetupDialog(
                             }
                         },
                         shape = RoundedCornerShape(14.dp),
-                        colors = ButtonDefaults.outlinedButtonColors(contentColor = scheme.error),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.errorContainer,
+                            contentColor = scheme.onErrorContainer
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("btn_disable_pin")
@@ -1131,7 +1138,14 @@ fun ToggleRow(
         Switch(
             checked = checked,
             onCheckedChange = onChange,
-            enabled = enabled
+            enabled = enabled,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = scheme.onPrimary,
+                checkedTrackColor = scheme.primary,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedTrackColor = scheme.surfaceContainerHigh,
+                uncheckedBorderColor = Color.Transparent
+            )
         )
     }
 }

@@ -4,7 +4,6 @@ import android.graphics.BitmapFactory
 import android.util.Base64
 import androidx.activity.compose.rememberLauncherForActivityResult
 import androidx.activity.result.contract.ActivityResultContracts
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -19,6 +18,7 @@ import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -67,7 +67,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.RadioButton
@@ -269,12 +268,16 @@ fun AppHiderScreen(
                         )
                     }
                 } else {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             showAllAppsMode = false
                             searchQuery = ""
                         },
                         shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface
+                        ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                         modifier = Modifier.minimumInteractiveComponentSize()
                     ) {
@@ -321,9 +324,12 @@ fun AppHiderScreen(
                         }
                     },
                     shape = RoundedCornerShape(50),
+                    border = null,
                     colors = FilterChipDefaults.filterChipColors(
-                        selectedContainerColor = scheme.primaryContainer,
-                        selectedLabelColor = scheme.onPrimaryContainer
+                        containerColor = scheme.surface,
+                        labelColor = scheme.onSurfaceVariant,
+                        selectedContainerColor = scheme.primary,
+                        selectedLabelColor = scheme.onPrimary
                     ),
                     modifier = Modifier
                         .weight(1f)
@@ -348,9 +354,12 @@ fun AppHiderScreen(
                             }
                         },
                         shape = RoundedCornerShape(50),
+                        border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.primaryContainer,
-                            selectedLabelColor = scheme.onPrimaryContainer
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant,
+                            selectedContainerColor = scheme.primary,
+                            selectedLabelColor = scheme.onPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -376,9 +385,12 @@ fun AppHiderScreen(
                             }
                         },
                         shape = RoundedCornerShape(50),
+                        border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.primaryContainer,
-                            selectedLabelColor = scheme.onPrimaryContainer
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant,
+                            selectedContainerColor = scheme.primary,
+                            selectedLabelColor = scheme.onPrimary
                         ),
                         modifier = Modifier
                             .weight(1f)
@@ -432,7 +444,7 @@ fun AppHiderScreen(
                 shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = scheme.primary,
-                    unfocusedBorderColor = scheme.outlineVariant,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = scheme.surface,
                     unfocusedContainerColor = scheme.surface
                 ),
@@ -461,9 +473,12 @@ fun AppHiderScreen(
                             )
                         },
                         shape = RoundedCornerShape(50),
+                        border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.primaryContainer,
-                            selectedLabelColor = scheme.onPrimaryContainer
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant,
+                            selectedContainerColor = scheme.primary,
+                            selectedLabelColor = scheme.onPrimary
                         )
                     )
                 }
@@ -480,9 +495,12 @@ fun AppHiderScreen(
                             )
                         },
                         shape = RoundedCornerShape(50),
+                        border = null,
                         colors = FilterChipDefaults.filterChipColors(
-                            selectedContainerColor = scheme.primaryContainer,
-                            selectedLabelColor = scheme.onPrimaryContainer
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant,
+                            selectedContainerColor = scheme.primary,
+                            selectedLabelColor = scheme.onPrimary
                         )
                     )
                 }
@@ -520,7 +538,6 @@ fun AppHiderScreen(
                     Card(
                         colors = CardDefaults.cardColors(containerColor = scheme.surface),
                         shape = RoundedCornerShape(20.dp),
-                        border = BorderStroke(1.dp, scheme.outlineVariant),
                         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                         modifier = Modifier
                             .fillMaxWidth()
@@ -642,12 +659,10 @@ private fun StealthAppCard(
             appInfo.hideFromPlayStore
 
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(16.dp),
-        border = BorderStroke(
-            width = 1.dp,
-            color = if (isActive) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant
+        colors = CardDefaults.cardColors(
+            containerColor = if (isActive) scheme.surfaceContainerHigh else scheme.surface
         ),
+        shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -771,9 +786,13 @@ private fun StealthAppCard(
             }
 
             if (isActive) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onLaunch,
                     shape = RoundedCornerShape(50),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = scheme.surface,
+                        contentColor = scheme.primary
+                    ),
                     contentPadding = PaddingValues(horizontal = 10.dp, vertical = 4.dp),
                     modifier = Modifier
                         .padding(end = 6.dp)
@@ -900,6 +919,7 @@ private fun AppStealthConfigDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -996,12 +1016,10 @@ private fun AppStealthConfigDialog(
             LauncherVisibilityMode.entries.forEach { option ->
                 val isSelected = mode == option
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) Color.White else Color(0xFF282A2C)
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) Color(0xFF282A2C) else Color(0xFF1E1F20)
                     ),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
@@ -1076,7 +1094,6 @@ private fun AppStealthConfigDialog(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, Color(0xFF282A2C)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1100,7 +1117,7 @@ private fun AppStealthConfigDialog(
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color(0xFF333538),
+                                unfocusedBorderColor = Color.Transparent,
                                 focusedContainerColor = Color(0xFF242528),
                                 unfocusedContainerColor = Color(0xFF242528),
                                 focusedTextColor = Color.White,
@@ -1170,7 +1187,6 @@ private fun AppStealthConfigDialog(
                             Surface(
                                 color = Color(0xFF242528),
                                 shape = RoundedCornerShape(12.dp),
-                                border = BorderStroke(1.dp, Color(0xFF333333)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
@@ -1209,7 +1225,6 @@ private fun AppStealthConfigDialog(
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = Color(0xFF242528)),
                                 shape = RoundedCornerShape(14.dp),
-                                border = BorderStroke(1.dp, Color(0xFF333538)),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Column(modifier = Modifier.padding(10.dp)) {
@@ -1221,7 +1236,7 @@ private fun AppStealthConfigDialog(
                                         shape = RoundedCornerShape(50),
                                         colors = OutlinedTextFieldDefaults.colors(
                                             focusedBorderColor = Color.White,
-                                            unfocusedBorderColor = Color(0xFF333333),
+                                            unfocusedBorderColor = Color.Transparent,
                                             focusedContainerColor = Color(0xFF1A1B1E),
                                             unfocusedContainerColor = Color(0xFF1A1B1E),
                                             focusedTextColor = Color.White,
@@ -1361,10 +1376,13 @@ private fun AppStealthConfigDialog(
                     .padding(top = 6.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, Color(0xFF333538)),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFF282A2C),
+                        contentColor = Color.White
+                    ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
                 ) {
                     Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
@@ -1409,7 +1427,6 @@ private fun SolidStealthToggleCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, Color(0xFF282A2C)),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
@@ -1460,7 +1477,7 @@ private fun SolidStealthToggleCard(
                     checkedTrackColor = Color.White,
                     uncheckedThumbColor = Color.White,
                     uncheckedTrackColor = Color(0xFF282A2C),
-                    uncheckedBorderColor = Color(0xFF333333)
+                    uncheckedBorderColor = Color.Transparent
                 )
             )
         }
@@ -1525,6 +1542,7 @@ internal fun HollowSelfStealthDialog(
         Column(
             modifier = Modifier
                 .fillMaxWidth()
+                .navigationBarsPadding()
                 .padding(horizontal = 18.dp)
                 .verticalScroll(rememberScrollState()),
             verticalArrangement = Arrangement.spacedBy(14.dp)
@@ -1599,7 +1617,6 @@ internal fun HollowSelfStealthDialog(
             Card(
                 colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, Color(0xFF282A2C)),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -1656,7 +1673,7 @@ internal fun HollowSelfStealthDialog(
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
                             focusedBorderColor = Color.White,
-                            unfocusedBorderColor = Color(0xFF333538),
+                            unfocusedBorderColor = Color.Transparent,
                             focusedContainerColor = Color(0xFF242528),
                             unfocusedContainerColor = Color(0xFF242528),
                             focusedTextColor = Color.White,
@@ -1680,12 +1697,10 @@ internal fun HollowSelfStealthDialog(
             LauncherVisibilityMode.entries.forEach { option ->
                 val isSelected = mode == option
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
-                    shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) Color.White else Color(0xFF282A2C)
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) Color(0xFF282A2C) else Color(0xFF1E1F20)
                     ),
+                    shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(20.dp))
@@ -1760,7 +1775,6 @@ internal fun HollowSelfStealthDialog(
                 Card(
                     colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
                     shape = RoundedCornerShape(20.dp),
-                    border = BorderStroke(1.dp, Color(0xFF282A2C)),
                     modifier = Modifier.fillMaxWidth()
                 ) {
                     Column(
@@ -1784,7 +1798,7 @@ internal fun HollowSelfStealthDialog(
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
                                 focusedBorderColor = Color.White,
-                                unfocusedBorderColor = Color(0xFF333538),
+                                unfocusedBorderColor = Color.Transparent,
                                 focusedContainerColor = Color(0xFF242528),
                                 unfocusedContainerColor = Color(0xFF242528),
                                 focusedTextColor = Color.White,
@@ -1839,10 +1853,13 @@ internal fun HollowSelfStealthDialog(
                     .padding(top = 6.dp, bottom = 28.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, Color(0xFF333538)),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = Color(0xFF282A2C),
+                        contentColor = Color.White
+                    ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
                 ) {
                     Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
@@ -1914,7 +1931,6 @@ private fun OxygenOsWorkStealthCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1991,6 +2007,13 @@ private fun OxygenOsWorkStealthCard(
                     Switch(
                         checked = removeWorkBadge,
                         onCheckedChange = onToggleRemoveWorkBadge,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = scheme.onPrimary,
+                            checkedTrackColor = scheme.primary,
+                            uncheckedThumbColor = scheme.onSurfaceVariant,
+                            uncheckedTrackColor = scheme.surfaceContainerHigh,
+                            uncheckedBorderColor = Color.Transparent
+                        ),
                         modifier = Modifier.testTag("switch_remove_work_badge")
                     )
                 }
@@ -2015,6 +2038,13 @@ private fun OxygenOsWorkStealthCard(
                     Switch(
                         checked = hideWorkTab,
                         onCheckedChange = onToggleHideWorkTab,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = scheme.onPrimary,
+                            checkedTrackColor = scheme.primary,
+                            uncheckedThumbColor = scheme.onSurfaceVariant,
+                            uncheckedTrackColor = scheme.surfaceContainerHigh,
+                            uncheckedBorderColor = Color.Transparent
+                        ),
                         modifier = Modifier.testTag("switch_hide_work_tab")
                     )
                 }
@@ -2035,7 +2065,6 @@ private fun ClonedAppsStealthCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -2112,6 +2141,13 @@ private fun ClonedAppsStealthCard(
                     Switch(
                         checked = removeClonedBadge,
                         onCheckedChange = onToggleRemoveClonedBadge,
+                        colors = SwitchDefaults.colors(
+                            checkedThumbColor = scheme.onPrimary,
+                            checkedTrackColor = scheme.primary,
+                            uncheckedThumbColor = scheme.onSurfaceVariant,
+                            uncheckedTrackColor = scheme.surfaceContainerHigh,
+                            uncheckedBorderColor = Color.Transparent
+                        ),
                         modifier = Modifier.testTag("switch_remove_cloned_badge")
                     )
                 }

@@ -27,7 +27,6 @@ import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
 import androidx.compose.animation.togetherWith
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
@@ -566,7 +565,6 @@ private fun GettingStartedFeaturesPage(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -627,7 +625,6 @@ private fun GettingStartedFeaturesPage(
             Surface(
                 color = scheme.surface,
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
@@ -814,7 +811,6 @@ private fun PermissionsSimplePage(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -889,7 +885,6 @@ private fun PermissionsSimplePage(
             Surface(
                 color = scheme.surface,
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(

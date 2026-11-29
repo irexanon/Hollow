@@ -27,7 +27,6 @@ import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
 import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.HelpOutline
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material3.Button
@@ -39,6 +38,7 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.SnackbarHost
 import androidx.compose.material3.SnackbarHostState
@@ -180,7 +180,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
     }
 
     BackHandler(enabled = currentScreen != NavDestination.DASHBOARD) {
-        currentScreen = if (currentScreen == NavDestination.ABOUT) {
+        currentScreen = if (currentScreen == NavDestination.ABOUT || currentScreen == NavDestination.GETTING_STARTED) {
             NavDestination.SETTINGS
         } else {
             NavDestination.DASHBOARD
@@ -230,17 +230,6 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                 }
                             },
                             actions = {
-                                IconButton(
-                                    onClick = { currentScreen = NavDestination.GETTING_STARTED },
-                                    modifier = Modifier.testTag("top_bar_guide_button")
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.HelpOutline,
-                                        contentDescription = "Getting Started & Guide",
-                                        tint = scheme.onBackground,
-                                        modifier = Modifier.size(22.dp)
-                                    )
-                                }
                                 IconButton(
                                     onClick = { currentScreen = NavDestination.SETTINGS },
                                     modifier = Modifier.testTag("top_bar_settings_button")
@@ -300,7 +289,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                             NavDestination.GETTING_STARTED -> GettingStartedScreen(
                                 viewModel = viewModel,
                                 isOnboardingMode = false,
-                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                                onBack = { currentScreen = NavDestination.SETTINGS }
                             )
                             NavDestination.ABOUT -> AboutScreen(
                                 onBack = { currentScreen = NavDestination.SETTINGS }
@@ -373,11 +362,17 @@ private fun HollowPinLockScreen(
                     enteredPin = it
                     errorText = null
                 },
-                label = { Text("Password / PIN", fontFamily = JakartaFontFamily) },
+                placeholder = { Text("Password / PIN", color = scheme.onSurfaceVariant, fontFamily = JakartaFontFamily) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
                 keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
                 shape = RoundedCornerShape(16.dp),
+                colors = OutlinedTextFieldDefaults.colors(
+                    focusedBorderColor = scheme.primary,
+                    unfocusedBorderColor = Color.Transparent,
+                    focusedContainerColor = scheme.surface,
+                    unfocusedContainerColor = scheme.surface
+                ),
                 modifier = Modifier.fillMaxWidth()
             )
             if (errorText != null) {

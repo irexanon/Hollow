@@ -14,11 +14,13 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.rememberScrollState
+import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.material.icons.Icons
@@ -28,16 +30,19 @@ import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Restore
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Slider
 import androidx.compose.material3.Switch
+import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -307,9 +312,12 @@ fun ConfigurePrivacyCategorizedScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Top App Header
+        // Top App Header (unified 48dp touch targets & circular solid back button)
         Row(
-            modifier = Modifier.fillMaxWidth(),
+            modifier = Modifier
+                .fillMaxWidth()
+                .heightIn(min = 56.dp)
+                .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
         ) {
@@ -317,17 +325,30 @@ fun ConfigurePrivacyCategorizedScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.weight(1f)
             ) {
-                IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(36.dp).testTag("privacy_back_button")
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() }
+                        .testTag("privacy_back_button")
                 ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = scheme.onBackground,
-                        modifier = Modifier.size(20.dp)
-                    )
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surface)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
                 }
+                Spacer(modifier = Modifier.width(8.dp))
                 val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
                 if (iconBitmap != null) {
                     Image(
@@ -335,7 +356,7 @@ fun ConfigurePrivacyCategorizedScreen(
                         contentDescription = appInfo.appName,
                         modifier = Modifier
                             .size(34.dp)
-                            .clip(RoundedCornerShape(9.dp))
+                            .clip(RoundedCornerShape(10.dp))
                     )
                     Spacer(modifier = Modifier.width(10.dp))
                 }
@@ -365,32 +386,39 @@ fun ConfigurePrivacyCategorizedScreen(
                 }
             }
 
+            Spacer(modifier = Modifier.width(6.dp))
+
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
                     onClick = {
                         viewModel.removeAppIdentitySpoof(appInfo)
                         onBack()
                     },
-                    modifier = Modifier.size(34.dp).testTag("btn_reset_real_hardware")
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_reset_real_hardware")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Restore,
                         contentDescription = "Reset to Original",
                         tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(19.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Button(
                     onClick = saveConfiguration,
                     shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 6.dp),
-                    modifier = Modifier.height(36.dp).testTag("save_privacy_config_btn")
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    modifier = Modifier
+                        .heightIn(min = 38.dp)
+                        .minimumInteractiveComponentSize()
+                        .testTag("save_privacy_config_btn")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Check,
                         contentDescription = null,
-                        modifier = Modifier.size(15.dp)
+                        modifier = Modifier.size(16.dp)
                     )
                     Spacer(modifier = Modifier.width(5.dp))
                     Text(
@@ -460,11 +488,14 @@ fun ConfigurePrivacyCategorizedScreen(
                                     },
                                     label = { Text(preset.label, fontSize = 11.sp, fontFamily = JakartaFontFamily) },
                                     shape = RoundedCornerShape(50),
+                                    border = null,
                                     colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = scheme.surfaceContainerHigh,
-                                        selectedLabelColor = scheme.onSurface
+                                        selectedContainerColor = scheme.primary,
+                                        selectedLabelColor = scheme.onPrimary,
+                                        containerColor = scheme.surface,
+                                        labelColor = scheme.onSurfaceVariant
                                     ),
-                                    modifier = Modifier.height(30.dp)
+                                    modifier = Modifier.heightIn(min = 34.dp)
                                 )
                             }
                         }
@@ -498,7 +529,7 @@ fun ConfigurePrivacyCategorizedScreen(
                         fontFamily = JakartaFontFamily
                     )
                     if (spoofIdsEnabled) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = {
                                 androidId = IsolationRuleManager.generateAndroidId()
                                 imei = IsolationRuleManager.generateLuhnImei()
@@ -507,8 +538,12 @@ fun ConfigurePrivacyCategorizedScreen(
                                 advertisingId = UUID.randomUUID().toString()
                             },
                             shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Casino,
@@ -580,7 +615,7 @@ fun ConfigurePrivacyCategorizedScreen(
                 ) {
                     NativeSectionHeader(title = "NETWORK & WI-FI")
                     if (spoofNetworkEnabled) {
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = {
                                 val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
                                 spoofWifiSsid = names.random()
@@ -592,8 +627,12 @@ fun ConfigurePrivacyCategorizedScreen(
                                 countryIso = countries.random()
                             },
                             shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 10.dp, vertical = 2.dp),
-                            modifier = Modifier.height(28.dp)
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurface
+                            ),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                            modifier = Modifier.heightIn(min = 34.dp)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Casino,
@@ -651,9 +690,12 @@ fun ConfigurePrivacyCategorizedScreen(
                                 selected = isSelected,
                                 onClick = { spoofNetworkType = typeKey },
                                 label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                                border = null,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = scheme.primaryContainer,
-                                    selectedLabelColor = scheme.onPrimaryContainer
+                                    selectedContainerColor = scheme.primary,
+                                    selectedLabelColor = scheme.onPrimary,
+                                    containerColor = scheme.surface,
+                                    labelColor = scheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -737,9 +779,12 @@ fun ConfigurePrivacyCategorizedScreen(
                                 selected = isSelected,
                                 onClick = { spoofWifiLinkSpeed = speedValue },
                                 label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                                border = null,
                                 colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = scheme.primaryContainer,
-                                    selectedLabelColor = scheme.onPrimaryContainer
+                                    selectedContainerColor = scheme.primary,
+                                    selectedLabelColor = scheme.onPrimary,
+                                    containerColor = scheme.surface,
+                                    labelColor = scheme.onSurfaceVariant
                                 )
                             )
                         }
@@ -990,6 +1035,13 @@ internal fun NativeSwitchRow(
         Switch(
             checked = checked,
             onCheckedChange = onCheckedChange,
+            colors = SwitchDefaults.colors(
+                checkedThumbColor = scheme.onPrimary,
+                checkedTrackColor = scheme.primary,
+                uncheckedThumbColor = scheme.onSurfaceVariant,
+                uncheckedTrackColor = scheme.surfaceContainerHigh,
+                uncheckedBorderColor = Color.Transparent
+            ),
             modifier = if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier
         )
     }
@@ -1007,15 +1059,18 @@ private fun NativeInputField(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.surface)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
+            fontSize = 12.5.sp,
             fontWeight = FontWeight.Medium,
             color = scheme.onSurfaceVariant,
             fontFamily = JakartaFontFamily,
-            modifier = Modifier.width(120.dp)
+            modifier = Modifier.width(116.dp)
         )
         BasicTextField(
             value = value,
@@ -1045,17 +1100,20 @@ internal fun NativeIdentifierRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 5.dp)
+            .clip(RoundedCornerShape(14.dp))
+            .background(scheme.surface)
+            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                fontSize = 11.5.sp,
+                fontSize = 11.sp,
                 fontWeight = FontWeight.Medium,
                 color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
@@ -1072,13 +1130,13 @@ internal fun NativeIdentifierRow(
         }
         IconButton(
             onClick = onRandomize,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.minimumInteractiveComponentSize()
         ) {
             Icon(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = "Randomize $label",
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }

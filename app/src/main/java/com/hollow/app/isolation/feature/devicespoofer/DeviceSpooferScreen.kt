@@ -1,7 +1,6 @@
 package com.hollow.app.isolation.feature.devicespoofer
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -31,12 +30,13 @@ import androidx.compose.material.icons.filled.Fingerprint
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material3.Button
+import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Switch
@@ -160,12 +160,16 @@ fun DeviceSpooferScreen(
                         )
                     }
                 } else {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = {
                             showAllAppsMode = false
                             searchQuery = ""
                         },
                         shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface
+                        ),
                         contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
@@ -225,7 +229,7 @@ fun DeviceSpooferScreen(
                 shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = scheme.primary,
-                    unfocusedBorderColor = scheme.outlineVariant,
+                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
                     focusedContainerColor = scheme.surface,
                     unfocusedContainerColor = scheme.surface
                 ),
@@ -367,13 +371,9 @@ private fun SpoofedAppCard(
 
     Card(
         colors = CardDefaults.cardColors(
-            containerColor = if (isSpoofed) scheme.primaryContainer.copy(alpha = 0.2f) else scheme.surface
+            containerColor = if (isSpoofed) scheme.surfaceContainerHigh else scheme.surface
         ),
         shape = RoundedCornerShape(18.dp),
-        border = BorderStroke(
-            1.dp,
-            if (isSpoofed) scheme.primary.copy(alpha = 0.45f) else scheme.outlineVariant
-        ),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -513,7 +513,10 @@ private fun SpoofedAppCard(
                     onCheckedChange = { onToggleSpoof(it) },
                     colors = SwitchDefaults.colors(
                         checkedThumbColor = scheme.onPrimary,
-                        checkedTrackColor = scheme.primary
+                        checkedTrackColor = scheme.primary,
+                        uncheckedThumbColor = scheme.onSurfaceVariant,
+                        uncheckedTrackColor = scheme.surfaceContainerHigh,
+                        uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent
                     ),
                     modifier = Modifier.testTag("switch_spoof_${appInfo.instanceKey}")
                 )

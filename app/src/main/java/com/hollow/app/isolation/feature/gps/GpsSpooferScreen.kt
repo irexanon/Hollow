@@ -1,7 +1,6 @@
 package com.hollow.app.isolation.feature.gps
 
 import androidx.activity.compose.BackHandler
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -44,10 +43,10 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.ExperimentalMaterial3Api
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
@@ -162,12 +161,11 @@ fun GpsSpooferScreen(
             backTestTag = "gps_spoofer_back_button",
             actions = {
                 if (!showAllAppsMode) {
-                    OutlinedButton(
+                    FilledTonalButton(
                         onClick = { showQuickTeleportDialog = true },
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, scheme.outlineVariant),
-                        colors = ButtonDefaults.outlinedButtonColors(
-                            containerColor = scheme.surface,
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurface
                         ),
                         contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
@@ -209,6 +207,33 @@ fun GpsSpooferScreen(
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
+                } else {
+                    FilledTonalButton(
+                        onClick = {
+                            showAllAppsMode = false
+                            searchQuery = ""
+                        },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.filledTonalButtonColors(
+                            containerColor = scheme.surfaceContainerHigh,
+                            contentColor = scheme.onSurface
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_done_gps_select")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
         )
@@ -219,7 +244,6 @@ fun GpsSpooferScreen(
         Card(
             colors = CardDefaults.cardColors(containerColor = scheme.surface),
             shape = RoundedCornerShape(50),
-            border = BorderStroke(1.dp, scheme.outlineVariant),
             modifier = Modifier.fillMaxWidth()
         ) {
             Row(
@@ -396,7 +420,6 @@ private fun GpsAppItemRow(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -662,9 +685,8 @@ private fun EditAppGpsBottomSheet(
                     val isSelected = latitudeText == city.lat.toString() && longitudeText == city.lng.toString()
                     val flag = countryCodeToFlagEmoji(city.code)
                     Surface(
-                        color = if (isSelected) scheme.primary else scheme.surfaceContainerLow,
+                        color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, if (isSelected) scheme.primary else scheme.outlineVariant),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable {
@@ -702,7 +724,6 @@ private fun EditAppGpsBottomSheet(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
@@ -773,10 +794,13 @@ private fun EditAppGpsBottomSheet(
                     .padding(top = 6.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
+                    colors = ButtonDefaults.filledTonalButtonColors(
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface
+                    ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
                 ) {
                     Text(
@@ -837,9 +861,9 @@ private fun SolidGpsInput(
             shape = RoundedCornerShape(14.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = scheme.primary,
-                unfocusedBorderColor = scheme.outlineVariant,
-                focusedContainerColor = scheme.surface,
-                unfocusedContainerColor = scheme.surface,
+                unfocusedBorderColor = Color.Transparent,
+                focusedContainerColor = scheme.surfaceContainerHigh,
+                unfocusedContainerColor = scheme.surfaceContainerHigh,
                 focusedTextColor = scheme.onSurface,
                 unfocusedTextColor = scheme.onSurface
             ),
@@ -860,7 +884,6 @@ private fun SolidGpsToggleCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(20.dp))
@@ -1009,12 +1032,10 @@ private fun QuickTeleportGlobalBottomSheet(
                 val isSelected = selectedCity.label == city.label
                 val flag = countryCodeToFlagEmoji(city.code)
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                    shape = RoundedCornerShape(18.dp),
-                    border = BorderStroke(
-                        width = if (isSelected) 1.5.dp else 1.dp,
-                        color = if (isSelected) scheme.primary else scheme.outlineVariant
+                    colors = CardDefaults.cardColors(
+                        containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
                     ),
+                    shape = RoundedCornerShape(18.dp),
                     modifier = Modifier
                         .fillMaxWidth()
                         .clip(RoundedCornerShape(18.dp))
@@ -1081,11 +1102,10 @@ private fun QuickTeleportGlobalBottomSheet(
                     .padding(top = 6.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
-                OutlinedButton(
+                FilledTonalButton(
                     onClick = onDisableAll,
                     shape = RoundedCornerShape(50),
-                    border = BorderStroke(1.dp, StatusErrorRed.copy(alpha = 0.4f)),
-                    colors = ButtonDefaults.outlinedButtonColors(
+                    colors = ButtonDefaults.filledTonalButtonColors(
                         containerColor = StatusErrorContainer,
                         contentColor = StatusErrorRed
                     ),

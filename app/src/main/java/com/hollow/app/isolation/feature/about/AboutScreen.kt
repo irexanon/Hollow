@@ -1,6 +1,5 @@
 package com.hollow.app.isolation.feature.about
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
@@ -75,7 +74,6 @@ fun AboutScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -107,11 +105,10 @@ fun AboutScreen(
 
                     Surface(
                         color = scheme.surfaceContainerHigh,
-                        shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, scheme.outlineVariant)
+                        shape = RoundedCornerShape(50)
                     ) {
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME} • Phantom Core",
+                            text = "v${BuildConfig.VERSION_NAME} • Material Core",
                             style = MaterialTheme.typography.labelMedium.copy(
                                 fontWeight = FontWeight.Bold,
                                 fontFamily = JetBrainsMonoFontFamily
@@ -138,7 +135,6 @@ fun AboutScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {

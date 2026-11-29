@@ -1,14 +1,15 @@
 package com.hollow.app.isolation.feature.dashboard
 
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
+import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
+import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -20,6 +21,8 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.material3.ButtonDefaults
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Surface
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material.icons.Icons
@@ -46,7 +49,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.Text
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
@@ -163,11 +165,13 @@ fun DashboardScreen(
             HollowSectionLabel(text = "MODULES")
         }
 
-        // Bento Row 1: Hide App & Identity (2 cards side-by-side)
+        // Bento Row 1: Hide App & Identity (2 equal-size cards side-by-side)
         item(key = "bento_row_1") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
             ) {
                 BentoModuleTile(
                     title = "Hide App",
@@ -180,7 +184,9 @@ fun DashboardScreen(
                     icon = Icons.Default.VisibilityOff,
                     onClick = onNavigateToAppHider,
                     testTag = "card_hide_disguise_apps",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 BentoModuleTile(
@@ -194,16 +200,20 @@ fun DashboardScreen(
                     icon = Icons.Default.Fingerprint,
                     onClick = onNavigateToDeviceSpoofer,
                     testTag = "card_device_spoofer",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
 
-        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 cards side-by-side)
+        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 equal-size cards side-by-side)
         item(key = "bento_row_2") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier.fillMaxWidth()
+                modifier = Modifier
+                    .fillMaxWidth()
+                    .height(IntrinsicSize.Max)
             ) {
                 BentoModuleTile(
                     title = "GPS",
@@ -216,7 +226,9 @@ fun DashboardScreen(
                     icon = Icons.Default.GpsFixed,
                     onClick = onNavigateToGpsSpoofer,
                     testTag = "card_gps_spoofer",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
 
                 BentoModuleTile(
@@ -237,7 +249,9 @@ fun DashboardScreen(
                     icon = Icons.Default.Public,
                     onClick = onNavigateToVpnProxy,
                     testTag = "dashboard_vpn_card",
-                    modifier = Modifier.weight(1f)
+                    modifier = Modifier
+                        .weight(1f)
+                        .fillMaxHeight()
                 )
             }
         }
@@ -252,7 +266,6 @@ fun DashboardScreen(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(24.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
@@ -307,8 +320,19 @@ fun DashboardScreen(
                             }
                         }
                         Spacer(modifier = Modifier.height(2.dp))
+                        val latestLog = recentLogs.firstOrNull()
+                        val logPreview = remember(latestLog) {
+                            if (latestLog == null) {
+                                "Live security audit trail is clear"
+                            } else {
+                                val detail = latestLog.details.trim().ifBlank {
+                                    friendlyPathSummary(latestLog.requestedPath)
+                                }
+                                "${latestLog.appName.ifBlank { latestLog.packageName }} • $detail"
+                            }
+                        }
                         Text(
-                            text = if (recentLogs.isEmpty()) "Live security audit trail is clear" else "Tap to inspect intercepted events & timestamps",
+                            text = logPreview,
                             fontSize = 12.sp,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
@@ -455,10 +479,6 @@ private fun LsposedDiagnosticsBottomSheet(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(
-                    1.dp,
-                    (if (isRootActive) StatusActiveGreen else StatusErrorRed).copy(alpha = 0.35f)
-                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -516,10 +536,6 @@ private fun LsposedDiagnosticsBottomSheet(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(
-                    1.dp,
-                    (if (isLsposedActive) StatusActiveGreen else StatusErrorRed).copy(alpha = 0.35f)
-                ),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -560,7 +576,6 @@ private fun LsposedDiagnosticsBottomSheet(
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                 shape = RoundedCornerShape(20.dp),
-                border = BorderStroke(1.dp, scheme.outlineVariant),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(modifier = Modifier.padding(14.dp)) {
@@ -583,12 +598,16 @@ private fun LsposedDiagnosticsBottomSheet(
                             )
                         }
                         Spacer(modifier = Modifier.width(10.dp))
-                        OutlinedButton(
+                        FilledTonalButton(
                             onClick = {
                                 onDismiss()
                                 onOpenMounts()
                             },
                             shape = RoundedCornerShape(50),
+                            colors = ButtonDefaults.filledTonalButtonColors(
+                                containerColor = scheme.surfaceContainerHigh,
+                                contentColor = scheme.onSurface
+                            ),
                             contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
                             modifier = Modifier
                                 .heightIn(min = 36.dp)
@@ -622,10 +641,9 @@ private fun BentoModuleTile(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .heightIn(min = 132.dp)
+            .heightIn(min = 140.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable { onClick() }
             .testTag(testTag)
@@ -633,8 +651,7 @@ private fun BentoModuleTile(
         Column(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
-                .fillMaxWidth()
-                .heightIn(min = 132.dp)
+                .fillMaxSize()
                 .padding(16.dp)
         ) {
             Row(
@@ -659,22 +676,12 @@ private fun BentoModuleTile(
 
                 Surface(
                     color = badgeContainerColor ?: scheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(50),
-                    border = badgeAccentColor?.let { BorderStroke(1.dp, it.copy(alpha = 0.35f)) }
+                    shape = RoundedCornerShape(50)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                     ) {
-                        if (badgeAccentColor != null) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(badgeAccentColor)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                        }
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -706,6 +713,7 @@ private fun BentoModuleTile(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
+                    minLines = 2,
                     maxLines = 2,
                     overflow = TextOverflow.Ellipsis
                 )

@@ -8,10 +8,8 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
-import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
@@ -133,7 +131,6 @@ fun HollowScreenHeader(
                             .size(40.dp)
                             .clip(CircleShape)
                             .background(scheme.surface)
-                            .border(1.dp, scheme.outlineVariant, CircleShape)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
@@ -395,12 +392,12 @@ fun StatusBadge(
 fun AuditActionBadge(action: AuditAction) {
     val scheme = MaterialTheme.colorScheme
     val (color, text) = when (action) {
-        AuditAction.ENCRYPTED -> Pair(scheme.primary, "Saved Privately")
-        AuditAction.REDIRECTED -> Pair(scheme.secondary, "Kept Private")
-        AuditAction.BLOCKED -> Pair(ClaySecondary, "Blocked")
-        AuditAction.SPOOFED_EMPTY -> Pair(scheme.tertiary, "Hidden")
+        AuditAction.ENCRYPTED -> Pair(StatusActiveGreen, "Protected")
+        AuditAction.REDIRECTED -> Pair(StatusWarningAmber, "Routed")
+        AuditAction.BLOCKED -> Pair(StatusErrorRed, "Blocked")
+        AuditAction.SPOOFED_EMPTY -> Pair(com.hollow.app.ui.theme.StatusInfoBlue, "Hidden")
         AuditAction.PERMITTED -> Pair(scheme.onSurfaceVariant, "Allowed")
-        AuditAction.IDENTITY_SPOOFED -> Pair(scheme.tertiary, "Identity Spoofed")
+        AuditAction.IDENTITY_SPOOFED -> Pair(StatusActiveGreen, "Spoofed")
     }
     StatusBadge(text = text, color = color)
 }
@@ -419,7 +416,6 @@ fun CyberStatCard(
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(20.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.testTag(testTag)
     ) {
@@ -498,7 +494,6 @@ fun LsposedStatusBanner(
 
     val scheme = MaterialTheme.colorScheme
     val cardBgColor = scheme.surface
-    val cardBorderColor = scheme.outlineVariant
 
     val (titleLine1, titleLine2) = when {
         isChecking -> Pair("Your Privacy", "Your Rules")
@@ -532,7 +527,6 @@ fun LsposedStatusBanner(
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBgColor),
         shape = RoundedCornerShape(24.dp),
-        border = BorderStroke(1.dp, cardBorderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
@@ -674,8 +668,7 @@ fun LsposedStatusBanner(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(14.dp))
-                                .background(scheme.surfaceVariant)
-                                .border(1.dp, scheme.outlineVariant, RoundedCornerShape(14.dp))
+                                .background(scheme.surfaceContainerHigh)
                         ) {
                             Icon(
                                 imageVector = Icons.Default.Shield,
@@ -692,7 +685,6 @@ fun LsposedStatusBanner(
                     Surface(
                         color = pillBgColor,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, pillTextColor.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable { onToggle() }
@@ -701,13 +693,6 @@ fun LsposedStatusBanner(
                             verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
                         ) {
-                            Box(
-                                modifier = Modifier
-                                    .size(6.dp)
-                                    .clip(CircleShape)
-                                    .background(pillTextColor)
-                            )
-                            Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = pillText,
                                 style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
@@ -732,7 +717,6 @@ fun ProSegmentedTabRow(
     Surface(
         color = scheme.surface,
         shape = RoundedCornerShape(14.dp),
-        border = BorderStroke(1.dp, scheme.outlineVariant),
         modifier = modifier.fillMaxWidth()
     ) {
         Row(

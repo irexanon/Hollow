@@ -11,7 +11,6 @@ import androidx.compose.animation.expandVertically
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.shrinkVertically
-import androidx.compose.foundation.BorderStroke
 import androidx.compose.foundation.ExperimentalFoundationApi
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -61,6 +60,7 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.DropdownMenu
 import androidx.compose.material3.DropdownMenuItem
+import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -68,7 +68,6 @@ import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.OutlinedButton
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.Scaffold
 import androidx.compose.material3.Surface
@@ -577,12 +576,7 @@ fun VpnServersScreen(
                             containerColor = scheme.surface,
                             labelColor = scheme.onSurfaceVariant
                         ),
-                        border = FilterChipDefaults.filterChipBorder(
-                            enabled = true,
-                            selected = isTabSelected,
-                            borderColor = scheme.outlineVariant,
-                            selectedBorderColor = scheme.primary
-                        ),
+                        border = null,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier.testTag("servers_tab_${tab.name.lowercase()}")
                     )
@@ -594,7 +588,6 @@ fun VpnServersScreen(
                 Surface(
                     color = scheme.surfaceContainerHigh,
                     shape = RoundedCornerShape(16.dp),
-                    border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
                         .padding(horizontal = 16.dp, vertical = 4.dp)
@@ -764,6 +757,13 @@ fun VpnServersScreen(
                                 fontFamily = JakartaFontFamily
                             )
                         },
+                        border = null,
+                        colors = FilterChipDefaults.filterChipColors(
+                            selectedContainerColor = scheme.primary,
+                            selectedLabelColor = scheme.onPrimary,
+                            containerColor = scheme.surface,
+                            labelColor = scheme.onSurfaceVariant
+                        ),
                         shape = RoundedCornerShape(50)
                     )
                     listOf(
@@ -787,6 +787,13 @@ fun VpnServersScreen(
                                         fontFamily = JakartaFontFamily
                                     )
                                 },
+                                border = null,
+                                colors = FilterChipDefaults.filterChipColors(
+                                    selectedContainerColor = scheme.primary,
+                                    selectedLabelColor = scheme.onPrimary,
+                                    containerColor = scheme.surface,
+                                    labelColor = scheme.onSurfaceVariant
+                                ),
                                 shape = RoundedCornerShape(50)
                             )
                         }
@@ -814,7 +821,6 @@ fun VpnServersScreen(
                         Card(
                             colors = CardDefaults.cardColors(containerColor = scheme.surface),
                             shape = RoundedCornerShape(24.dp),
-                            border = BorderStroke(1.dp, scheme.outlineVariant),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .padding(top = 12.dp)
@@ -874,9 +880,13 @@ fun VpnServersScreen(
                                             fontFamily = JakartaFontFamily
                                         )
                                     }
-                                    OutlinedButton(
+                                    FilledTonalButton(
                                         onClick = onOpenImportDialog,
                                         shape = RoundedCornerShape(50),
+                                        colors = ButtonDefaults.filledTonalButtonColors(
+                                            containerColor = scheme.surfaceContainerHigh,
+                                            contentColor = scheme.onSurface
+                                        ),
                                         modifier = Modifier.testTag("empty_add_server_button")
                                     ) {
                                         Text(
@@ -913,10 +923,6 @@ fun VpnServersScreen(
                             Surface(
                                 color = if (hasSelected) scheme.surfaceContainerHigh else scheme.surface,
                                 shape = RoundedCornerShape(16.dp),
-                                border = BorderStroke(
-                                    1.dp,
-                                    if (hasSelected) scheme.primary.copy(alpha = 0.6f) else scheme.outlineVariant
-                                ),
                                 modifier = Modifier
                                     .fillMaxWidth()
                                     .clip(RoundedCornerShape(16.dp))
@@ -1356,16 +1362,10 @@ private fun ServerListItemCard(
         isSelected -> scheme.surfaceContainerHigh
         else -> scheme.surface
     }
-    val borderStroke = when {
-        isSelectionMode && isBatchChecked -> BorderStroke(1.5.dp, scheme.primary)
-        isSelected -> BorderStroke(1.5.dp, scheme.primary.copy(alpha = 0.85f))
-        else -> BorderStroke(1.dp, scheme.outlineVariant)
-    }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
         shape = RoundedCornerShape(16.dp),
-        border = borderStroke,
         modifier = Modifier
             .fillMaxWidth()
             .clip(RoundedCornerShape(16.dp))
@@ -1384,8 +1384,7 @@ private fun ServerListItemCard(
             if (isSelectionMode) {
                 Surface(
                     shape = CircleShape,
-                    color = if (isBatchChecked) scheme.primary else Color.Transparent,
-                    border = BorderStroke(1.5.dp, if (isBatchChecked) scheme.primary else scheme.onSurfaceVariant),
+                    color = if (isBatchChecked) scheme.primary else scheme.surfaceContainerHighest,
                     modifier = Modifier
                         .padding(end = 12.dp)
                         .size(20.dp)
@@ -1424,15 +1423,14 @@ private fun ServerListItemCard(
                     if (isSelected) {
                         Surface(
                             shape = RoundedCornerShape(50),
-                            color = scheme.primary.copy(alpha = 0.14f),
-                            border = BorderStroke(1.dp, scheme.primary.copy(alpha = 0.55f))
+                            color = scheme.primary
                         ) {
                             Text(
                                 text = "ACTIVE",
                                 fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.6.sp,
-                                color = scheme.primary,
+                                color = scheme.onPrimary,
                                 fontFamily = JakartaFontFamily,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                             )
