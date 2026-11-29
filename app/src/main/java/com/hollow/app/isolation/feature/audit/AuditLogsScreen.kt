@@ -67,10 +67,12 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.isolation.data.entity.AccessAuditLog
 import com.hollow.app.isolation.feature.dashboard.DashboardViewModel
 import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.ui.components.AuditActionBadge
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.util.friendlyPathSummary
 import com.hollow.app.ui.theme.JakartaFontFamily
@@ -123,79 +125,43 @@ fun AuditLogsScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Professional Top Bar
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                if (onBack != null) {
+        HollowScreenHeader(
+            title = "Logs",
+            subtitle = "Real-time security interceptions & privacy shields",
+            onBack = onBack,
+            backTestTag = "audit_back_button",
+            titleBadge = {
+                Box(
+                    modifier = Modifier
+                        .clip(RoundedCornerShape(50))
+                        .background(scheme.primary.copy(alpha = 0.14f))
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
+                ) {
+                    Text(
+                        text = "${auditLogs.size}",
+                        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold),
+                        color = scheme.primary
+                    )
+                }
+            },
+            actions = {
+                if (auditLogs.isNotEmpty()) {
                     IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(36.dp).testTag("audit_back_button")
+                        onClick = { showClearConfirmDialog = true },
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_clear_audit_logs")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = scheme.onBackground
+                            imageVector = Icons.Default.Delete,
+                            contentDescription = "Clear History",
+                            tint = scheme.error,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(6.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Row(verticalAlignment = Alignment.CenterVertically) {
-                        Text(
-                            text = "Logs",
-                            fontWeight = FontWeight.Bold,
-                            fontSize = 20.sp,
-                            fontFamily = JakartaFontFamily,
-                            color = scheme.onBackground
-                        )
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(scheme.primary.copy(alpha = 0.14f))
-                                .padding(horizontal = 8.dp, vertical = 2.dp)
-                        ) {
-                            Text(
-                                text = "${auditLogs.size}",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.primary,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                    }
-                    Text(
-                        text = "Real-time security interceptions & privacy shields",
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
-                    )
                 }
             }
-
-            if (auditLogs.isNotEmpty()) {
-                IconButton(
-                    onClick = { showClearConfirmDialog = true },
-                    modifier = Modifier.size(36.dp).testTag("btn_clear_audit_logs")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Delete,
-                        contentDescription = "Clear History",
-                        tint = scheme.error,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        }
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 

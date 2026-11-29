@@ -48,17 +48,20 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.ProSegmentedTabRow
 import com.hollow.app.isolation.ui.components.StatusBadge
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
-import com.hollow.app.ui.theme.FrauncesFontFamily
 import com.hollow.app.ui.theme.JakartaFontFamily
 import com.hollow.app.ui.theme.JetBrainsMonoFontFamily
+import com.hollow.app.ui.theme.StatusActiveGreen
+import com.hollow.app.ui.theme.StatusWarningAmber
 
 @Composable
 fun MountTerminalScreen(
-    viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory)
+    viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
+    onBack: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
     val terminalLogs by viewModel.terminalLogs.collectAsState()
@@ -81,35 +84,22 @@ fun MountTerminalScreen(
             .padding(horizontal = 16.dp)
             .testTag("mount_terminal_screen")
     ) {
-        Spacer(modifier = Modifier.height(6.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Column {
-                Text(
-                    text = "System & Mount Terminal",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 22.sp,
-                    fontFamily = FrauncesFontFamily,
-                    color = scheme.onBackground
-                )
-                Text(
-                    text = "Namespace diagnostics & active system mounts",
-                    fontSize = 12.sp,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily
+        HollowScreenHeader(
+            title = "System & Mounts",
+            subtitle = "Namespace diagnostics & active mounts",
+            onBack = onBack,
+            backTestTag = "top_bar_back_button",
+            actions = {
+                StatusBadge(
+                    text = if (isLsposedActive) "Hooked" else "Standby",
+                    color = if (isLsposedActive) StatusActiveGreen else StatusWarningAmber
                 )
             }
-            StatusBadge(
-                text = if (isLsposedActive) "Hooked" else "Standby",
-                color = if (isLsposedActive) scheme.primary else scheme.tertiary
-            )
-        }
+        )
 
-        Spacer(modifier = Modifier.height(12.dp))
+        Spacer(modifier = Modifier.height(10.dp))
 
         ProSegmentedTabRow(
             options = listOf(

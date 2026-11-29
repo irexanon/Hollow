@@ -244,7 +244,7 @@ fun VpnServersScreen(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(start = 10.dp, end = 12.dp, top = 12.dp, bottom = 6.dp)
+                    .padding(start = 8.dp, end = 8.dp, top = 8.dp, bottom = 4.dp)
             ) {
                 IconButton(
                     onClick = {
@@ -256,14 +256,14 @@ fun VpnServersScreen(
                         }
                     },
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("servers_back_button")
                 ) {
                     Icon(
                         imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                         contentDescription = "Back",
                         tint = scheme.onBackground,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -274,10 +274,8 @@ fun VpnServersScreen(
                 ) {
                     Text(
                         text = "Servers",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.headlineSmall,
                         color = scheme.onBackground,
-                        fontFamily = JakartaFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -289,9 +287,8 @@ fun VpnServersScreen(
                             else ->
                                 "${filteredServers.size} ${if (filteredServers.size == 1) "server" else "servers"} • $totalCountriesCount ${if (totalCountriesCount == 1) "country" else "countries"}"
                         },
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodySmall,
                         color = if (isPingingServers) scheme.primary else scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -302,21 +299,21 @@ fun VpnServersScreen(
                     onClick = onPingAll,
                     enabled = !isPingingServers && allServers.isNotEmpty(),
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("servers_action_ping_all")
                 ) {
                     if (isPingingServers) {
                         CircularProgressIndicator(
                             strokeWidth = 2.dp,
                             color = scheme.primary,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     } else {
                         Icon(
                             imageVector = Icons.Default.Speed,
                             contentDescription = "Test All Server Pings",
                             tint = if (allServers.isNotEmpty()) scheme.onBackground else scheme.onSurfaceVariant.copy(alpha = 0.45f),
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -325,14 +322,14 @@ fun VpnServersScreen(
                 IconButton(
                     onClick = onOpenImportDialog,
                     modifier = Modifier
-                        .size(44.dp)
+                        .size(48.dp)
                         .testTag("servers_action_add_server")
                 ) {
                     Icon(
                         imageVector = Icons.Default.Add,
                         contentDescription = "Add Server",
                         tint = scheme.onBackground,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(21.dp)
                     )
                 }
 
@@ -341,14 +338,14 @@ fun VpnServersScreen(
                     IconButton(
                         onClick = { showHeaderMenu = true },
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(48.dp)
                             .testTag("servers_action_more")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "More Server Options",
                             tint = scheme.onBackground,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
 
@@ -569,7 +566,7 @@ fun VpnServersScreen(
                         label = {
                             Text(
                                 text = "${tab.label}$countSuffix",
-                                fontSize = 12.5.sp,
+                                fontSize = 11.5.sp,
                                 fontWeight = if (isTabSelected) FontWeight.Bold else FontWeight.Medium,
                                 fontFamily = JakartaFontFamily
                             )
@@ -596,29 +593,29 @@ fun VpnServersScreen(
             AnimatedVisibility(visible = isSelectionMode) {
                 Surface(
                     color = scheme.surfaceContainerHigh,
-                    shape = RoundedCornerShape(18.dp),
+                    shape = RoundedCornerShape(16.dp),
                     border = BorderStroke(1.dp, scheme.outlineVariant),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 16.dp, vertical = 6.dp)
+                        .padding(horizontal = 16.dp, vertical = 4.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 14.dp, vertical = 8.dp)
+                            .padding(horizontal = 14.dp, vertical = 6.dp)
                     ) {
                         Text(
                             text = "${selectedBatchIds.size} selected",
-                            fontSize = 13.5.sp,
+                            fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onSurface,
                             fontFamily = JakartaFontFamily
                         )
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
+                            horizontalArrangement = Arrangement.spacedBy(4.dp)
                         ) {
                             TextButton(
                                 onClick = {
@@ -633,7 +630,7 @@ fun VpnServersScreen(
                                 Text(
                                     text = if (selectedBatchIds.containsAll(filteredServers.map { it.id }) && filteredServers.isNotEmpty()) "None" else "All",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 12.5.sp
+                                    fontSize = 11.5.sp
                                 )
                             }
                             TextButton(
@@ -642,7 +639,7 @@ fun VpnServersScreen(
                                     selectedBatchIds = emptySet()
                                 }
                             ) {
-                                Text("Cancel", fontFamily = JakartaFontFamily, fontSize = 12.5.sp)
+                                Text("Cancel", fontFamily = JakartaFontFamily, fontSize = 11.5.sp)
                             }
                             Button(
                                 onClick = {
@@ -657,10 +654,10 @@ fun VpnServersScreen(
                                     containerColor = scheme.error,
                                     contentColor = Color.White
                                 ),
-                                contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 5.dp),
                                 shape = RoundedCornerShape(50)
                             ) {
-                                Text("Delete", fontFamily = JakartaFontFamily, fontSize = 12.5.sp, fontWeight = FontWeight.Bold)
+                                Text("Delete", fontFamily = JakartaFontFamily, fontSize = 11.5.sp, fontWeight = FontWeight.Bold)
                             }
                         }
                     }
@@ -673,10 +670,10 @@ fun VpnServersScreen(
                     (publicFetchState.tested.toFloat() / publicFetchState.total.toFloat()).coerceIn(0f, 1f)
                 } else 0f
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(5.dp),
+                    verticalArrangement = Arrangement.spacedBy(4.dp),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 20.dp, vertical = 6.dp)
+                        .padding(horizontal = 18.dp, vertical = 4.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -684,7 +681,7 @@ fun VpnServersScreen(
                     ) {
                         Text(
                             text = "Verifying ${publicFetchState.tested} / ${publicFetchState.total}",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.Medium,
                             color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
@@ -692,7 +689,7 @@ fun VpnServersScreen(
                         Text(
                             text = "${publicFetchState.workingFound} online" +
                                 if (publicFetchState.bestPingMs > 0) " • ${publicFetchState.bestPingMs} ms" else "",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             fontWeight = FontWeight.SemiBold,
                             color = scheme.primary,
                             fontFamily = FontFamily.Monospace
@@ -704,7 +701,7 @@ fun VpnServersScreen(
                         trackColor = scheme.surfaceContainerHigh,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(4.dp)
+                            .height(3.5.dp)
                             .clip(RoundedCornerShape(50))
                     )
                 }
@@ -718,7 +715,7 @@ fun VpnServersScreen(
                     placeholder = {
                         Text(
                             text = "Search by name, host, country, or protocol...",
-                            fontSize = 13.sp,
+                            fontSize = 12.sp,
                             fontFamily = JakartaFontFamily
                         )
                     },
@@ -845,7 +842,7 @@ fun VpnServersScreen(
                                 Spacer(modifier = Modifier.height(14.dp))
                                 Text(
                                     text = if (allServers.isEmpty()) "No servers yet" else "No matching servers",
-                                    fontSize = 17.sp,
+                                    fontSize = 15.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = scheme.onSurface,
                                     fontFamily = JakartaFontFamily
@@ -857,13 +854,13 @@ fun VpnServersScreen(
                                     } else {
                                         "Try switching tabs, pinging servers, or clearing your search filter."
                                     },
-                                    fontSize = 13.sp,
-                                    lineHeight = 19.sp,
+                                    fontSize = 11.5.sp,
+                                    lineHeight = 16.sp,
                                     color = scheme.onSurfaceVariant,
                                     fontFamily = JakartaFontFamily,
                                     textAlign = TextAlign.Center
                                 )
-                                Spacer(modifier = Modifier.height(18.dp))
+                                Spacer(modifier = Modifier.height(16.dp))
                                 Row(horizontalArrangement = Arrangement.spacedBy(10.dp)) {
                                     Button(
                                         onClick = onOpenFetchDialog,
@@ -872,6 +869,7 @@ fun VpnServersScreen(
                                     ) {
                                         Text(
                                             text = "Fetch URL",
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
                                             fontFamily = JakartaFontFamily
                                         )
@@ -883,6 +881,7 @@ fun VpnServersScreen(
                                     ) {
                                         Text(
                                             text = "Add Server",
+                                            fontSize = 12.sp,
                                             fontWeight = FontWeight.SemiBold,
                                             fontFamily = JakartaFontFamily
                                         )
@@ -892,7 +891,7 @@ fun VpnServersScreen(
                         }
                     }
                 } else if (activeTab == ServerListTab.ALL || activeTab == ServerListTab.LOW_PING) {
-                    // Country-wise collapsible groups (matching HollowVPN UX)
+                    // Country-wise collapsible groups (start collapsed unless user taps or actively searches)
                     items(countryGroups, key = { "country_${it.key}" }) { (countryName, rawCountryList) ->
                         val orderedCountryServers = remember(rawCountryList) {
                             rawCountryList.sortedBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
@@ -902,8 +901,7 @@ fun VpnServersScreen(
                             ?: 0
                         val flag = orderedCountryServers.firstOrNull { it.flagEmoji.isNotBlank() }?.flagEmoji ?: "🌐"
                         val hasSelected = orderedCountryServers.any { activeServer != null && it.id == activeServer.id }
-                        val isExpanded = expandedCountries[countryName]
-                            ?: (isSelectionMode || searchQuery.isNotBlank() || countryGroups.size == 1 || hasSelected)
+                        val isExpanded = expandedCountries[countryName] ?: (searchQuery.isNotBlank())
 
                         val chevronAngle by animateFloatAsState(
                             targetValue = if (isExpanded) 90f else 0f,
@@ -914,14 +912,14 @@ fun VpnServersScreen(
                         Column(modifier = Modifier.fillMaxWidth()) {
                             Surface(
                                 color = if (hasSelected) scheme.surfaceContainerHigh else scheme.surface,
-                                shape = RoundedCornerShape(20.dp),
+                                shape = RoundedCornerShape(16.dp),
                                 border = BorderStroke(
                                     1.dp,
                                     if (hasSelected) scheme.primary.copy(alpha = 0.6f) else scheme.outlineVariant
                                 ),
                                 modifier = Modifier
                                     .fillMaxWidth()
-                                    .clip(RoundedCornerShape(20.dp))
+                                    .clip(RoundedCornerShape(16.dp))
                                     .clickable {
                                         expandedCountries[countryName] = !isExpanded
                                     }
@@ -931,21 +929,21 @@ fun VpnServersScreen(
                                     verticalAlignment = Alignment.CenterVertically,
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(horizontal = 16.dp, vertical = 14.dp)
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
                                 ) {
                                     Text(
                                         text = flag,
-                                        fontSize = 22.sp
+                                        fontSize = 18.sp
                                     )
-                                    Spacer(modifier = Modifier.width(12.dp))
+                                    Spacer(modifier = Modifier.width(10.dp))
                                     Column(modifier = Modifier.weight(1f)) {
                                         Row(
                                             verticalAlignment = Alignment.CenterVertically,
-                                            horizontalArrangement = Arrangement.spacedBy(8.dp)
+                                            horizontalArrangement = Arrangement.spacedBy(6.dp)
                                         ) {
                                             Text(
                                                 text = countryName,
-                                                fontSize = 16.sp,
+                                                fontSize = 13.5.sp,
                                                 fontWeight = FontWeight.Bold,
                                                 color = scheme.onSurface,
                                                 fontFamily = JakartaFontFamily,
@@ -956,7 +954,7 @@ fun VpnServersScreen(
                                             if (hasSelected) {
                                                 Box(
                                                     modifier = Modifier
-                                                        .size(7.dp)
+                                                        .size(6.dp)
                                                         .clip(CircleShape)
                                                         .background(scheme.primary)
                                                 )
@@ -964,7 +962,7 @@ fun VpnServersScreen(
                                         }
                                         Text(
                                             text = "${orderedCountryServers.size} ${if (orderedCountryServers.size == 1) "node" else "nodes"}",
-                                            fontSize = 12.sp,
+                                            fontSize = 10.5.sp,
                                             color = scheme.onSurfaceVariant,
                                             fontFamily = JakartaFontFamily
                                         )
@@ -982,18 +980,18 @@ fun VpnServersScreen(
                                     }
                                     Text(
                                         text = pingLabel,
-                                        fontSize = 12.5.sp,
+                                        fontSize = 11.sp,
                                         fontWeight = FontWeight.SemiBold,
                                         color = pingColor,
                                         fontFamily = FontFamily.Monospace
                                     )
-                                    Spacer(modifier = Modifier.width(8.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Icon(
                                         imageVector = Icons.Default.ChevronRight,
                                         contentDescription = if (isExpanded) "Collapse $countryName" else "Expand $countryName",
                                         tint = scheme.onSurfaceVariant,
                                         modifier = Modifier
-                                            .size(20.dp)
+                                            .size(18.dp)
                                             .rotate(chevronAngle)
                                     )
                                 }
@@ -1005,10 +1003,10 @@ fun VpnServersScreen(
                                 exit = shrinkVertically() + fadeOut()
                             ) {
                                 Column(
-                                    verticalArrangement = Arrangement.spacedBy(8.dp),
+                                    verticalArrangement = Arrangement.spacedBy(7.dp),
                                     modifier = Modifier
                                         .fillMaxWidth()
-                                        .padding(top = 8.dp, start = 8.dp)
+                                        .padding(top = 7.dp, start = 6.dp)
                                 ) {
                                     orderedCountryServers.forEach { server ->
                                         val isSelected = activeServer != null && server.id == activeServer.id
@@ -1063,9 +1061,9 @@ fun VpnServersScreen(
                         item(key = "fastest_section_label") {
                             Text(
                                 text = "TOP ${filteredServers.size} FASTEST",
-                                fontSize = 11.sp,
+                                fontSize = 10.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 1.1.sp,
+                                letterSpacing = 1.sp,
                                 color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily,
                                 modifier = Modifier.padding(horizontal = 4.dp, vertical = 2.dp)
@@ -1125,13 +1123,13 @@ fun VpnServersScreen(
     if (showDeleteAllConfirm) {
         AlertDialog(
             onDismissRequest = { showDeleteAllConfirm = false },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Text(
                     text = "Delete all servers?",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     color = scheme.onSurface,
                     fontFamily = JakartaFontFamily
                 )
@@ -1139,8 +1137,8 @@ fun VpnServersScreen(
             text = {
                 Text(
                     text = "This removes all ${allServers.size} saved servers from HollowX. You can fetch or import them again anytime.",
-                    fontSize = 13.sp,
-                    lineHeight = 19.sp,
+                    fontSize = 12.sp,
+                    lineHeight = 17.sp,
                     color = scheme.onSurfaceVariant,
                     fontFamily = JakartaFontFamily
                 )
@@ -1159,12 +1157,12 @@ fun VpnServersScreen(
                     ),
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Delete All", fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                    Text("Delete All", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showDeleteAllConfirm = false }) {
-                    Text("Cancel", fontFamily = JakartaFontFamily)
+                    Text("Cancel", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                 }
             }
         )
@@ -1174,13 +1172,13 @@ fun VpnServersScreen(
     inspectedServer?.let { server ->
         AlertDialog(
             onDismissRequest = { inspectedServer = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Text(
                     text = resolveServerTitle(server),
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     color = scheme.onSurface,
                     fontFamily = JakartaFontFamily,
                     maxLines = 1,
@@ -1188,7 +1186,7 @@ fun VpnServersScreen(
                 )
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(7.dp)) {
                     ServerMetaLine("Protocol", server.protocol.badge)
                     ServerMetaLine("Address", "${server.host}:${server.port}")
                     ServerMetaLine("Transport", server.network.ifBlank { "tcp" }.uppercase())
@@ -1219,6 +1217,7 @@ fun VpnServersScreen(
                 ) {
                     Text(
                         text = "Use Server",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily
                     )
@@ -1226,7 +1225,7 @@ fun VpnServersScreen(
             },
             dismissButton = {
                 TextButton(onClick = { inspectedServer = null }) {
-                    Text("Close", fontFamily = JakartaFontFamily)
+                    Text("Close", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                 }
             }
         )
@@ -1239,13 +1238,13 @@ fun VpnServersScreen(
 
         AlertDialog(
             onDismissRequest = { jsonEditServer = null },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Text(
                     text = "Inspect / Edit JSON",
                     fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
+                    fontSize = 16.sp,
                     color = scheme.onSurface,
                     fontFamily = JakartaFontFamily
                 )
@@ -1254,7 +1253,7 @@ fun VpnServersScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = resolveServerTitle(server),
-                        fontSize = 12.5.sp,
+                        fontSize = 11.5.sp,
                         fontWeight = FontWeight.SemiBold,
                         color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily,
@@ -1270,20 +1269,20 @@ fun VpnServersScreen(
                         isError = jsonError,
                         textStyle = TextStyle(
                             fontFamily = FontFamily.Monospace,
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             color = scheme.onSurface
                         ),
                         maxLines = 12,
                         shape = RoundedCornerShape(14.dp),
                         modifier = Modifier
                             .fillMaxWidth()
-                            .height(230.dp)
+                            .height(220.dp)
                             .testTag("server_json_editor_field")
                     )
                     if (jsonError) {
                         Text(
                             text = "Invalid Xray JSON object. Ensure \"protocol\" and \"settings\" are valid.",
-                            fontSize = 11.5.sp,
+                            fontSize = 11.sp,
                             color = scheme.error,
                             fontFamily = JakartaFontFamily
                         )
@@ -1302,7 +1301,7 @@ fun VpnServersScreen(
                     },
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Save", fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                    Text("Save", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
                 }
             },
             dismissButton = {
@@ -1314,10 +1313,10 @@ fun VpnServersScreen(
                             onShowMessage("Copied JSON to clipboard")
                         }
                     ) {
-                        Text("Copy", fontFamily = JakartaFontFamily)
+                        Text("Copy", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                     }
                     TextButton(onClick = { jsonEditServer = null }) {
-                        Text("Cancel", fontFamily = JakartaFontFamily)
+                        Text("Cancel", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                     }
                 }
             }
@@ -1365,11 +1364,11 @@ private fun ServerListItemCard(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = containerColor),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(16.dp),
         border = borderStroke,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .clip(RoundedCornerShape(16.dp))
             .combinedClickable(
                 onClick = onSelect,
                 onLongClick = onLongPress
@@ -1380,7 +1379,7 @@ private fun ServerListItemCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(start = 20.dp, end = 8.dp, top = 16.dp, bottom = 16.dp)
+                .padding(start = 14.dp, end = 6.dp, top = 10.dp, bottom = 10.dp)
         ) {
             if (isSelectionMode) {
                 Surface(
@@ -1388,8 +1387,8 @@ private fun ServerListItemCard(
                     color = if (isBatchChecked) scheme.primary else Color.Transparent,
                     border = BorderStroke(1.5.dp, if (isBatchChecked) scheme.primary else scheme.onSurfaceVariant),
                     modifier = Modifier
-                        .padding(end = 14.dp)
-                        .size(22.dp)
+                        .padding(end = 12.dp)
+                        .size(20.dp)
                 ) {
                     if (isBatchChecked) {
                         Box(contentAlignment = Alignment.Center) {
@@ -1397,7 +1396,7 @@ private fun ServerListItemCard(
                                 imageVector = Icons.Default.Check,
                                 contentDescription = "Selected",
                                 tint = scheme.onPrimary,
-                                modifier = Modifier.size(14.dp)
+                                modifier = Modifier.size(13.dp)
                             )
                         }
                     }
@@ -1405,16 +1404,16 @@ private fun ServerListItemCard(
             }
 
             Column(
-                verticalArrangement = Arrangement.spacedBy(4.dp),
+                verticalArrangement = Arrangement.spacedBy(2.dp),
                 modifier = Modifier.weight(1f)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                    horizontalArrangement = Arrangement.spacedBy(6.dp)
                 ) {
                     Text(
                         text = displayTitle,
-                        fontSize = 17.5.sp,
+                        fontSize = 13.5.sp,
                         fontWeight = FontWeight.Bold,
                         color = scheme.onSurface,
                         fontFamily = JakartaFontFamily,
@@ -1430,12 +1429,12 @@ private fun ServerListItemCard(
                         ) {
                             Text(
                                 text = "ACTIVE",
-                                fontSize = 9.5.sp,
+                                fontSize = 8.5.sp,
                                 fontWeight = FontWeight.Bold,
-                                letterSpacing = 0.7.sp,
+                                letterSpacing = 0.6.sp,
                                 color = scheme.primary,
                                 fontFamily = JakartaFontFamily,
-                                modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                                modifier = Modifier.padding(horizontal = 6.dp, vertical = 1.5.dp)
                             )
                         }
                     }
@@ -1443,7 +1442,7 @@ private fun ServerListItemCard(
 
                 Text(
                     text = specSubtitle,
-                    fontSize = 13.sp,
+                    fontSize = 11.sp,
                     color = if (isSelected) scheme.onSurface.copy(alpha = 0.78f) else scheme.onSurfaceVariant,
                     fontFamily = JakartaFontFamily,
                     maxLines = 1,
@@ -1479,7 +1478,7 @@ private fun ServerListItemCard(
 
                 Text(
                     text = bottomLineText,
-                    fontSize = 12.sp,
+                    fontSize = 10.5.sp,
                     color = bottomLineColor,
                     fontFamily = JakartaFontFamily,
                     maxLines = 1,
@@ -1487,15 +1486,15 @@ private fun ServerListItemCard(
                 )
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             if (isTestingThisNode) {
                 CircularProgressIndicator(
                     strokeWidth = 2.dp,
                     color = scheme.primary,
                     modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .size(18.dp)
+                        .padding(horizontal = 6.dp)
+                        .size(16.dp)
                 )
             } else if (isSelected && !isSelectionMode) {
                 Icon(
@@ -1503,8 +1502,8 @@ private fun ServerListItemCard(
                     contentDescription = "Active Server",
                     tint = scheme.primary,
                     modifier = Modifier
-                        .padding(horizontal = 8.dp)
-                        .size(22.dp)
+                        .padding(horizontal = 6.dp)
+                        .size(18.dp)
                         .testTag("server_active_tick_${server.id}")
                 )
             }
@@ -1514,14 +1513,14 @@ private fun ServerListItemCard(
                     IconButton(
                         onClick = { showCardMenu = true },
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(48.dp)
                             .testTag("server_menu_${server.id}")
                     ) {
                         Icon(
                             imageVector = Icons.Default.MoreVert,
                             contentDescription = "Server Actions",
                             tint = if (isSelected) scheme.onSurface else scheme.onSurfaceVariant,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
 
@@ -1536,7 +1535,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = if (isSelected) "Selected" else "Connect / Select",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.onSurface
                                 )
                             },
@@ -1545,7 +1544,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.CheckCircleOutline,
                                     contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1563,7 +1562,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = "Ping this server$pingHint",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.onSurface
                                 )
                             },
@@ -1572,7 +1571,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.Speed,
                                     contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1585,7 +1584,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = "Copy link / config",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.onSurface
                                 )
                             },
@@ -1594,7 +1593,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.ContentCopy,
                                     contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1607,7 +1606,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = "Inspect / Edit JSON",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.onSurface
                                 )
                             },
@@ -1616,7 +1615,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.Description,
                                     contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1629,7 +1628,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = "Server details",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.onSurface
                                 )
                             },
@@ -1638,7 +1637,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.Info,
                                     contentDescription = null,
                                     tint = scheme.onSurfaceVariant,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1652,7 +1651,7 @@ private fun ServerListItemCard(
                                 Text(
                                     text = "Delete server",
                                     fontFamily = JakartaFontFamily,
-                                    fontSize = 14.sp,
+                                    fontSize = 12.5.sp,
                                     color = scheme.error
                                 )
                             },
@@ -1661,7 +1660,7 @@ private fun ServerListItemCard(
                                     imageVector = Icons.Default.Delete,
                                     contentDescription = null,
                                     tint = scheme.error,
-                                    modifier = Modifier.size(18.dp)
+                                    modifier = Modifier.size(17.dp)
                                 )
                             },
                             onClick = {
@@ -1686,14 +1685,14 @@ private fun ServerMetaLine(label: String, value: String) {
     ) {
         Text(
             text = label,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             color = scheme.onSurfaceVariant,
             fontFamily = JakartaFontFamily
         )
         Spacer(modifier = Modifier.width(12.dp))
         Text(
             text = value,
-            fontSize = 12.5.sp,
+            fontSize = 11.5.sp,
             fontWeight = FontWeight.SemiBold,
             color = scheme.onSurface,
             fontFamily = JakartaFontFamily,

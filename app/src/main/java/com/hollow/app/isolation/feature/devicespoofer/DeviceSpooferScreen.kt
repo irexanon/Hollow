@@ -57,9 +57,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
@@ -120,108 +122,69 @@ fun DeviceSpooferScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Top Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                IconButton(
-                    onClick = {
-                        if (showAllAppsMode) {
+        HollowScreenHeader(
+            title = if (showAllAppsMode) "Select Apps" else "Identity",
+            subtitle = if (showAllAppsMode) {
+                "Choose apps to isolate with fake phone model & IDs"
+            } else {
+                "$spoofedAppsCount app${if (spoofedAppsCount == 1) "" else "s"} protected"
+            },
+            onBack = {
+                if (showAllAppsMode) {
+                    showAllAppsMode = false
+                    searchQuery = ""
+                } else {
+                    onBack()
+                }
+            },
+            backTestTag = "device_spoofer_back_button",
+            actions = {
+                if (!showAllAppsMode) {
+                    Button(
+                        onClick = { showAllAppsMode = true },
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_add_spoof_app")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Apps",
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(6.dp))
+                        Text(
+                            text = "Add Apps",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
+                } else {
+                    OutlinedButton(
+                        onClick = {
                             showAllAppsMode = false
                             searchQuery = ""
-                        } else {
-                            onBack()
-                        }
-                    },
-                    modifier = Modifier
-                        .size(36.dp)
-                        .testTag("device_spoofer_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = scheme.onBackground
-                    )
-                }
-                Spacer(modifier = Modifier.width(4.dp))
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (showAllAppsMode) "Select Apps" else "Identity",
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Text(
-                        text = if (showAllAppsMode) {
-                            "Choose apps to isolate with fake phone model & IDs"
-                        } else {
-                            "$spoofedAppsCount app${if (spoofedAppsCount == 1) "" else "s"} protected"
                         },
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
-                    )
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_done_spoof_select")
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
-
-            Spacer(modifier = Modifier.width(8.dp))
-
-            if (!showAllAppsMode) {
-                Button(
-                    onClick = { showAllAppsMode = true },
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("btn_add_spoof_app")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Apps",
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(6.dp))
-                    Text(
-                        text = "Add Apps",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        fontFamily = JakartaFontFamily
-                    )
-                }
-            } else {
-                OutlinedButton(
-                    onClick = {
-                        showAllAppsMode = false
-                        searchQuery = ""
-                    },
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
-                    modifier = Modifier.testTag("btn_done_spoof_select")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Done",
-                        fontSize = 13.sp,
-                        fontFamily = JakartaFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
+        )
 
         Spacer(modifier = Modifier.height(10.dp))
 

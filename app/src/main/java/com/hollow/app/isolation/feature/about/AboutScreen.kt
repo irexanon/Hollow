@@ -42,7 +42,8 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import com.hollow.app.BuildConfig
 import com.hollow.app.isolation.ui.components.HollowDynamicEmblem
-import com.hollow.app.ui.theme.JakartaFontFamily
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
+import com.hollow.app.ui.theme.JetBrainsMonoFontFamily
 
 @Composable
 fun AboutScreen(
@@ -54,53 +55,26 @@ fun AboutScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .testTag("about_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
     ) {
-        // Minimal Top Header
         item(key = "about_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 4.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surface)
-                        .clickable { onBack() }
-                        .testTag("top_bar_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Text(
-                    text = "About",
-                    fontSize = 25.sp,
-                    fontWeight = FontWeight.ExtraBold,
-                    fontFamily = JakartaFontFamily,
-                    color = scheme.onBackground
-                )
-            }
+            HollowScreenHeader(
+                title = "About",
+                subtitle = "App version & privacy commitment",
+                onBack = onBack,
+                backTestTag = "top_bar_back_button",
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
         }
 
         // Clean Brand Identity Card
         item(key = "about_brand_hero") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -109,26 +83,24 @@ fun AboutScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 28.dp)
+                        .padding(horizontal = 24.dp, vertical = 26.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(72.dp)
-                            .clip(RoundedCornerShape(22.dp))
+                            .size(68.dp)
+                            .clip(RoundedCornerShape(20.dp))
                             .background(scheme.surfaceContainerHigh)
                     ) {
-                        HollowDynamicEmblem(size = 42.dp)
+                        HollowDynamicEmblem(size = 40.dp)
                     }
 
                     Spacer(modifier = Modifier.height(14.dp))
 
                     Text(
                         text = "HollowX",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
+                        style = MaterialTheme.typography.headlineMedium,
+                        color = scheme.onSurface
                     )
 
                     Spacer(modifier = Modifier.height(6.dp))
@@ -140,9 +112,10 @@ fun AboutScreen(
                     ) {
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} • Phantom Core",
-                            fontSize = 12.sp,
-                            fontWeight = FontWeight.Bold,
-                            fontFamily = FontFamily.Monospace,
+                            style = MaterialTheme.typography.labelMedium.copy(
+                                fontWeight = FontWeight.Bold,
+                                fontFamily = JetBrainsMonoFontFamily
+                            ),
                             color = scheme.onSurface,
                             modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
                         )
@@ -152,11 +125,9 @@ fun AboutScreen(
 
                     Text(
                         text = "Privacy, app stealth, device identity spoofing & split proxy suite for Android.",
-                        fontSize = 13.sp,
-                        lineHeight = 19.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         color = scheme.onSurfaceVariant,
-                        textAlign = TextAlign.Center,
-                        fontFamily = JakartaFontFamily
+                        textAlign = TextAlign.Center
                     )
                 }
             }
@@ -166,7 +137,7 @@ fun AboutScreen(
         item(key = "about_info_card") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(20.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -182,7 +153,7 @@ fun AboutScreen(
                     HorizontalDivider(
                         thickness = 1.dp,
                         color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
+                        modifier = Modifier.padding(horizontal = 16.dp)
                     )
 
                     AboutInfoRow(
@@ -198,11 +169,10 @@ fun AboutScreen(
         // Minimal Footer
         item(key = "about_footer") {
             Text(
-                text = "Hollow",
-                fontSize = 12.sp,
+                text = "HollowX",
+                style = MaterialTheme.typography.bodySmall,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                fontFamily = JakartaFontFamily,
                 modifier = Modifier
                     .fillMaxWidth()
                     .padding(top = 6.dp)
@@ -223,14 +193,14 @@ private fun AboutInfoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 18.dp, vertical = 15.dp)
+            .padding(horizontal = 16.dp, vertical = 14.dp)
             .testTag(testTag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .size(40.dp)
-                .clip(RoundedCornerShape(13.dp))
+                .clip(RoundedCornerShape(12.dp))
                 .background(scheme.surfaceContainerHigh)
         ) {
             Icon(
@@ -244,17 +214,14 @@ private fun AboutInfoRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 14.5.sp,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                color = scheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
     }

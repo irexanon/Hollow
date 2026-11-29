@@ -93,9 +93,11 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.R
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
 import com.hollow.app.isolation.model.VpnProtocol
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
@@ -103,6 +105,7 @@ import com.hollow.app.isolation.v2ray.PublicFetchState
 import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.ui.theme.JakartaFontFamily
+import com.hollow.app.ui.theme.StatusWarningAmber
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -162,7 +165,7 @@ fun VpnProxyScreen(
     val buttonGlowColor by animateColorAsState(
         targetValue = when {
             isConnected -> scheme.primary
-            isConnecting -> Color(0xFFF59E0B)
+            isConnecting -> StatusWarningAmber
             else -> scheme.outlineVariant.copy(alpha = 0.35f)
         },
         animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
@@ -224,69 +227,38 @@ fun VpnProxyScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Top Minimalist Header Bar
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
+        HollowScreenHeader(
+            title = "VPN & Proxy",
+            subtitle = when {
+                isConnecting -> "Verifying server & starting tunnel..."
+                isConnected -> "Protected • Traffic encrypted"
+                else -> "Disconnected"
+            },
+            subtitleColor = when {
+                isConnecting -> StatusWarningAmber
+                isConnected -> scheme.primary
+                else -> scheme.onSurfaceVariant
+            },
+            onBack = onBack,
+            backTestTag = "vpn_proxy_back_button",
+            actions = {
                 IconButton(
-                    onClick = onBack,
-                    modifier = Modifier.size(40.dp).testTag("vpn_proxy_back_button")
+                    onClick = { showImportDialog = true },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .clip(CircleShape)
+                        .background(scheme.surfaceContainerHigh)
+                        .testTag("btn_import_node")
                 ) {
                     Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = scheme.onBackground
-                    )
-                }
-                Spacer(modifier = Modifier.width(6.dp))
-                Column {
-                    Text(
-                        text = "VPN & Proxy",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onBackground,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Text(
-                        text = when {
-                            isConnecting -> "Verifying server & starting tunnel..."
-                            isConnected -> "Protected • Traffic encrypted"
-                            else -> "Disconnected"
-                        },
-                        fontSize = 11.sp,
-                        color = when {
-                            isConnecting -> Color(0xFFF59E0B)
-                            isConnected -> scheme.primary
-                            else -> scheme.onSurfaceVariant
-                        },
-                        fontFamily = JakartaFontFamily
+                        imageVector = Icons.Default.Add,
+                        contentDescription = "Add Server Node",
+                        tint = scheme.primary,
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
-
-            // Quick Add Node action button (+)
-            IconButton(
-                onClick = { showImportDialog = true },
-                modifier = Modifier
-                    .size(38.dp)
-                    .clip(CircleShape)
-                    .background(scheme.surfaceContainerHigh)
-                    .testTag("btn_import_node")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Add,
-                    contentDescription = "Add Server Node",
-                    tint = scheme.primary,
-                    modifier = Modifier.size(20.dp)
-                )
-            }
-        }
+        )
 
         Spacer(modifier = Modifier.height(8.dp))
 
@@ -328,7 +300,7 @@ fun VpnProxyScreen(
                                 .background(
                                     when {
                                         isConnected -> scheme.primaryContainer
-                                        isConnecting -> Color(0xFFF59E0B).copy(alpha = 0.2f)
+                                        isConnecting -> StatusWarningAmber.copy(alpha = 0.2f)
                                         else -> scheme.surfaceContainerHigh
                                     }
                                 )
@@ -340,7 +312,7 @@ fun VpnProxyScreen(
                                     contentDescription = null,
                                     tint = when {
                                         isConnected -> scheme.onPrimaryContainer
-                                        isConnecting -> Color(0xFFF59E0B)
+                                        isConnecting -> StatusWarningAmber
                                         else -> scheme.onSurfaceVariant
                                     },
                                     modifier = Modifier.size(14.dp)
@@ -357,7 +329,7 @@ fun VpnProxyScreen(
                                     letterSpacing = 0.5.sp,
                                     color = when {
                                         isConnected -> scheme.onPrimaryContainer
-                                        isConnecting -> Color(0xFFF59E0B)
+                                        isConnecting -> StatusWarningAmber
                                         else -> scheme.onSurfaceVariant
                                     },
                                     fontFamily = JakartaFontFamily
@@ -462,7 +434,7 @@ fun VpnProxyScreen(
                         Text(
                             text = if (activeServer != null) "${activeServer.host}:${activeServer.port}"
                             else "No Server Selected",
-                            fontSize = 17.sp,
+                            fontSize = 15.sp,
                             fontWeight = FontWeight.Bold,
                             color = scheme.onSurface,
                             fontFamily = if (activeServer != null) FontFamily.Monospace else JakartaFontFamily,
@@ -476,7 +448,7 @@ fun VpnProxyScreen(
                                 activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • Tap power button to connect"
                                 else -> "Tap + above to import a server or fetch via URL"
                             },
-                            fontSize = 12.sp,
+                            fontSize = 11.sp,
                             color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily,
                             textAlign = TextAlign.Center
@@ -602,7 +574,7 @@ fun VpnProxyScreen(
                             Text(
                                 text = if (activeServer != null) "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.host}:${activeServer.port}"
                                 else "Select or Import Server (${allServers.size} saved)",
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily,
@@ -615,10 +587,10 @@ fun VpnProxyScreen(
                                 } else {
                                     "Tap to browse fetched servers or paste a vless:// / vmess:// link"
                                 },
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily,
-                                lineHeight = 15.sp
+                                lineHeight = 14.sp
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -697,17 +669,17 @@ fun VpnProxyScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Protect Entire Phone",
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
                             )
                             Text(
                                 text = "Send all internet traffic from every app and browser through the proxy automatically",
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily,
-                                lineHeight = 15.sp
+                                lineHeight = 14.sp
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -760,7 +732,7 @@ fun VpnProxyScreen(
                         Column(modifier = Modifier.weight(1f)) {
                             Text(
                                 text = "Choose Specific Apps",
-                                fontSize = 14.sp,
+                                fontSize = 13.sp,
                                 fontWeight = FontWeight.Bold,
                                 color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
@@ -773,10 +745,10 @@ fun VpnProxyScreen(
                                 } else {
                                     "Pick which apps should use or skip the proxy"
                                 },
-                                fontSize = 11.5.sp,
+                                fontSize = 10.5.sp,
                                 color = if (settings.connectWholeDevice || routedAppsCount > 0) scheme.primary else scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily,
-                                lineHeight = 15.sp
+                                lineHeight = 14.sp
                             )
                         }
                         Spacer(modifier = Modifier.width(8.dp))
@@ -1425,21 +1397,27 @@ fun VpnProxyScreen(
                         viewModel.dismissVpnConnectionError()
                         PublicV2RayFetcher.resetState()
                         showFetchDialog = true
-                        viewModel.fetchPublicServersAndTestPings { count ->
-                            if (count > 0) {
+                        viewModel.fetchPublicServersAndTestPings(
+                            onFirstBatch = {
                                 showFetchDialog = false
                                 showServerSheet = true
+                            },
+                            onFinished = { count ->
+                                if (count > 0) {
+                                    showFetchDialog = false
+                                    showServerSheet = true
+                                }
                             }
-                        }
+                        )
                     },
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Fetch Working Servers", fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                    Text("Fetch Working Servers", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissVpnConnectionError() }) {
-                    Text("Close", fontFamily = JakartaFontFamily)
+                    Text("Close", fontSize = 12.sp, fontFamily = JakartaFontFamily)
                 }
             }
         )
@@ -1455,9 +1433,9 @@ fun VpnProxyScreen(
 
         AlertDialog(
             onDismissRequest = {
-                if (!isFetching) showFetchDialog = false
+                showFetchDialog = false
             },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1465,13 +1443,13 @@ fun VpnProxyScreen(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
                         tint = scheme.primary,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Auto-Fetch & Ping Servers",
                         fontWeight = FontWeight.Bold,
-                        fontSize = 17.sp,
+                        fontSize = 16.sp,
                         fontFamily = JakartaFontFamily
                     )
                 }
@@ -1591,28 +1569,43 @@ fun VpnProxyScreen(
             confirmButton = {
                 Button(
                     onClick = {
-                        viewModel.fetchPublicServersAndTestPings(feedUrl) { count ->
-                            if (count > 0) {
+                        viewModel.fetchPublicServersAndTestPings(
+                            url = feedUrl,
+                            onFirstBatch = {
                                 showFetchDialog = false
                                 showServerSheet = true
+                            },
+                            onFinished = { count ->
+                                if (count > 0) {
+                                    showFetchDialog = false
+                                    showServerSheet = true
+                                }
                             }
-                        }
+                        )
                     },
                     enabled = !isFetching,
                     shape = RoundedCornerShape(50)
                 ) {
                     Text(
                         text = if (isFetching) "Testing..." else "Fetch & Test Pings",
+                        fontSize = 12.sp,
                         fontWeight = FontWeight.Bold,
                         fontFamily = JakartaFontFamily
                     )
                 }
             },
             dismissButton = {
-                if (!isFetching) {
-                    TextButton(onClick = { showFetchDialog = false }) {
-                        Text("Close", fontFamily = JakartaFontFamily)
+                TextButton(
+                    onClick = {
+                        showFetchDialog = false
+                        if (isFetching) showServerSheet = true
                     }
+                ) {
+                    Text(
+                        text = if (isFetching) "Run in Background" else "Close",
+                        fontSize = 12.sp,
+                        fontFamily = JakartaFontFamily
+                    )
                 }
             }
         )
@@ -2000,7 +1993,7 @@ private fun VpnOptionRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 13.5.sp,
+                fontSize = 12.5.sp,
                 fontWeight = FontWeight.SemiBold,
                 color = scheme.onSurface,
                 fontFamily = JakartaFontFamily
@@ -2008,8 +2001,8 @@ private fun VpnOptionRow(
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
-                fontSize = 11.5.sp,
-                lineHeight = 16.sp,
+                fontSize = 10.5.sp,
+                lineHeight = 14.5.sp,
                 color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily
             )

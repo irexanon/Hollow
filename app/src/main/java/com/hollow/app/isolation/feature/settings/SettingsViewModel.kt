@@ -22,6 +22,7 @@ import com.hollow.app.isolation.util.GithubReleaseInfo
 import com.hollow.app.isolation.util.GithubReleaseUpdater
 import com.hollow.app.isolation.util.ReleaseUpdateState
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
+import com.hollow.app.isolation.v2ray.GeoIpBatchEnricher
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
 import com.hollow.app.isolation.v2ray.ProtocolRanker
 import com.hollow.app.isolation.v2ray.PublicFetchState
@@ -30,10 +31,14 @@ import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.isolation.v2ray.XrayConfigGenerator
 import com.hollow.app.isolation.v2ray.XrayEndToEndProber
 import com.hollow.app.isolation.v2ray.XrayIptablesManager
+import kotlinx.coroutines.CancellationException
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
+import kotlinx.coroutines.Job
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
+import kotlinx.coroutines.delay
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
@@ -41,6 +46,7 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.atomic.AtomicInteger
 
 class SettingsViewModel(
     private val app: Application,
@@ -97,6 +103,10 @@ class SettingsViewModel(
     private val _releaseUpdateState = MutableStateFlow<ReleaseUpdateState>(ReleaseUpdateState.Idle)
     val releaseUpdateState: StateFlow<ReleaseUpdateState> = _releaseUpdateState.asStateFlow()
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val backgroundPingDispatcher = Dispatchers.IO.limitedParallelism(10)
+    private var activePingOrFetchJob: Job? = null
+
     init {
         viewModelScope.launch(Dispatchers.IO) {
             HollowV2RayCore.checkBundledBinary(app)
@@ -151,12 +161,52 @@ class SettingsViewModel(
 
     fun fetchPublicServersAndTestPings(
         url: String = PublicV2RayFetcher.DEFAULT_EBRASHA_URL,
+        onFirstBatch: () -> Unit = {},
         onFinished: (Int) -> Unit = {}
     ) {
-        viewModelScope.launch(Dispatchers.IO) {
+        activePingOrFetchJob?.cancel()
+        activePingOrFetchJob = viewModelScope.launch(backgroundPingDispatcher) {
+            var notifiedFirstBatch = false
+            val streamedByKey = LinkedHashMap<String, VpnProxyServer>()
+            val existingUserCustom = settings.value.customProxyServers.filter { it.isCustom }
+
             val fetched = PublicV2RayFetcher.fetchAndPingServers(
                 sourceUrl = url,
-                context = app
+                context = app,
+                onBatchVerified = { enrichedBatch ->
+                    enrichedBatch.forEach { srv ->
+                        streamedByKey[ProtocolRanker.dedupKey(srv)] = srv
+                    }
+                    val streamedList = streamedByKey.values.toList()
+                    val keptCustom = existingUserCustom.filterNot {
+                        ProtocolRanker.dedupKey(it) in streamedByKey
+                    }
+                    val mergedLive = (keptCustom + streamedList).sortedWith(
+                        compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                            .thenBy { ProtocolRanker.protocolTier(it) }
+                    )
+                    val curActiveId = settings.value.activeProxyServerId
+                    val curActiveValid = mergedLive.any { it.id == curActiveId && it.latencyMs > 0 }
+                    val nextActiveId = if (curActiveValid) {
+                        curActiveId
+                    } else {
+                        mergedLive.firstOrNull { it.latencyMs > 0 }?.id
+                            ?: mergedLive.firstOrNull()?.id
+                            ?: curActiveId
+                    }
+                    settingsRepository.updateSettings(persist = false) {
+                        it.copy(
+                            customProxyServers = mergedLive,
+                            activeProxyServerId = nextActiveId
+                        )
+                    }
+                    if (!notifiedFirstBatch && enrichedBatch.isNotEmpty()) {
+                        notifiedFirstBatch = true
+                        withContext(Dispatchers.Main) {
+                            onFirstBatch()
+                        }
+                    }
+                }
             )
             if (fetched.isNotEmpty()) {
                 val userCustom = settings.value.customProxyServers.filter { it.isCustom }
@@ -164,13 +214,15 @@ class SettingsViewModel(
                 val keptCustom = userCustom.filterNot {
                     ProtocolRanker.dedupKey(it) in fetchedKeys
                 }
-                val merged = (keptCustom + fetched)
-                    .sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+                val merged = (keptCustom + fetched).sortedWith(
+                    compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                        .thenBy { ProtocolRanker.protocolTier(it) }
+                )
 
                 val fastestId = merged.firstOrNull { it.latencyMs > 0 }?.id
                     ?: merged.firstOrNull()?.id
                     ?: settings.value.activeProxyServerId
-                settingsRepository.updateSettings {
+                settingsRepository.updateSettings(persist = true) {
                     it.copy(
                         customProxyServers = merged,
                         activeProxyServerId = fastestId
@@ -194,56 +246,182 @@ class SettingsViewModel(
     fun retestAllServerPings() {
         val currentServers = settings.value.customProxyServers
         if (currentServers.isEmpty() || _isPingingServers.value) return
-        viewModelScope.launch(Dispatchers.IO) {
+        activePingOrFetchJob?.cancel()
+        activePingOrFetchJob = viewModelScope.launch(backgroundPingDispatcher) {
             _isPingingServers.value = true
+            val totalCount = currentServers.size
+            val testedCounter = AtomicInteger(0)
+            val workingCounter = AtomicInteger(0)
+            val bestPingAtomic = AtomicInteger(Int.MAX_VALUE)
+
+            PublicV2RayFetcher.updateTestingProgress(
+                tested = 0,
+                total = totalCount,
+                workingFound = 0,
+                bestPingMs = 0
+            )
+
             try {
-                // Stage 1: Quick TCP reachability check
-                val tcpSemaphore = Semaphore(64)
-                val tcpResults = coroutineScope {
-                    currentServers.map { srv ->
-                        async(Dispatchers.IO) {
-                            tcpSemaphore.withPermit {
-                                val rtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, 1400)
-                                srv to rtt
+                // Stage 1: Smooth bounded TCP reachability check in gentle batches
+                val tcpSem = Semaphore(10)
+                val tcpAliveServers = mutableListOf<VpnProxyServer>()
+
+                currentServers.chunked(12).forEach { tcpChunk ->
+                    _pingingServerIds.value = tcpChunk.map { it.id }.toSet()
+                    val chunkResults = coroutineScope {
+                        tcpChunk.map { srv ->
+                            async(backgroundPingDispatcher) {
+                                tcpSem.withPermit {
+                                    val rtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, 1200)
+                                    srv to rtt
+                                }
                             }
+                        }.awaitAll()
+                    }
+
+                    val failedIds = HashSet<String>()
+                    val aliveInChunk = ArrayList<VpnProxyServer>()
+                    chunkResults.forEach { (srv, tcpRtt) ->
+                        if (tcpRtt > 0) {
+                            aliveInChunk.add(srv.copy(latencyMs = tcpRtt))
+                            tcpAliveServers.add(srv)
+                        } else {
+                            failedIds.add(srv.id)
+                            testedCounter.incrementAndGet()
                         }
-                    }.awaitAll()
-                }
+                    }
 
-                val tcpAliveServers = tcpResults.filter { it.second > 0 }.map { it.first }
-                val xrayMap = if (tcpAliveServers.isNotEmpty()) {
-                    XrayEndToEndProber.probeServersBatchViaXray(
-                        context = app,
-                        servers = tcpAliveServers,
-                        batchSize = 20,
-                        timeoutMs = 3000
+                    // Immediately mark dead nodes as Timeout in memory without waiting for all nodes
+                    if (failedIds.isNotEmpty()) {
+                        settingsRepository.updateSettings(persist = false) { cur ->
+                            cur.copy(
+                                customProxyServers = cur.customProxyServers.map {
+                                    if (it.id in failedIds) it.copy(latencyMs = -1) else it
+                                }
+                            )
+                        }
+                    }
+
+                    val curBest = bestPingAtomic.get()
+                    PublicV2RayFetcher.updateTestingProgress(
+                        tested = testedCounter.get(),
+                        total = totalCount,
+                        workingFound = workingCounter.get(),
+                        bestPingMs = if (curBest == Int.MAX_VALUE) 0 else curBest
                     )
-                } else {
-                    emptyMap()
+                    delay(12)
                 }
 
-                val updated = currentServers.map { srv ->
-                    val realPing = xrayMap[srv.id] ?: -1
-                    srv.copy(latencyMs = if (realPing > 0) realPing else -1)
-                }.sortedWith(
-                    compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
-                        .thenBy { ProtocolRanker.protocolTier(it) }
-                )
+                // Stage 2: Streaming Xray end-to-end verification + GeoIP resolution in small batches
+                if (tcpAliveServers.isNotEmpty()) {
+                    val hasXrayBinary = !XrayConfigGenerator.resolveXrayBinaryPath(app).isNullOrBlank()
+                    if (hasXrayBinary) {
+                        tcpAliveServers.chunked(8).forEach { chunk ->
+                            _pingingServerIds.value = chunk.map { it.id }.toSet()
+                            val chunkMap = XrayEndToEndProber.probeServersBatchViaXray(
+                                context = app,
+                                servers = chunk,
+                                batchSize = 8,
+                                timeoutMs = 2600
+                            )
+                            val workingInChunk = chunk.mapNotNull { srv ->
+                                val rtt = chunkMap[srv.id] ?: -1
+                                if (rtt > 0) {
+                                    workingCounter.incrementAndGet()
+                                    bestPingAtomic.updateAndGet { cur -> minOf(cur, rtt) }
+                                    srv.copy(latencyMs = rtt)
+                                } else {
+                                    null
+                                }
+                            }
+                            val enrichedWorking = if (workingInChunk.isNotEmpty()) {
+                                GeoIpBatchEnricher.enrichCountries(workingInChunk).associateBy { it.id }
+                            } else {
+                                emptyMap()
+                            }
 
-                val fastest = updated.firstOrNull { it.latencyMs > 0 }
-                val curActive = updated.firstOrNull { it.id == settings.value.activeProxyServerId }
-                val nextActiveId = when {
-                    curActive != null && curActive.latencyMs > 0 -> curActive.id
-                    fastest != null -> fastest.id
-                    else -> settings.value.activeProxyServerId
+                            val chunkIds = chunk.map { it.id }.toSet()
+                            settingsRepository.updateSettings(persist = false) { cur ->
+                                cur.copy(
+                                    customProxyServers = cur.customProxyServers.map { existing ->
+                                        if (existing.id !in chunkIds) {
+                                            existing
+                                        } else {
+                                            enrichedWorking[existing.id] ?: existing.copy(latencyMs = -1)
+                                        }
+                                    }
+                                )
+                            }
+
+                            val doneNow = testedCounter.addAndGet(chunk.size).coerceAtMost(totalCount)
+                            val curBest = bestPingAtomic.get()
+                            PublicV2RayFetcher.updateTestingProgress(
+                                tested = doneNow,
+                                total = totalCount,
+                                workingFound = workingCounter.get(),
+                                bestPingMs = if (curBest == Int.MAX_VALUE) 0 else curBest
+                            )
+                            delay(20)
+                        }
+                    } else {
+                        tcpAliveServers.chunked(10).forEach { chunk ->
+                            _pingingServerIds.value = chunk.map { it.id }.toSet()
+                            val withTcpPing = chunk.map { srv ->
+                                val tcpRtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, 1200)
+                                if (tcpRtt > 0) {
+                                    workingCounter.incrementAndGet()
+                                    bestPingAtomic.updateAndGet { cur -> minOf(cur, tcpRtt) }
+                                    srv.copy(latencyMs = tcpRtt)
+                                } else {
+                                    srv.copy(latencyMs = -1)
+                                }
+                            }
+                            val enrichedById = GeoIpBatchEnricher.enrichCountries(
+                                withTcpPing.filter { it.latencyMs > 0 }
+                            ).associateBy { it.id }
+                            val fallbackById = withTcpPing.associateBy { it.id }
+
+                            settingsRepository.updateSettings(persist = false) { cur ->
+                                cur.copy(
+                                    customProxyServers = cur.customProxyServers.map { existing ->
+                                        enrichedById[existing.id] ?: fallbackById[existing.id] ?: existing
+                                    }
+                                )
+                            }
+                            val doneNow = testedCounter.addAndGet(chunk.size).coerceAtMost(totalCount)
+                            val curBest = bestPingAtomic.get()
+                            PublicV2RayFetcher.updateTestingProgress(
+                                tested = doneNow,
+                                total = totalCount,
+                                workingFound = workingCounter.get(),
+                                bestPingMs = if (curBest == Int.MAX_VALUE) 0 else curBest
+                            )
+                            delay(15)
+                        }
+                    }
                 }
 
-                settingsRepository.updateSettings { cur ->
+                // Finalize order & persist once cleanly
+                val finalState = settingsRepository.updateSettings(persist = true) { cur ->
+                    val sorted = cur.customProxyServers.sortedWith(
+                        compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                            .thenBy { ProtocolRanker.protocolTier(it) }
+                    )
+                    val fastest = sorted.firstOrNull { it.latencyMs > 0 }
+                    val curActive = sorted.firstOrNull { it.id == cur.activeProxyServerId }
+                    val nextActiveId = when {
+                        curActive != null && curActive.latencyMs > 0 -> curActive.id
+                        fastest != null -> fastest.id
+                        else -> cur.activeProxyServerId
+                    }
                     cur.copy(
-                        customProxyServers = updated,
+                        customProxyServers = sorted,
                         activeProxyServerId = nextActiveId
                     )
                 }
+
+                val updated = finalState.customProxyServers
+                val fastest = updated.firstOrNull { it.latencyMs > 0 }
                 val workingCount = updated.count { it.latencyMs > 0 }
                 settingsRepository.postStatusMessage(
                     if (workingCount > 0 && fastest != null) {
@@ -252,8 +430,12 @@ class SettingsViewModel(
                         "Tested ${updated.size} servers, none passed proxy check"
                     }
                 )
+            } catch (c: CancellationException) {
+                throw c
             } finally {
+                _pingingServerIds.value = emptySet()
                 _isPingingServers.value = false
+                PublicV2RayFetcher.resetState()
             }
         }
     }

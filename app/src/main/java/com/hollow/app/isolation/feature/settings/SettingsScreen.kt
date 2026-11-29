@@ -75,6 +75,7 @@ import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.BuildConfig
 import com.hollow.app.isolation.feature.apphider.HollowSelfStealthDialog
 import com.hollow.app.isolation.model.LauncherVisibilityMode
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.util.GithubReleaseUpdater
 import com.hollow.app.isolation.util.ReleaseUpdateState
@@ -109,54 +110,19 @@ fun SettingsScreen(
         modifier = Modifier
             .fillMaxSize()
             .background(scheme.background)
-            .padding(horizontal = 18.dp)
+            .padding(horizontal = 16.dp)
             .testTag("settings_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp),
-        contentPadding = PaddingValues(top = 12.dp, bottom = 32.dp)
+        verticalArrangement = Arrangement.spacedBy(12.dp),
+        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
     ) {
-        // Header matching reference UI: Circular solid back button + two-line title
         item(key = "settings_header") {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(bottom = 8.dp)
-            ) {
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .size(46.dp)
-                        .clip(CircleShape)
-                        .background(scheme.surface)
-                        .clickable { onBack() }
-                        .testTag("top_bar_back_button")
-                ) {
-                    Icon(
-                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                        contentDescription = "Back",
-                        tint = scheme.onSurface,
-                        modifier = Modifier.size(21.dp)
-                    )
-                }
-
-                Spacer(modifier = Modifier.width(14.dp))
-
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = "Settings",
-                        fontSize = 26.sp,
-                        fontWeight = FontWeight.ExtraBold,
-                        fontFamily = JakartaFontFamily,
-                        color = scheme.onBackground
-                    )
-                    Text(
-                        text = "HollowX configuration & updates",
-                        fontSize = 14.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
-                    )
-                }
-            }
+            HollowScreenHeader(
+                title = "Settings",
+                subtitle = "HollowX configuration & updates",
+                onBack = onBack,
+                backTestTag = "top_bar_back_button",
+                modifier = Modifier.padding(bottom = 4.dp)
+            )
         }
 
         // Card 1: Hide HollowX app (Direct Switch + opens via LSPosed when hidden)
@@ -718,11 +684,12 @@ private fun SolidSettingsToggleCard(
     val scheme = MaterialTheme.colorScheme
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onCardClick() }
             .testTag(testTag)
     ) {
@@ -730,12 +697,12 @@ private fun SolidSettingsToggleCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(scheme.surfaceContainerHigh)
             ) {
@@ -743,29 +710,25 @@ private fun SolidSettingsToggleCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = scheme.onSurface,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
-                    fontFamily = JakartaFontFamily
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = JakartaFontFamily
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 
@@ -798,11 +761,12 @@ private fun SolidSettingsActionCard(
     val scheme = MaterialTheme.colorScheme
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(20.dp),
+        border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onClick() }
             .testTag(testTag)
     ) {
@@ -810,12 +774,12 @@ private fun SolidSettingsActionCard(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 18.dp, vertical = 18.dp)
+                .padding(horizontal = 16.dp, vertical = 16.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(48.dp)
+                    .size(44.dp)
                     .clip(RoundedCornerShape(14.dp))
                     .background(scheme.surfaceContainerHigh)
             ) {
@@ -823,29 +787,25 @@ private fun SolidSettingsActionCard(
                     imageVector = icon,
                     contentDescription = null,
                     tint = scheme.onSurface,
-                    modifier = Modifier.size(22.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(16.dp))
+            Spacer(modifier = Modifier.width(14.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 15.5.sp,
-                    fontWeight = FontWeight.Bold,
-                    color = scheme.onSurface,
-                    fontFamily = JakartaFontFamily
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    color = scheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
-                    fontSize = 12.sp,
-                    lineHeight = 16.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = JakartaFontFamily
+                    overflow = TextOverflow.Ellipsis
                 )
             }
 

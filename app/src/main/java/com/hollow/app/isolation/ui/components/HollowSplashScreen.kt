@@ -16,6 +16,7 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material3.Icon
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Text
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.LaunchedEffect
@@ -60,10 +61,11 @@ fun HollowSplashScreen(
         onSplashFinished()
     }
 
+    val scheme = MaterialTheme.colorScheme
     Box(
         modifier = modifier
             .fillMaxSize()
-            .background(Color(0xFF131314))
+            .background(scheme.background)
             .clickable(
                 interactionSource = remember { MutableInteractionSource() },
                 indication = null
@@ -85,7 +87,7 @@ fun HollowSplashScreen(
                 modifier = Modifier
                     .size(80.dp)
                     .clip(RoundedCornerShape(22.dp))
-                    .background(Color(0xFF1E1F20))
+                    .background(scheme.surface)
             ) {
                 Icon(
                     painter = painterResource(id = R.drawable.ic_hollow_geometric_logo),
@@ -100,11 +102,8 @@ fun HollowSplashScreen(
             // App Name
             Text(
                 text = "HollowX",
-                fontSize = 26.sp,
-                fontWeight = FontWeight.Bold,
-                fontFamily = JakartaFontFamily,
-                color = Color(0xFFF8FAFC),
-                letterSpacing = (-0.3).sp
+                style = MaterialTheme.typography.headlineLarge,
+                color = scheme.onBackground
             )
 
             Spacer(modifier = Modifier.height(6.dp))
@@ -112,11 +111,8 @@ fun HollowSplashScreen(
             // Native Subtitle
             Text(
                 text = "Privacy & Identity Isolation",
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.Normal,
-                fontFamily = JakartaFontFamily,
-                color = Color(0xFF94A3B8),
-                letterSpacing = 0.2.sp
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
     }

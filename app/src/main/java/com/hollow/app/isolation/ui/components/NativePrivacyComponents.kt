@@ -23,11 +23,8 @@ fun NativeSectionHeader(title: String) {
     val scheme = MaterialTheme.colorScheme
     Text(
         text = title,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
-        color = scheme.onSurfaceVariant,
-        fontFamily = JakartaFontFamily
+        style = MaterialTheme.typography.labelSmall,
+        color = scheme.onSurfaceVariant
     )
 }
 
@@ -51,17 +48,14 @@ fun NativeSwitchRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = JakartaFontFamily,
+                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 11.5.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -85,14 +79,12 @@ fun NativeInputField(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 10.dp)
     ) {
         Text(
             text = label,
-            fontSize = 13.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurfaceVariant,
-            fontFamily = JakartaFontFamily,
             modifier = Modifier.width(120.dp)
         )
         BasicTextField(
@@ -128,10 +120,8 @@ fun NativeIdentifierRow(
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                fontSize = 11.5.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
             )
             Spacer(modifier = Modifier.height(2.dp))
             BasicTextField(
@@ -150,13 +140,13 @@ fun NativeIdentifierRow(
         }
         IconButton(
             onClick = onRandomize,
-            modifier = Modifier.size(32.dp)
+            modifier = Modifier.minimumInteractiveComponentSize()
         ) {
             Icon(
                 imageVector = Icons.Default.Refresh,
                 contentDescription = "Randomize $label",
                 tint = scheme.onSurfaceVariant,
-                modifier = Modifier.size(17.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
     }

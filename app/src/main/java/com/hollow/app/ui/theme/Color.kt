@@ -92,10 +92,18 @@ object ChartPalette {
     val Slate = ChartSlate
 }
 
-// Status Dots
-val StatusConnected = Color(0xFF4CAF50)
-val StatusWorking = Color(0xFFFFA726)
+// Semantic Status Colors & Containers (Unified across Dashboard, VPN, GPS, Diagnostics)
+val StatusConnected = Color(0xFF22C55E)
+val StatusActiveGreen = Color(0xFF22C55E)
+val StatusActiveContainer = Color(0xFF102A1A)
+val StatusWorking = Color(0xFFF59E0B)
+val StatusWarningAmber = Color(0xFFF59E0B)
+val StatusWarningContainer = Color(0xFF2B200E)
 val StatusOffline = Color(0xFFEF4444)
+val StatusErrorRed = Color(0xFFEF4444)
+val StatusErrorContainer = Color(0xFF2F1414)
+val StatusInfoBlue = Color(0xFF38BDF8)
+val StatusInfoContainer = Color(0xFF0F2533)
 
 // Alpha Tokens
 object AlphaTokens {

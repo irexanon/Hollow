@@ -7,6 +7,7 @@ import com.hollow.app.isolation.model.VpnProxyPresets
 import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.Dispatchers
+import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
 import kotlinx.coroutines.coroutineScope
@@ -24,7 +25,6 @@ import java.net.URL
 import java.net.URLEncoder
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
-import java.util.concurrent.TimeUnit
 import kotlin.random.Random
 
 /**
@@ -162,6 +162,9 @@ object XrayEndToEndProber {
     private const val PROBE_PATH = "/generate_204"
     private const val PROBE_BACKUP_HOST = "connectivitycheck.gstatic.com"
 
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val probeDispatcher = Dispatchers.IO.limitedParallelism(6)
+
     /**
      * Tests a single [server] end-to-end through Xray `generate_204`.
      * Returns positive RTT in ms on success, or -1 on timeout/failure.
@@ -171,11 +174,11 @@ object XrayEndToEndProber {
         context: Context,
         server: VpnProxyServer,
         timeoutMs: Int = 3200
-    ): Int = withContext(Dispatchers.IO) {
+    ): Int = withContext(probeDispatcher) {
         if (!PublicV2RayFetcher.isServerConfigValid(server)) return@withContext -1
 
         // Quick TCP pre-check drops dead hosts before spawning Xray
-        val tcpRtt = PublicV2RayFetcher.measureTcpPing(server.host, server.port, minOf(timeoutMs, 1500))
+        val tcpRtt = PublicV2RayFetcher.measureTcpPing(server.host, server.port, minOf(timeoutMs, 1400))
         if (tcpRtt <= 0) return@withContext -1
 
         val xrayBinPath = XrayConfigGenerator.resolveXrayBinaryPath(context)
@@ -194,31 +197,38 @@ object XrayEndToEndProber {
 
     /**
      * Tests a list of TCP-reachable [servers] in multi-inbound/multi-outbound batches via temporary Xray processes.
-     * Returns map of serverId -> real end-to-end latency in ms (-1 if timed out).
+     * Streams per-batch results immediately via [onBatchComplete] so UI can resolve and display servers progressively.
      */
     suspend fun probeServersBatchViaXray(
         context: Context,
         servers: List<VpnProxyServer>,
-        batchSize: Int = 20,
-        timeoutMs: Int = 3000,
-        onEachTested: ((VpnProxyServer, Int) -> Unit)? = null
-    ): Map<String, Int> = withContext(Dispatchers.IO) {
+        batchSize: Int = 8,
+        timeoutMs: Int = 2500,
+        onEachTested: ((VpnProxyServer, Int) -> Unit)? = null,
+        onBatchComplete: (suspend (List<VpnProxyServer>, Map<String, Int>) -> Unit)? = null
+    ): Map<String, Int> = withContext(probeDispatcher) {
         if (servers.isEmpty()) return@withContext emptyMap()
         val xrayBinPath = XrayConfigGenerator.resolveXrayBinaryPath(context)
         if (xrayBinPath.isNullOrBlank()) {
             val out = LinkedHashMap<String, Int>(servers.size)
-            for (srv in servers) {
-                val rtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, minOf(timeoutMs, 1500))
-                val normalized = if (rtt > 0) rtt else -1
-                out[srv.id] = normalized
-                onEachTested?.invoke(srv, normalized)
+            for (chunk in servers.chunked(batchSize.coerceAtLeast(1))) {
+                val chunkRes = LinkedHashMap<String, Int>(chunk.size)
+                for (srv in chunk) {
+                    val rtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, minOf(timeoutMs, 1300))
+                    val normalized = if (rtt > 0) rtt else -1
+                    out[srv.id] = normalized
+                    chunkRes[srv.id] = normalized
+                    onEachTested?.invoke(srv, normalized)
+                }
+                onBatchComplete?.invoke(chunk, chunkRes)
+                delay(15)
             }
             return@withContext out
         }
 
         val allResults = ConcurrentHashMap<String, Int>()
         val chunks = servers.chunked(batchSize.coerceAtLeast(1))
-        for (chunk in chunks) {
+        for ((index, chunk) in chunks.withIndex()) {
             val chunkRes = runBatchWithBisectFallback(
                 context = context,
                 xrayBinPath = xrayBinPath,
@@ -229,6 +239,10 @@ object XrayEndToEndProber {
                 val rtt = chunkRes[srv.id] ?: -1
                 allResults[srv.id] = rtt
                 onEachTested?.invoke(srv, rtt)
+            }
+            onBatchComplete?.invoke(chunk, chunkRes)
+            if (index < chunks.lastIndex) {
+                delay(20)
             }
         }
         allResults
@@ -259,7 +273,7 @@ object XrayEndToEndProber {
         xrayBinPath: String,
         batch: List<VpnProxyServer>,
         timeoutMs: Int
-    ): Map<String, Int>? = withContext(Dispatchers.IO) {
+    ): Map<String, Int>? = withContext(probeDispatcher) {
         val ports = allocateFreePorts(batch.size) ?: return@withContext null
         val rootAvailable = MountManager.isRootAvailable()
         val assetDir = File(xrayBinPath).parentFile?.absolutePath ?: context.filesDir.absolutePath
@@ -269,37 +283,22 @@ object XrayEndToEndProber {
             "probe_$stamp.json"
         )
         val rootConfigPath = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/probe_$stamp.json"
-        val effectiveConfigPath = if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
-            rootConfigPath
-        } else {
-            appConfigFile.absolutePath
-        }
+        val useRootConfigCopy = rootAvailable && xrayBinPath.startsWith("/data/adb")
+        val effectiveConfigPath = if (useRootConfigCopy) rootConfigPath else appConfigFile.absolutePath
 
         var proc: Process? = null
         try {
             val configJson = buildBatchProbeConfigJson(batch, ports)
             appConfigFile.writeText(configJson)
 
-            if (effectiveConfigPath == rootConfigPath) {
-                MountManager.runAsRoot(
-                    """
-                    mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR}
-                    cp -f "${appConfigFile.absolutePath}" "$rootConfigPath"
-                    chmod 644 "$rootConfigPath"
-                    """.trimIndent(),
-                    timeoutSeconds = 4
-                )
-            }
-
-            // Validate config syntax first before spawning daemon
-            val valid = validateProbeConfig(xrayBinPath, effectiveConfigPath, assetDir, rootAvailable)
-            if (!valid) {
-                return@withContext null
-            }
-
             val pb = if (rootAvailable) {
+                val prepCmd = if (useRootConfigCopy) {
+                    "mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR} && cp -f \"${appConfigFile.absolutePath}\" \"$rootConfigPath\" && chmod 644 \"$rootConfigPath\" && "
+                } else {
+                    ""
+                }
                 val launchCmd = """
-                    export XRAY_LOCATION_ASSET='$assetDir'
+                    ${prepCmd}export XRAY_LOCATION_ASSET='$assetDir'
                     for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
                       if [ -x "${'$'}bb" ]; then
                         exec "${'$'}bb" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath'
@@ -316,12 +315,12 @@ object XrayEndToEndProber {
             pb.redirectErrorStream(true)
             proc = pb.start()
 
-            // Wait up to 2.2s for the first local probe port to start listening
+            // Wait up to ~2.0s for the first local probe port to start listening
             val firstPort = ports.first()
             var bound = false
-            for (attempt in 1..22) {
-                delay(100)
-                if (HollowV2RayCore.isLocalPortOpen(firstPort, timeoutMs = 120)) {
+            for (attempt in 1..25) {
+                delay(if (attempt <= 5) 55L else 85L)
+                if (HollowV2RayCore.isLocalPortOpen(firstPort, timeoutMs = 100)) {
                     bound = true
                     break
                 }
@@ -331,32 +330,35 @@ object XrayEndToEndProber {
                 return@withContext null
             }
 
-            // Probe all local ports concurrently via SOCKS5h generate_204
+            // Probe local ports with bounded concurrency so CPU & sockets stay smooth
             val results = ConcurrentHashMap<String, Int>()
+            val probeSem = Semaphore(4)
             coroutineScope {
                 batch.mapIndexed { idx, server ->
-                    async(Dispatchers.IO) {
-                        val port = ports[idx]
-                        val primary = HollowV2RayCore.probeSocks5hOnLocalPort(
-                            localSocksPort = port,
-                            targetHost = PROBE_HOST,
-                            targetPort = 80,
-                            path = PROBE_PATH,
-                            timeoutMs = timeoutMs
-                        )
-                        val rtt = if (primary.pingMs > 0) {
-                            primary.pingMs
-                        } else {
-                            val backup = HollowV2RayCore.probeSocks5hOnLocalPort(
+                    async(probeDispatcher) {
+                        probeSem.withPermit {
+                            val port = ports[idx]
+                            val primary = HollowV2RayCore.probeSocks5hOnLocalPort(
                                 localSocksPort = port,
-                                targetHost = PROBE_BACKUP_HOST,
+                                targetHost = PROBE_HOST,
                                 targetPort = 80,
                                 path = PROBE_PATH,
                                 timeoutMs = timeoutMs
                             )
-                            if (backup.pingMs > 0) backup.pingMs else -1
+                            val rtt = if (primary.pingMs > 0) {
+                                primary.pingMs
+                            } else {
+                                val backup = HollowV2RayCore.probeSocks5hOnLocalPort(
+                                    localSocksPort = port,
+                                    targetHost = PROBE_BACKUP_HOST,
+                                    targetPort = 80,
+                                    path = PROBE_PATH,
+                                    timeoutMs = minOf(timeoutMs, 1800)
+                                )
+                                if (backup.pingMs > 0) backup.pingMs else -1
+                            }
+                            results[server.id] = rtt
                         }
-                        results[server.id] = rtt
                     }
                 }.awaitAll()
             }
@@ -369,10 +371,10 @@ object XrayEndToEndProber {
                 proc?.destroyForcibly()
             } catch (_: Throwable) {
             }
-            if (rootAvailable) {
+            if (rootAvailable && proc != null) {
                 MountManager.runAsRoot(
                     "pkill -9 -f 'probe_$stamp.json' 2>/dev/null || true; rm -f '$rootConfigPath' 2>/dev/null || true",
-                    timeoutSeconds = 3
+                    timeoutSeconds = 2
                 )
             }
             try {
@@ -431,39 +433,6 @@ object XrayEndToEndProber {
         return root.toString()
     }
 
-    private fun validateProbeConfig(
-        xrayBinPath: String,
-        configPath: String,
-        assetDir: String,
-        rootAvailable: Boolean
-    ): Boolean {
-        return try {
-            if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
-                val res = MountManager.runAsRoot(
-                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
-                    timeoutSeconds = 4
-                )
-                res.exitCode == 0 || res.output.contains("Configuration OK", ignoreCase = true)
-            } else {
-                val proc = ProcessBuilder(xrayBinPath, "run", "-test", "-c", configPath).apply {
-                    environment()["XRAY_LOCATION_ASSET"] = assetDir
-                    redirectErrorStream(true)
-                }.start()
-                val out = proc.inputStream.bufferedReader().readText()
-                val done = proc.waitFor(4, TimeUnit.SECONDS)
-                done && (proc.exitValue() == 0 || out.contains("Configuration OK", ignoreCase = true))
-            }
-        } catch (_: Throwable) {
-            if (rootAvailable) {
-                val res = MountManager.runAsRoot(
-                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
-                    timeoutSeconds = 4
-                )
-                res.exitCode == 0 || res.output.contains("Configuration OK", ignoreCase = true)
-            } else false
-        }
-    }
-
     private fun allocateFreePorts(count: Int): List<Int>? {
         val sockets = mutableListOf<ServerSocket>()
         return try {
@@ -488,18 +457,62 @@ object XrayEndToEndProber {
 object GeoIpBatchEnricher {
 
     private val dnsCache = ConcurrentHashMap<String, String>()
+    private val failedDnsCache = ConcurrentHashMap<String, Long>()
     private val geoCache = ConcurrentHashMap<String, String>() // IP -> 2-letter ISO country code
 
-    suspend fun enrichCountries(servers: List<VpnProxyServer>): List<VpnProxyServer> = withContext(Dispatchers.IO) {
+    @OptIn(ExperimentalCoroutinesApi::class)
+    private val geoDispatcher = Dispatchers.IO.limitedParallelism(8)
+
+    fun isIpV4Literal(host: String): Boolean {
+        val parts = host.split('.')
+        if (parts.size != 4) return false
+        return parts.all { part ->
+            val n = part.toIntOrNull()
+            n != null && n in 0..255
+        }
+    }
+
+    fun resolveIpCached(host: String): String {
+        val clean = host.trim()
+        if (clean.isBlank()) return ""
+        if (isIpV4Literal(clean)) return clean
+        dnsCache[clean]?.let { return it }
+        val failedAt = failedDnsCache[clean]
+        if (failedAt != null && (System.currentTimeMillis() - failedAt) < 60_000L) {
+            return ""
+        }
+        return try {
+            val ipv4 = InetAddress.getAllByName(clean)
+                .firstOrNull { it.hostAddress?.contains('.') == true }
+                ?.hostAddress ?: clean
+            dnsCache[clean] = ipv4
+            failedDnsCache.remove(clean)
+            ipv4
+        } catch (_: Throwable) {
+            failedDnsCache[clean] = System.currentTimeMillis()
+            ""
+        }
+    }
+
+    suspend fun enrichCountries(servers: List<VpnProxyServer>): List<VpnProxyServer> = withContext(geoDispatcher) {
         if (servers.isEmpty()) return@withContext servers
 
-        val dnsSem = Semaphore(32)
+        val dnsSem = Semaphore(8)
         val resolvedList = coroutineScope {
             servers.map { srv ->
-                async(Dispatchers.IO) {
-                    dnsSem.withPermit {
-                        val ip = resolveIp(srv.host)
-                        srv to ip
+                async(geoDispatcher) {
+                    val alreadyHasCountry = srv.countryCode.length == 2 &&
+                        !srv.countryCode.equals("GL", ignoreCase = true) &&
+                        !srv.countryCode.equals("UN", ignoreCase = true) &&
+                        !srv.countryCode.equals("XX", ignoreCase = true) &&
+                        srv.exitIp.isNotBlank()
+                    if (alreadyHasCountry) {
+                        srv to srv.exitIp
+                    } else {
+                        dnsSem.withPermit {
+                            val ip = resolveIpCached(srv.host)
+                            srv to ip
+                        }
                     }
                 }
             }.awaitAll()
@@ -528,21 +541,6 @@ object GeoIpBatchEnricher {
             } else {
                 srv
             }
-        }
-    }
-
-    private fun resolveIp(host: String): String {
-        val clean = host.trim()
-        if (clean.isBlank()) return ""
-        dnsCache[clean]?.let { return it }
-        return try {
-            val ipv4 = InetAddress.getAllByName(clean)
-                .firstOrNull { it.hostAddress?.contains('.') == true }
-                ?.hostAddress ?: clean
-            dnsCache[clean] = ipv4
-            ipv4
-        } catch (_: Throwable) {
-            ""
         }
     }
 

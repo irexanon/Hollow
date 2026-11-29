@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v2.0.0)"
+        description: "Release tag (e.g. v2.1.0)"
         required: false
-        default: "v2.0.0"
+        default: "v2.1.0"
 
 jobs:
   build:
@@ -106,21 +106,18 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.assets.outputs.tag }}
-          name: HollowX ${{ steps.assets.outputs.tag }} — Phantom Core
+          name: HollowX ${{ steps.assets.outputs.tag }} — Material Core
           draft: false
           prerelease: ${{ contains(steps.assets.outputs.tag, '-') }}
           generate_release_notes: true
           body: |
-            ## HollowX ${{ steps.assets.outputs.tag }} — Phantom Core
+            ## HollowX ${{ steps.assets.outputs.tag }} — Material Core
 
-            ### What's New in v2.0.0
-            - **Redesigned Servers Hub:** Dedicated full-screen Servers manager with **Fastest (Top 10)** default view, collapsible **Country-Grouped** directory, real-time Xray delay probing, and one-tap **Invalid Config Cleanup**
-            - **Live Security Audit Logger:** Real-time interception tracking across LSPosed hooks (IMEI, Android ID, GPS, Clipboard, Root/VPN checks) plus live VPN, App Hider, and Deadman Switch events
-            - **App Stealth & Disguise:** Hide apps across launcher, Recents & Play Store, or camouflage HollowX as Calculator, Notes, Clock, Weather, or a custom icon
-            - **Custom Secret Dialer Code:** Set your own numeric recovery code (`*#*#CODE#*#*`) in Settings
-            - **Per-App Hardware Identity Spoofer:** Isolate IMEI, Android ID, MAC, Build model, Carrier, WebRTC & Root detection per app
-            - **Virtual GPS Teleport:** Per-app coordinates with mock-location cloak & automatic timezone sync
-            - **Xray Split Proxy:** Kernel-level VLESS, VMess, Trojan & Shadowsocks routing with DNS leak protection, Kill Switch, and Smart Auto-Failover
+            ### What's New in v2.1.0
+            - **Unified Material 3 UI & Typography:** Bundled `Plus Jakarta Sans` and `JetBrains Mono` typography, unified screen headers with 48dp accessible touch targets, semantic status tokens, and adaptive tablet layout (`720dp` max width)
+            - **Smooth Background Server Probing:** Non-blocking multi-pinging with automatic background resolution, compact server cards, and manual country group expansion
+            - **Font-Scale & Edge-to-Edge Polish:** Overflow-safe dashboard Bento tiles, consistent `24dp`/`20dp` card geometry, and clean system navigation bar insets
+            - **Core Privacy & Network Suite:** Per-app hardware identity spoofing, virtual GPS teleport, app stealth/disguise, live Security Audit Logger, and Xray split proxy with Top-10 Fastest server selection
 
             ### Requirements
             - Android 7.0+ (Android 12–16 recommended)

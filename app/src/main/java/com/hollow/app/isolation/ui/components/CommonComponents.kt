@@ -31,6 +31,7 @@ import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.material.icons.Icons
+import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ContentCopy
 import androidx.compose.material.icons.filled.ErrorOutline
@@ -38,6 +39,7 @@ import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Warning
+import androidx.compose.foundation.layout.RowScope
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
@@ -79,6 +81,123 @@ import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.HollowIconTheme
 import com.hollow.app.ui.theme.ClaySecondary
 import com.hollow.app.ui.theme.JakartaFontFamily
+import com.hollow.app.ui.theme.StatusActiveContainer
+import com.hollow.app.ui.theme.StatusActiveGreen
+import com.hollow.app.ui.theme.StatusErrorContainer
+import com.hollow.app.ui.theme.StatusErrorRed
+import com.hollow.app.ui.theme.StatusWarningAmber
+import com.hollow.app.ui.theme.StatusWarningContainer
+
+/**
+ * Unified Google Material 3 Top Screen Header used across all secondary screens:
+ * - Guaranteed 48dp touch target on the back button
+ * - Consistent 19sp Bold title + 12sp subtitle
+ * - Optional inline title badge & trailing actions
+ */
+@Composable
+fun HollowScreenHeader(
+    title: String,
+    subtitle: String? = null,
+    subtitleColor: Color? = null,
+    onBack: (() -> Unit)? = null,
+    backTestTag: String = "top_bar_back_button",
+    titleBadge: (@Composable () -> Unit)? = null,
+    actions: (@Composable RowScope.() -> Unit)? = null,
+    modifier: Modifier = Modifier
+) {
+    val scheme = MaterialTheme.colorScheme
+    Row(
+        verticalAlignment = Alignment.CenterVertically,
+        horizontalArrangement = Arrangement.SpaceBetween,
+        modifier = modifier
+            .fillMaxWidth()
+            .heightIn(min = 56.dp)
+            .padding(vertical = 4.dp)
+    ) {
+        Row(
+            verticalAlignment = Alignment.CenterVertically,
+            modifier = Modifier.weight(1f)
+        ) {
+            if (onBack != null) {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable { onBack() }
+                        .testTag(backTestTag)
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surface)
+                            .border(1.dp, scheme.outlineVariant, CircleShape)
+                    ) {
+                        Icon(
+                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                            contentDescription = "Back",
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
+                    }
+                }
+                Spacer(modifier = Modifier.width(8.dp))
+            }
+            Column(modifier = Modifier.weight(1f)) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.spacedBy(8.dp)
+                ) {
+                    Text(
+                        text = title,
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = scheme.onBackground,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis,
+                        modifier = Modifier.weight(1f, fill = false)
+                    )
+                    if (titleBadge != null) {
+                        titleBadge()
+                    }
+                }
+                if (!subtitle.isNullOrBlank()) {
+                    Spacer(modifier = Modifier.height(1.dp))
+                    Text(
+                        text = subtitle,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = subtitleColor ?: scheme.onSurfaceVariant,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
+                }
+            }
+        }
+
+        if (actions != null) {
+            Spacer(modifier = Modifier.width(8.dp))
+            Row(
+                verticalAlignment = Alignment.CenterVertically,
+                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                content = actions
+            )
+        }
+    }
+}
+
+@Composable
+fun HollowSectionLabel(
+    text: String,
+    modifier: Modifier = Modifier
+) {
+    Text(
+        text = text,
+        style = MaterialTheme.typography.labelSmall,
+        color = MaterialTheme.colorScheme.onSurfaceVariant,
+        modifier = modifier.padding(top = 6.dp, start = 4.dp, bottom = 2.dp)
+    )
+}
 
 /**
  * Global in-memory LRU cache for decoded app launcher icons so LazyColumn scrolling stays 120fps.
@@ -299,7 +418,7 @@ fun CyberStatCard(
     val scheme = MaterialTheme.colorScheme
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(20.dp),
         border = BorderStroke(1.dp, scheme.outlineVariant),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.testTag(testTag)
@@ -389,20 +508,35 @@ fun LsposedStatusBanner(
         else -> Pair("Root & LSPosed", "Not Active")
     }
 
+    val isPartial = !isChecking && !isFullyActive && (isLsposedActive || isRootActive)
+
     val pillText = when {
         isChecking -> "Checking..."
         isFullyActive -> "Working"
+        isPartial -> "Partial"
         else -> "Inactive"
+    }
+    val pillBgColor = when {
+        isChecking -> scheme.surfaceContainerHigh
+        isFullyActive -> StatusActiveContainer
+        isPartial -> StatusWarningContainer
+        else -> StatusErrorContainer
+    }
+    val pillTextColor = when {
+        isChecking -> scheme.onSurfaceVariant
+        isFullyActive -> StatusActiveGreen
+        isPartial -> StatusWarningAmber
+        else -> StatusErrorRed
     }
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBgColor),
-        shape = RoundedCornerShape(28.dp),
+        shape = RoundedCornerShape(24.dp),
         border = BorderStroke(1.dp, cardBorderColor),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(28.dp))
+            .clip(RoundedCornerShape(24.dp))
             .clickable { onToggle() }
             .testTag("lsposed_status_banner")
     ) {
@@ -498,19 +632,13 @@ fun LsposedStatusBanner(
                 ) {
                     Text(
                         text = titleLine1,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JakartaFontFamily,
-                        color = Color.White,
-                        lineHeight = 24.sp
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = scheme.onSurface
                     )
                     Text(
                         text = titleLine2,
-                        fontSize = 20.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JakartaFontFamily,
-                        color = Color.White,
-                        lineHeight = 24.sp
+                        style = MaterialTheme.typography.headlineSmall,
+                        color = scheme.onSurface
                     )
                 }
 
@@ -560,23 +688,32 @@ fun LsposedStatusBanner(
 
                     Spacer(modifier = Modifier.height(8.dp))
 
-                    // Status Pill (Working / Inactive) inside the Dot Section
+                    // Status Pill (Working / Partial / Inactive) inside the Dot Section
                     Surface(
-                        color = scheme.surfaceContainerHigh,
+                        color = pillBgColor,
                         shape = RoundedCornerShape(50),
-                        border = BorderStroke(1.dp, scheme.outlineVariant),
+                        border = BorderStroke(1.dp, pillTextColor.copy(alpha = 0.35f)),
                         modifier = Modifier
                             .clip(RoundedCornerShape(50))
                             .clickable { onToggle() }
                     ) {
-                        Text(
-                            text = pillText,
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            fontFamily = JakartaFontFamily,
-                            color = if (isFullyActive) scheme.onSurface else scheme.onSurfaceVariant,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
-                        )
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                        ) {
+                            Box(
+                                modifier = Modifier
+                                    .size(6.dp)
+                                    .clip(CircleShape)
+                                    .background(pillTextColor)
+                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            Text(
+                                text = pillText,
+                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = pillTextColor
+                            )
+                        }
                     }
                 }
             }

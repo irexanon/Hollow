@@ -97,9 +97,11 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.viewmodel.compose.viewModel
+import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.pkg.InstalledAppInfo
+import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
 
@@ -217,120 +219,79 @@ fun AppHiderScreen(
             .padding(horizontal = 16.dp)
             .testTag("app_hider_screen")
     ) {
-        Spacer(modifier = Modifier.height(2.dp))
+        Spacer(modifier = Modifier.height(4.dp))
 
-        // Compact Top Header
-        Row(
-            verticalAlignment = Alignment.CenterVertically,
-            horizontalArrangement = Arrangement.SpaceBetween,
-            modifier = Modifier.fillMaxWidth()
-        ) {
-            Row(
-                verticalAlignment = Alignment.CenterVertically,
-                modifier = Modifier.weight(1f)
-            ) {
-                if (onBack != null) {
-                    IconButton(
-                        onClick = onBack,
-                        modifier = Modifier.size(36.dp)
+        HollowScreenHeader(
+            title = if (showAllAppsMode) "Select Apps" else "Hide App",
+            subtitle = if (showAllAppsMode) {
+                "Tap any app to hide, spoof icon/name, or hide from Play Store"
+            } else {
+                "${activeStealthApps.size} app${if (activeStealthApps.size == 1) "" else "s"} hidden or disguised"
+            },
+            onBack = onBack,
+            actions = {
+                IconButton(
+                    onClick = { viewModel.refreshLauncherNow() },
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_refresh_launcher")
+                ) {
+                    Icon(
+                        imageVector = Icons.Default.Refresh,
+                        contentDescription = "Refresh Home Screen & Icon Cache",
+                        tint = scheme.primary,
+                        modifier = Modifier.size(19.dp)
+                    )
+                }
+
+                if (!showAllAppsMode) {
+                    Button(
+                        onClick = { showAllAppsMode = true },
+                        shape = RoundedCornerShape(50),
+                        colors = ButtonDefaults.buttonColors(
+                            containerColor = scheme.primary,
+                            contentColor = scheme.onPrimary
+                        ),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier
+                            .minimumInteractiveComponentSize()
+                            .testTag("btn_add_stealth_apps")
                     ) {
                         Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = scheme.onBackground
+                            imageVector = Icons.Default.Add,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Add Apps",
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
-                    Spacer(modifier = Modifier.width(4.dp))
-                }
-                Column(modifier = Modifier.weight(1f)) {
-                    Text(
-                        text = if (showAllAppsMode) "Select Apps" else "Hide App",
-                        fontSize = 18.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onBackground,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Text(
-                        text = if (showAllAppsMode) {
-                            "Tap any app to hide, spoof icon/name, or hide from Play Store"
-                        } else {
-                            "${activeStealthApps.size} app${if (activeStealthApps.size == 1) "" else "s"} hidden or disguised"
+                } else {
+                    OutlinedButton(
+                        onClick = {
+                            showAllAppsMode = false
+                            searchQuery = ""
                         },
-                        fontSize = 11.sp,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
-                    )
+                        shape = RoundedCornerShape(50),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Check,
+                            contentDescription = null,
+                            modifier = Modifier.size(16.dp)
+                        )
+                        Spacer(modifier = Modifier.width(4.dp))
+                        Text(
+                            text = "Done",
+                            style = MaterialTheme.typography.labelLarge
+                        )
+                    }
                 }
             }
-
-            IconButton(
-                onClick = { viewModel.refreshLauncherNow() },
-                modifier = Modifier
-                    .size(36.dp)
-                    .testTag("btn_refresh_launcher")
-            ) {
-                Icon(
-                    imageVector = Icons.Default.Refresh,
-                    contentDescription = "Refresh Home Screen & Icon Cache",
-                    tint = scheme.primary,
-                    modifier = Modifier.size(18.dp)
-                )
-            }
-
-            Spacer(modifier = Modifier.width(4.dp))
-
-            if (!showAllAppsMode) {
-                Button(
-                    onClick = { showAllAppsMode = true },
-                    shape = RoundedCornerShape(50),
-                    colors = ButtonDefaults.buttonColors(
-                        containerColor = scheme.primary,
-                        contentColor = scheme.onPrimary
-                    ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
-                    modifier = Modifier.testTag("btn_add_stealth_apps")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Add Apps",
-                        fontSize = 13.sp,
-                        fontFamily = JakartaFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            } else {
-                OutlinedButton(
-                    onClick = {
-                        showAllAppsMode = false
-                        searchQuery = ""
-                    },
-                    shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp)
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Check,
-                        contentDescription = null,
-                        modifier = Modifier.size(16.dp)
-                    )
-                    Spacer(modifier = Modifier.width(4.dp))
-                    Text(
-                        text = "Done",
-                        fontSize = 13.sp,
-                        fontFamily = JakartaFontFamily,
-                        fontWeight = FontWeight.SemiBold
-                    )
-                }
-            }
-        }
+        )
 
         // Only show Profile Pills row when Work Profile or Cloned apps are active on the device
         if (workProfileAppsCount > 0 || clonedAppsCount > 0) {

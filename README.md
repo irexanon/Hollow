@@ -1,4 +1,4 @@
-# HollowX — v2.0.0 Phantom Core
+# HollowX — v2.1.0 Material Core
 
 > **Reclaim your digital sovereignty.** HollowX is an advanced privacy defense suite for Android that isolates untrusted applications, spoofs device fingerprints, and shields your personal identity from tracker networks and telemetry surveillance.
 
@@ -61,10 +61,10 @@ Gain complete transparency into background app behavior:
 
 ## Design & Experience
 
-HollowX is crafted with an ultra-minimalist, distraction-free **Material 3 dark interface**:
-- **Clean Dashboard:** High-density status cards provide instant visibility over active protection layers.
-- **Responsive Navigation:** Fast, fluid transitions designed for swift one-handed mobile use.
-- **Status Indicators:** Clear visual feedback confirms active protection states at a glance.
+HollowX is crafted with a cohesive **Material 3 dark interface** powered by `Plus Jakarta Sans` & `JetBrains Mono` typography:
+- **Clean Dashboard:** Overflow-safe Bento status tiles and unified screen headers provide instant visibility over active protection layers.
+- **Responsive Navigation:** Adaptive layout scaling, 48dp accessible touch targets, and smooth edge-to-edge transitions.
+- **Status Indicators:** Semantic color tokens and clear visual badges confirm active protection states at a glance.
 
 ---
 

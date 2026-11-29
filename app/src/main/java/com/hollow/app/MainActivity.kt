@@ -20,6 +20,7 @@ import androidx.compose.foundation.layout.height
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
+import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.KeyboardOptions
@@ -192,6 +193,7 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
         snackbarHost = { SnackbarHost(snackbarHostState) }
     ) { innerPadding ->
         Box(
+            contentAlignment = Alignment.TopCenter,
             modifier = Modifier
                 .fillMaxSize()
                 .padding(innerPadding)
@@ -201,80 +203,54 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                 transitionSpec = {
                     Motion.fadeThroughEnter().togetherWith(Motion.fadeThroughExit())
                 },
-                label = "nav_animated_content"
+                label = "nav_animated_content",
+                modifier = Modifier
+                    .fillMaxSize()
+                    .widthIn(max = 720.dp)
             ) { screen ->
-                val showScreenTopBar = screen == NavDestination.DASHBOARD ||
-                        screen == NavDestination.MOUNTS
+                val showScreenTopBar = screen == NavDestination.DASHBOARD
 
                 Column(modifier = Modifier.fillMaxSize()) {
                     if (showScreenTopBar) {
                         TopAppBar(
                             windowInsets = androidx.compose.foundation.layout.WindowInsets(0, 0, 0, 0),
-                            navigationIcon = {
-                                if (screen != NavDestination.DASHBOARD) {
-                                    IconButton(
-                                        onClick = { currentScreen = NavDestination.DASHBOARD },
-                                        modifier = Modifier.testTag("top_bar_back_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                            contentDescription = "Back",
-                                            tint = scheme.onBackground
-                                        )
-                                    }
-                                }
-                            },
                             title = {
-                                if (screen == NavDestination.DASHBOARD) {
-                                    Row(
-                                        verticalAlignment = Alignment.CenterVertically
-                                    ) {
-                                        com.hollow.app.isolation.ui.components.HollowDynamicEmblem(
-                                            size = 28.dp
-                                        )
-                                        Spacer(modifier = Modifier.width(12.dp))
-                                        Text(
-                                            text = "HollowX",
-                                            fontSize = 22.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            fontFamily = JakartaFontFamily,
-                                            color = scheme.onBackground
-                                        )
-                                    }
-                                } else {
+                                Row(
+                                    verticalAlignment = Alignment.CenterVertically
+                                ) {
+                                    com.hollow.app.isolation.ui.components.HollowDynamicEmblem(
+                                        size = 28.dp
+                                    )
+                                    Spacer(modifier = Modifier.width(12.dp))
                                     Text(
-                                         text = screen.label,
-                                         fontSize = 19.sp,
-                                         fontWeight = FontWeight.Bold,
-                                         fontFamily = JakartaFontFamily,
-                                         color = scheme.onBackground
-                                     )
+                                        text = "HollowX",
+                                        style = MaterialTheme.typography.headlineMedium,
+                                        color = scheme.onBackground
+                                    )
                                 }
                             },
                             actions = {
-                                if (screen == NavDestination.DASHBOARD) {
-                                    IconButton(
-                                        onClick = { currentScreen = NavDestination.GETTING_STARTED },
-                                        modifier = Modifier.testTag("top_bar_guide_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.HelpOutline,
-                                            contentDescription = "Getting Started & Guide",
-                                            tint = scheme.onBackground,
-                                            modifier = Modifier.size(23.dp)
-                                        )
-                                    }
-                                    IconButton(
-                                        onClick = { currentScreen = NavDestination.SETTINGS },
-                                        modifier = Modifier.testTag("top_bar_settings_button")
-                                    ) {
-                                        Icon(
-                                            imageVector = Icons.Default.Settings,
-                                            contentDescription = "Settings",
-                                            tint = scheme.onBackground,
-                                            modifier = Modifier.size(24.dp)
-                                        )
-                                    }
+                                IconButton(
+                                    onClick = { currentScreen = NavDestination.GETTING_STARTED },
+                                    modifier = Modifier.testTag("top_bar_guide_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.HelpOutline,
+                                        contentDescription = "Getting Started & Guide",
+                                        tint = scheme.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
+                                }
+                                IconButton(
+                                    onClick = { currentScreen = NavDestination.SETTINGS },
+                                    modifier = Modifier.testTag("top_bar_settings_button")
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Settings,
+                                        contentDescription = "Settings",
+                                        tint = scheme.onBackground,
+                                        modifier = Modifier.size(22.dp)
+                                    )
                                 }
                             },
                             colors = TopAppBarDefaults.topAppBarColors(
@@ -307,7 +283,10 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
                                 viewModel = viewModel,
                                 onBack = { currentScreen = NavDestination.DASHBOARD }
                             )
-                            NavDestination.MOUNTS -> MountTerminalScreen(viewModel = viewModel)
+                            NavDestination.MOUNTS -> MountTerminalScreen(
+                                viewModel = viewModel,
+                                onBack = { currentScreen = NavDestination.DASHBOARD }
+                            )
                             NavDestination.AUDIT -> AuditLogsScreen(
                                 onBack = { currentScreen = NavDestination.DASHBOARD }
                             )
@@ -373,18 +352,15 @@ private fun HollowPinLockScreen(
 
         Text(
             text = "HollowX Locked",
-            fontSize = 24.sp,
-            fontWeight = FontWeight.ExtraBold,
-            fontFamily = JakartaFontFamily,
+            style = MaterialTheme.typography.headlineMedium,
             color = scheme.onBackground
         )
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = if (useTextPasswordMode) "Enter your password to unlock HollowX"
             else "Enter your PIN to unlock HollowX",
-            fontSize = 13.sp,
+            style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
-            fontFamily = JakartaFontFamily,
             textAlign = TextAlign.Center
         )
 

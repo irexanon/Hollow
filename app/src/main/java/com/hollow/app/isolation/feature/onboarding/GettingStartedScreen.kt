@@ -41,6 +41,7 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
@@ -238,58 +239,13 @@ fun GettingStartedScreen(
                         transitionSpec = { fadeIn(tween(180)).togetherWith(fadeOut(tween(120))) },
                         label = "top_left_nav"
                     ) { canGoBack ->
-                        if (canGoBack) {
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(42.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.surface)
-                                    .clickable {
-                                        scope.launch {
-                                            pagerState.animateScrollToPage(
-                                                page = 0,
-                                                animationSpec = spring(
-                                                    dampingRatio = Spring.DampingRatioNoBouncy,
-                                                    stiffness = Spring.StiffnessMediumLow
-                                                )
-                                            )
-                                        }
-                                    }
-                            ) {
-                                Icon(
-                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                                    contentDescription = "Back",
-                                    tint = scheme.onSurface,
-                                    modifier = Modifier.size(20.dp)
-                                )
-                            }
-                        } else {
-                            Spacer(modifier = Modifier.size(42.dp))
-                        }
-                    }
-
-                    TextButton(
-                        onClick = onCompleteOnboarding,
-                        modifier = Modifier.testTag("btn_skip_onboarding")
-                    ) {
-                        Text(
-                            text = "Skip",
-                            fontSize = 14.sp,
-                            fontWeight = FontWeight.SemiBold,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                } else {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(44.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surface)
-                            .clickable {
-                                if (pagerState.currentPage > 0) {
+                    if (canGoBack) {
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(48.dp)
+                                .clip(CircleShape)
+                                .clickable {
                                     scope.launch {
                                         pagerState.animateScrollToPage(
                                             page = 0,
@@ -299,31 +255,94 @@ fun GettingStartedScreen(
                                             )
                                         )
                                     }
-                                } else {
-                                    onBack()
                                 }
+                        ) {
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier
+                                    .size(40.dp)
+                                    .clip(CircleShape)
+                                    .background(scheme.surface)
+                            ) {
+                                Icon(
+                                    imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                                    contentDescription = "Back",
+                                    tint = scheme.onSurface,
+                                    modifier = Modifier.size(19.dp)
+                                )
                             }
-                            .testTag("top_bar_back_button")
+                        }
+                    } else {
+                        Spacer(modifier = Modifier.size(48.dp))
+                    }
+                }
+
+                TextButton(
+                    onClick = onCompleteOnboarding,
+                    modifier = Modifier.testTag("btn_skip_onboarding")
+                ) {
+                    Text(
+                        text = "Skip",
+                        style = MaterialTheme.typography.labelLarge,
+                        color = scheme.onSurfaceVariant
+                    )
+                }
+            } else {
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            if (pagerState.currentPage > 0) {
+                                scope.launch {
+                                    pagerState.animateScrollToPage(
+                                        page = 0,
+                                        animationSpec = spring(
+                                            dampingRatio = Spring.DampingRatioNoBouncy,
+                                            stiffness = Spring.StiffnessMediumLow
+                                        )
+                                    )
+                                }
+                            } else {
+                                onBack()
+                            }
+                        }
+                        .testTag("top_bar_back_button")
+                ) {
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(40.dp)
+                            .clip(CircleShape)
+                            .background(scheme.surface)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(20.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
+                }
 
+                Box(
+                    contentAlignment = Alignment.Center,
+                    modifier = Modifier
+                        .size(48.dp)
+                        .clip(CircleShape)
+                        .clickable {
+                            hasNotificationsPermission = checkNotificationsGranted(context)
+                            viewModel.refreshDiagnostics()
+                        }
+                        .testTag("btn_refresh_getting_started")
+                ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
+                            .size(40.dp)
                             .clip(CircleShape)
                             .background(scheme.surface)
-                            .clickable {
-                                hasNotificationsPermission = checkNotificationsGranted(context)
-                                viewModel.refreshDiagnostics()
-                            }
-                            .testTag("btn_refresh_getting_started")
                     ) {
                         Icon(
                             imageVector = Icons.Default.Refresh,
@@ -333,6 +352,7 @@ fun GettingStartedScreen(
                         )
                     }
                 }
+            }
             }
 
             // 2-Page HorizontalPager: Page 0 (Getting Started & Features), Page 1 (Permissions)
@@ -383,6 +403,7 @@ fun GettingStartedScreen(
                 horizontalAlignment = Alignment.CenterHorizontally,
                 modifier = Modifier
                     .fillMaxWidth()
+                    .navigationBarsPadding()
                     .padding(horizontal = 20.dp)
                     .padding(top = 6.dp, bottom = 18.dp)
             ) {
@@ -521,35 +542,30 @@ private fun GettingStartedFeaturesPage(
 
             Text(
                 text = "Welcome to HollowX",
-                fontSize = 27.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.6).sp,
+                style = MaterialTheme.typography.headlineLarge,
                 color = scheme.onBackground,
-                textAlign = TextAlign.Center,
-                fontFamily = JakartaFontFamily
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = "Core privacy modules & quick usage guide for per-app isolation.",
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                fontFamily = JakartaFontFamily,
                 modifier = Modifier.padding(horizontal = 12.dp)
             )
         }
 
-        // Unified Material 3 Grouped Features + Usage Surface (matches Page 2's 28.dp grouped card + bottom tip pill)
+        // Unified Material 3 Grouped Features + Usage Surface
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
@@ -774,35 +790,30 @@ private fun PermissionsSimplePage(
 
             Text(
                 text = if (allGranted) "You're all set" else "Permissions & Access",
-                fontSize = 27.sp,
-                fontWeight = FontWeight.ExtraBold,
-                letterSpacing = (-0.6).sp,
+                style = MaterialTheme.typography.headlineLarge,
                 color = scheme.onBackground,
-                textAlign = TextAlign.Center,
-                fontFamily = JakartaFontFamily
+                textAlign = TextAlign.Center
             )
 
             Spacer(modifier = Modifier.height(6.dp))
 
             Text(
                 text = "Enable these core permissions so HollowX can hook target apps and route traffic.",
-                fontSize = 13.5.sp,
-                lineHeight = 19.sp,
+                style = MaterialTheme.typography.bodyMedium,
                 color = scheme.onSurfaceVariant,
                 textAlign = TextAlign.Center,
-                fontFamily = JakartaFontFamily,
                 modifier = Modifier.padding(horizontal = 16.dp)
             )
         }
 
-        // Single Clean Material 3 Grouped Surface (28.dp radius matching Settings/Dashboard)
+        // Single Clean Material 3 Grouped Surface (24.dp radius matching Settings/Dashboard)
         Column(
             verticalArrangement = Arrangement.spacedBy(12.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(28.dp),
+                shape = RoundedCornerShape(24.dp),
                 border = BorderStroke(1.dp, scheme.outlineVariant),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier

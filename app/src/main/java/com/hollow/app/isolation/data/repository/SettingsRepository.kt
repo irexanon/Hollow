@@ -25,7 +25,10 @@ import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.asStateFlow
 import kotlinx.coroutines.flow.update
+import kotlinx.coroutines.flow.updateAndGet
 import kotlinx.coroutines.launch
+import kotlinx.coroutines.sync.Mutex
+import kotlinx.coroutines.sync.withLock
 import kotlinx.coroutines.withContext
 
 /**
@@ -97,12 +100,20 @@ class SettingsRepository(
         _terminalLogs.update { (it + "[$stamp] $log").takeLast(150) }
     }
 
-    fun updateSettings(transform: (AppSettings) -> AppSettings): AppSettings {
-        val next = transform(_settings.value)
-        _settings.value = next
-        appScope.launch(Dispatchers.IO) {
-            runHollowCatching("SettingsRepository") {
-                SettingsStore.save(context, next)
+    private val saveMutex = Mutex()
+
+    fun updateSettings(
+        persist: Boolean = true,
+        transform: (AppSettings) -> AppSettings
+    ): AppSettings {
+        val next = _settings.updateAndGet(transform)
+        if (persist) {
+            appScope.launch(Dispatchers.IO) {
+                saveMutex.withLock {
+                    runHollowCatching("SettingsRepository") {
+                        SettingsStore.save(context, _settings.value)
+                    }
+                }
             }
         }
         return next

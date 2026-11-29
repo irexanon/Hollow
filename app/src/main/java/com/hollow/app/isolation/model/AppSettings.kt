@@ -225,7 +225,7 @@ object SettingsStore {
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
             .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
-            .commit()
+            .apply()
         IsolationRuleManager.publishSystemUiTrigger(
             enabled = settings.systemUiTriggerEnabled,
             customDialerCode = settings.customDialerCode.filter { it.isDigit() }
