@@ -48,7 +48,7 @@ object GithubReleaseUpdater {
     fun upToDateFallback(): GithubReleaseInfo = GithubReleaseInfo(
         tagName = "v${BuildConfig.VERSION_NAME}",
         cleanVersion = normalizeVersion(BuildConfig.VERSION_NAME),
-        releaseName = "HollowX v${BuildConfig.VERSION_NAME}",
+        releaseName = "HollowX v${BuildConfig.VERSION_NAME} — Phantom Core",
         releaseNotes = "",
         publishedAt = "",
         htmlUrl = PUBLIC_RELEASES_URL,

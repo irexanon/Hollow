@@ -44,13 +44,16 @@ interface IsolationDao {
 
     // Audit Logs
     @Query("SELECT * FROM access_audit_logs ORDER BY timestamp DESC LIMIT :limit")
-    fun getRecentAuditLogs(limit: Int = 100): Flow<List<AccessAuditLog>>
+    fun getRecentAuditLogs(limit: Int = 200): Flow<List<AccessAuditLog>>
 
     @Query("SELECT * FROM access_audit_logs WHERE packageName = :pkg ORDER BY timestamp DESC LIMIT :limit")
     fun getLogsForPackage(pkg: String, limit: Int = 50): Flow<List<AccessAuditLog>>
 
     @Insert
     suspend fun insertAuditLog(log: AccessAuditLog)
+
+    @Query("DELETE FROM access_audit_logs WHERE id NOT IN (SELECT id FROM access_audit_logs ORDER BY timestamp DESC LIMIT :maxRows)")
+    suspend fun pruneAuditLogs(maxRows: Int = 500)
 
     @Query("DELETE FROM access_audit_logs")
     suspend fun clearAuditLogs()

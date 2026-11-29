@@ -5,9 +5,11 @@ import android.net.Uri
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
+import com.hollow.app.isolation.data.repository.AuditRepository
 import com.hollow.app.isolation.data.repository.IsolationConfigRepository
 import com.hollow.app.isolation.data.repository.SettingsRepository
 import com.hollow.app.isolation.model.AppSettings
+import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.HollowIconTheme
 import com.hollow.app.isolation.model.LauncherVisibilityMode
@@ -21,10 +23,12 @@ import com.hollow.app.isolation.util.GithubReleaseUpdater
 import com.hollow.app.isolation.util.ReleaseUpdateState
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
+import com.hollow.app.isolation.v2ray.ProtocolRanker
 import com.hollow.app.isolation.v2ray.PublicFetchState
 import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.isolation.v2ray.XrayConfigGenerator
+import com.hollow.app.isolation.v2ray.XrayEndToEndProber
 import com.hollow.app.isolation.v2ray.XrayIptablesManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
@@ -41,7 +45,8 @@ import kotlinx.coroutines.withContext
 class SettingsViewModel(
     private val app: Application,
     private val settingsRepository: SettingsRepository,
-    private val configRepository: IsolationConfigRepository
+    private val configRepository: IsolationConfigRepository,
+    private val auditRepository: AuditRepository
 ) : ViewModel() {
 
     val settings: StateFlow<AppSettings> = settingsRepository.settings
@@ -55,6 +60,8 @@ class SettingsViewModel(
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps
 
     val liveLatencyMs: StateFlow<Int> = HollowV2RayCore.liveLatencyMs
+    val uplinkBytes: StateFlow<Long> = HollowV2RayCore.uplinkBytesFlow
+    val downlinkBytes: StateFlow<Long> = HollowV2RayCore.downlinkBytesFlow
     val isV2RayRunning: StateFlow<Boolean> = HollowV2RayCore.isRunningFlow
     val xrayVersion: StateFlow<String> = HollowV2RayCore.xrayVersionFlow
     val isBinaryReady: StateFlow<Boolean> = HollowV2RayCore.isBinaryReadyFlow
@@ -75,8 +82,8 @@ class SettingsViewModel(
     private val _isPingingServers = MutableStateFlow(false)
     val isPingingServers: StateFlow<Boolean> = _isPingingServers.asStateFlow()
 
-    private val _isCleaningServers = MutableStateFlow(false)
-    val isCleaningServers: StateFlow<Boolean> = _isCleaningServers.asStateFlow()
+    private val _pingingServerIds = MutableStateFlow<Set<String>>(emptySet())
+    val pingingServerIds: StateFlow<Set<String>> = _pingingServerIds.asStateFlow()
 
     private val _isNetProxyModuleDetected = MutableStateFlow(false)
     val isNetProxyModuleDetectedFlow: StateFlow<Boolean> = _isNetProxyModuleDetected.asStateFlow()
@@ -147,17 +154,22 @@ class SettingsViewModel(
         onFinished: (Int) -> Unit = {}
     ) {
         viewModelScope.launch(Dispatchers.IO) {
-            val fetched = PublicV2RayFetcher.fetchAndPingServers(url)
+            val fetched = PublicV2RayFetcher.fetchAndPingServers(
+                sourceUrl = url,
+                context = app
+            )
             if (fetched.isNotEmpty()) {
                 val userCustom = settings.value.customProxyServers.filter { it.isCustom }
-                val fetchedKeys = fetched.map { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }.toSet()
+                val fetchedKeys = fetched.map { ProtocolRanker.dedupKey(it) }.toSet()
                 val keptCustom = userCustom.filterNot {
-                    "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" in fetchedKeys
+                    ProtocolRanker.dedupKey(it) in fetchedKeys
                 }
                 val merged = (keptCustom + fetched)
                     .sortedWith(compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
 
-                val fastestId = merged.firstOrNull()?.id ?: settings.value.activeProxyServerId
+                val fastestId = merged.firstOrNull { it.latencyMs > 0 }?.id
+                    ?: merged.firstOrNull()?.id
+                    ?: settings.value.activeProxyServerId
                 settingsRepository.updateSettings {
                     it.copy(
                         customProxyServers = merged,
@@ -165,9 +177,9 @@ class SettingsViewModel(
                     )
                 }
                 configRepository.syncStealthRulesToHooks()
-                val best = merged.firstOrNull()
-                val pingLabel = if (best != null && best.latencyMs > 0) " (Fastest: ${best.latencyMs} ms)" else ""
-                settingsRepository.postStatusMessage("Loaded top ${fetched.size} working servers$pingLabel")
+                val best = merged.firstOrNull { it.latencyMs > 0 }
+                val pingLabel = if (best != null) " (Fastest: ${best.countryName} ${best.latencyMs} ms)" else ""
+                settingsRepository.postStatusMessage("Verified ${fetched.size} working servers$pingLabel")
                 withContext(Dispatchers.Main) {
                     onFinished(fetched.size)
                 }
@@ -185,29 +197,60 @@ class SettingsViewModel(
         viewModelScope.launch(Dispatchers.IO) {
             _isPingingServers.value = true
             try {
-                val semaphore = Semaphore(64)
-                val updated = coroutineScope {
+                // Stage 1: Quick TCP reachability check
+                val tcpSemaphore = Semaphore(64)
+                val tcpResults = coroutineScope {
                     currentServers.map { srv ->
                         async(Dispatchers.IO) {
-                            semaphore.withPermit {
-                                val rtt = HollowV2RayCore.probeLatency(srv, timeoutMs = 1500)
-                                srv.copy(latencyMs = if (rtt > 0) rtt else 0)
+                            tcpSemaphore.withPermit {
+                                val rtt = PublicV2RayFetcher.measureTcpPing(srv.host, srv.port, 1400)
+                                srv to rtt
                             }
                         }
                     }.awaitAll()
-                }.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
+                }
+
+                val tcpAliveServers = tcpResults.filter { it.second > 0 }.map { it.first }
+                val xrayMap = if (tcpAliveServers.isNotEmpty()) {
+                    XrayEndToEndProber.probeServersBatchViaXray(
+                        context = app,
+                        servers = tcpAliveServers,
+                        batchSize = 20,
+                        timeoutMs = 3000
+                    )
+                } else {
+                    emptyMap()
+                }
+
+                val updated = currentServers.map { srv ->
+                    val realPing = xrayMap[srv.id] ?: -1
+                    srv.copy(latencyMs = if (realPing > 0) realPing else -1)
+                }.sortedWith(
+                    compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                        .thenBy { ProtocolRanker.protocolTier(it) }
+                )
 
                 val fastest = updated.firstOrNull { it.latencyMs > 0 }
+                val curActive = updated.firstOrNull { it.id == settings.value.activeProxyServerId }
+                val nextActiveId = when {
+                    curActive != null && curActive.latencyMs > 0 -> curActive.id
+                    fastest != null -> fastest.id
+                    else -> settings.value.activeProxyServerId
+                }
+
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
                         customProxyServers = updated,
-                        activeProxyServerId = fastest?.id ?: cur.activeProxyServerId
+                        activeProxyServerId = nextActiveId
                     )
                 }
                 val workingCount = updated.count { it.latencyMs > 0 }
                 settingsRepository.postStatusMessage(
-                    if (workingCount > 0) "Ping test complete: $workingCount/${updated.size} servers online (Best: ${fastest?.latencyMs} ms)"
-                    else "Ping test finished: No servers responded in time"
+                    if (workingCount > 0 && fastest != null) {
+                        "Verified $workingCount/${updated.size} servers · Fastest: ${fastest.countryName} (${fastest.latencyMs} ms)"
+                    } else {
+                        "Tested ${updated.size} servers, none passed proxy check"
+                    }
                 )
             } finally {
                 _isPingingServers.value = false
@@ -215,56 +258,27 @@ class SettingsViewModel(
         }
     }
 
-    /**
-     * Probes all saved proxy servers concurrently and removes dead (timed-out/invalid) or high-ping (> maxPingMs) nodes,
-     * keeping only fast working proxies and auto-selecting the lowest-ping server.
-     */
-    fun cleanDeadOrSlowProxies(maxPingMs: Int = PublicV2RayFetcher.DEFAULT_MAX_PING_MS) {
-        val currentServers = settings.value.customProxyServers
-        if (currentServers.isEmpty() || _isCleaningServers.value || _isPingingServers.value) {
-            if (currentServers.isEmpty()) {
-                settingsRepository.postStatusMessage("No saved servers to clean. Tap 'Fetch' to load working servers.")
-            }
-            return
-        }
+    fun pingSingleServer(proxyId: String) {
+        val srv = settings.value.customProxyServers.firstOrNull { it.id == proxyId } ?: return
+        if (proxyId in _pingingServerIds.value) return
         viewModelScope.launch(Dispatchers.IO) {
-            _isCleaningServers.value = true
-            _isPingingServers.value = true
+            _pingingServerIds.value = _pingingServerIds.value + proxyId
             try {
-                val res = PublicV2RayFetcher.cleanDeadAndHighPingServers(
-                    servers = currentServers,
-                    maxPingMs = maxPingMs,
-                    pingTimeoutMs = 1200
-                )
-                val surviving = res.survivingServers
-                val totalRemoved = currentServers.size - surviving.size
-                val nextActiveId = when {
-                    surviving.isEmpty() -> ""
-                    surviving.any { it.id == settings.value.activeProxyServerId } -> surviving.first().id
-                    else -> surviving.first().id
-                }
-                val wasConnected = settings.value.vpnTunnelEnabled
-                if (surviving.isEmpty() && wasConnected) {
-                    HollowV2RayCore.stop()
-                    XrayIptablesManager.flushRules()
-                }
+                val rtt = XrayEndToEndProber.probeSingleServerRealDelay(app, srv, timeoutMs = 3200)
+                val newLatency = if (rtt > 0) rtt else -1
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
-                        customProxyServers = surviving,
-                        activeProxyServerId = nextActiveId,
-                        vpnTunnelEnabled = wasConnected && surviving.isNotEmpty()
+                        customProxyServers = cur.customProxyServers.map {
+                            if (it.id == proxyId) it.copy(latencyMs = newLatency) else it
+                        }
                     )
                 }
-                configRepository.syncStealthRulesToHooks()
-                val msg = if (surviving.isNotEmpty()) {
-                    "Cleaned $totalRemoved dead/slow proxies (${res.removedDeadCount} dead, ${res.removedSlowCount} >${maxPingMs}ms) • Kept ${surviving.size} fast (${res.bestPingMs} ms)"
-                } else {
-                    "Removed all $totalRemoved dead/slow servers. Tap 'Fetch' to get fresh working proxies."
-                }
-                settingsRepository.postStatusMessage(msg)
+                settingsRepository.postStatusMessage(
+                    if (newLatency > 0) "${srv.name} verified: $newLatency ms"
+                    else "${srv.name} (${srv.host}:${srv.port}) timed out"
+                )
             } finally {
-                _isCleaningServers.value = false
-                _isPingingServers.value = false
+                _pingingServerIds.value = _pingingServerIds.value - proxyId
             }
         }
     }
@@ -402,6 +416,19 @@ class SettingsViewModel(
                 LauncherVisibilityMode.DISGUISED -> "HollowX disguised as ${next.hollowCustomName}"
                 LauncherVisibilityMode.VISIBLE -> "HollowX launcher visibility restored"
             }
+            val auditAction = when (visibilityMode) {
+                LauncherVisibilityMode.HIDDEN -> AuditAction.SPOOFED_EMPTY
+                LauncherVisibilityMode.DISGUISED -> AuditAction.ENCRYPTED
+                LauncherVisibilityMode.VISIBLE -> AuditAction.PERMITTED
+            }
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = app.packageName,
+                appName = "HollowX Stealth",
+                requestedPath = msg,
+                action = auditAction,
+                operation = "SELF_STEALTH"
+            )
             settingsRepository.postStatusMessage(msg)
         }
     }
@@ -491,6 +518,14 @@ class SettingsViewModel(
             viewModelScope.launch(Dispatchers.IO) {
                 HollowV2RayCore.stop()
                 XrayIptablesManager.flushRules()
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = app.packageName,
+                    appName = "HollowX VPN",
+                    requestedPath = "VPN Disconnected • Direct routing restored",
+                    action = AuditAction.PERMITTED,
+                    operation = "DISCONNECT"
+                )
                 settingsRepository.postStatusMessage("Disconnected & restored normal internet routing")
             }
             return
@@ -568,7 +603,10 @@ class SettingsViewModel(
                         server = candidate,
                         scope = viewModelScope,
                         useTproxy = useTproxy,
-                        verifyEndToEndTunnel = true
+                        verifyEndToEndTunnel = true,
+                        onTunnelStalled = {
+                            triggerSmartFailover(candidate.id)
+                        }
                     )
                     lastStartRes = res
                     if (res.isSuccess) {
@@ -607,6 +645,15 @@ class SettingsViewModel(
                     } else {
                         _vpnConnectionError.value = lastStartRes?.errorMessage
                             ?: "Selected proxy server is dead or unreachable. Try 'Clean Dead / Slow' or 'Fetch Working Servers'."
+                        auditRepository.recordEvent(
+                            scope = viewModelScope,
+                            packageName = app.packageName,
+                            appName = "HollowX VPN",
+                            requestedPath = "VPN Connection Failed • ${srv.host}:${srv.port}",
+                            action = AuditAction.BLOCKED,
+                            operation = "CONNECT_ERR",
+                            details = _vpnConnectionError.value.orEmpty()
+                        )
                     }
                     return@launch
                 }
@@ -666,6 +713,16 @@ class SettingsViewModel(
                     " • Local SOCKS5/HTTP (10808/10809)"
                 }
                 val failoverNote = if (finalServer.id != srv.id) " (Auto-switched from dead node)" else ""
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = app.packageName,
+                    appName = "HollowX VPN",
+                    requestedPath = "VPN Connected • ${finalServer.countryName} (${finalServer.protocol.badge}) • ${finalServer.host}:${finalServer.port}",
+                    action = AuditAction.REDIRECTED,
+                    operation = "CONNECT",
+                    targetResolvedPath = "127.0.0.1:10808",
+                    details = "${finalServer.name}$modeNote$failoverNote"
+                )
                 settingsRepository.postStatusMessage("Connected to ${finalServer.name}$failoverNote (${finalServer.protocol.badge}$modeNote)")
             } finally {
                 _isConnectingVpn.value = false
@@ -678,22 +735,49 @@ class SettingsViewModel(
         configRepository.syncStealthRulesToHooks()
         val srv = next.activeServer ?: return
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = HollowV2RayCore.probeLatency(srv)
-            if (rtt > 0) {
-                settingsRepository.updateSettings { cur ->
-                    cur.copy(
-                        customProxyServers = cur.customProxyServers.map {
-                            if (it.id == srv.id) it.copy(latencyMs = rtt) else it
-                        }
-                    )
-                }
+            val rtt = XrayEndToEndProber.probeSingleServerRealDelay(app, srv, timeoutMs = 3000)
+            val updatedLatency = if (rtt > 0) rtt else -1
+            settingsRepository.updateSettings { cur ->
+                cur.copy(
+                    customProxyServers = cur.customProxyServers.map {
+                        if (it.id == srv.id) it.copy(latencyMs = updatedLatency) else it
+                    }
+                )
             }
             if (next.vpnTunnelEnabled) {
-                // Reconnect seamlessly to the newly selected server
                 setVpnTunnelEnabled(true)
             }
         }
         settingsRepository.postStatusMessage("Selected server: ${srv.name}")
+    }
+
+    private fun triggerSmartFailover(stalledServerId: String) {
+        if (_isConnectingVpn.value || !settings.value.vpnTunnelEnabled) return
+        val nextCandidate = settings.value.customProxyServers
+            .filter { it.id != stalledServerId }
+            .sortedWith(
+                compareBy<VpnProxyServer> { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+                    .thenBy { ProtocolRanker.protocolTier(it) }
+            )
+            .firstOrNull() ?: return
+        settingsRepository.updateSettings { cur ->
+            cur.copy(
+                activeProxyServerId = nextCandidate.id,
+                customProxyServers = cur.customProxyServers.map {
+                    if (it.id == stalledServerId) it.copy(latencyMs = -1) else it
+                }
+            )
+        }
+        auditRepository.recordEvent(
+            scope = viewModelScope,
+            packageName = app.packageName,
+            appName = "HollowX VPN",
+            requestedPath = "VPN Failover • Switched to ${nextCandidate.name}",
+            action = AuditAction.REDIRECTED,
+            operation = "FAILOVER"
+        )
+        settingsRepository.postStatusMessage("Connection stalled — switching to ${nextCandidate.name}")
+        setVpnTunnelEnabled(true)
     }
 
     fun importProxyServerFromUri(rawInput: String): Boolean {
@@ -712,12 +796,13 @@ class SettingsViewModel(
         }
         configRepository.syncStealthRulesToHooks()
         viewModelScope.launch(Dispatchers.IO) {
-            val rtt = HollowV2RayCore.probeLatency(toAdd.first())
+            val first = toAdd.first()
+            val rtt = XrayEndToEndProber.probeSingleServerRealDelay(app, first, timeoutMs = 3000)
             if (rtt > 0) {
                 settingsRepository.updateSettings { cur ->
                     cur.copy(
                         customProxyServers = cur.customProxyServers.map {
-                            if (it.id == toAdd.first().id) it.copy(latencyMs = rtt) else it
+                            if (it.id == first.id) it.copy(latencyMs = rtt) else it
                         }
                     )
                 }
@@ -743,10 +828,15 @@ class SettingsViewModel(
     }
 
     fun deleteCustomProxyServer(proxyId: String) {
+        deleteProxyServersByIds(setOf(proxyId))
+    }
+
+    fun deleteProxyServersByIds(proxyIds: Set<String>) {
+        if (proxyIds.isEmpty()) return
         val current = settings.value
-        val remainingCustom = current.customProxyServers.filterNot { it.id == proxyId }
+        val remainingCustom = current.customProxyServers.filterNot { it.id in proxyIds }
         val allRemaining = remainingCustom + VpnProxyPresets.defaultServers
-        val nextActive = if (current.activeProxyServerId == proxyId) {
+        val nextActive = if (current.activeProxyServerId in proxyIds) {
             allRemaining.firstOrNull()?.id ?: ""
         } else {
             current.activeProxyServerId
@@ -766,7 +856,93 @@ class SettingsViewModel(
             )
         }
         configRepository.syncStealthRulesToHooks()
-        settingsRepository.postStatusMessage("Removed server")
+        val removedCount = current.customProxyServers.size - remainingCustom.size
+        settingsRepository.postStatusMessage(
+            if (removedCount == 1) "Removed server" else "Removed $removedCount servers"
+        )
+    }
+
+    fun deleteDuplicateProxyServers() {
+        val current = settings.value.customProxyServers
+        if (current.isEmpty()) return
+        val seen = HashSet<String>()
+        val duplicateIds = LinkedHashSet<String>()
+        val prioritized = current.sortedWith(
+            compareByDescending<VpnProxyServer> { it.id == settings.value.activeProxyServerId }
+                .thenBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE }
+        )
+        prioritized.forEach { srv ->
+            if (!seen.add(ProtocolRanker.dedupKey(srv))) {
+                duplicateIds.add(srv.id)
+            }
+        }
+        if (duplicateIds.isEmpty()) {
+            settingsRepository.postStatusMessage("No duplicate servers found")
+        } else {
+            deleteProxyServersByIds(duplicateIds)
+        }
+    }
+
+    fun deleteInvalidProxyServers() {
+        val current = settings.value.customProxyServers
+        val invalidIds = current
+            .filter { !PublicV2RayFetcher.isServerConfigValid(it) }
+            .map { it.id }
+            .toSet()
+        if (invalidIds.isEmpty()) {
+            settingsRepository.postStatusMessage("No invalid servers found")
+        } else {
+            deleteProxyServersByIds(invalidIds)
+        }
+    }
+
+    fun updateCustomProxyServerJson(proxyId: String, updatedJson: String): Boolean {
+        val trimmed = updatedJson.trim()
+        return try {
+            val obj = org.json.JSONObject(trimmed)
+            val outboundObj = if (obj.has("outbounds")) {
+                val arr = obj.optJSONArray("outbounds")
+                var found: org.json.JSONObject? = null
+                if (arr != null) {
+                    for (i in 0 until arr.length()) {
+                        val item = arr.optJSONObject(i) ?: continue
+                        val p = item.optString("protocol", "").lowercase()
+                        if (p !in setOf("freedom", "blackhole", "dns")) {
+                            found = item
+                            break
+                        }
+                    }
+                }
+                found ?: return false
+            } else {
+                if (!obj.has("protocol") || !obj.has("settings")) return false
+                obj
+            }
+            val parsedUpdated = PublicV2RayFetcher.parseAnyFormat(outboundObj.toString()).firstOrNull()
+            settingsRepository.updateSettings { cur ->
+                cur.copy(
+                    customProxyServers = cur.customProxyServers.map { existing ->
+                        if (existing.id != proxyId) existing
+                        else if (parsedUpdated != null) {
+                            parsedUpdated.copy(
+                                id = existing.id,
+                                name = existing.name,
+                                latencyMs = existing.latencyMs,
+                                isCustom = existing.isCustom,
+                                rawOutboundJson = outboundObj.toString()
+                            )
+                        } else {
+                            existing.copy(rawOutboundJson = outboundObj.toString())
+                        }
+                    }
+                )
+            }
+            configRepository.syncStealthRulesToHooks()
+            settingsRepository.postStatusMessage("Updated server configuration")
+            true
+        } catch (_: Throwable) {
+            false
+        }
     }
 
     fun clearAllCustomServers() {
@@ -826,6 +1002,14 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(vpnKillSwitchEnabled = enabled) }
         configRepository.syncStealthRulesToHooks()
         reapplyRoutingIfActive(next)
+        auditRepository.recordEvent(
+            scope = viewModelScope,
+            packageName = app.packageName,
+            appName = "HollowX VPN",
+            requestedPath = if (enabled) "VPN Internet Kill-Switch Enabled" else "VPN Internet Kill-Switch Disabled",
+            action = if (enabled) AuditAction.BLOCKED else AuditAction.PERMITTED,
+            operation = "KILLSWITCH"
+        )
         settingsRepository.postStatusMessage(
             if (enabled) "Internet Kill Switch turned ON" else "Internet Kill Switch turned OFF"
         )
@@ -1028,6 +1212,14 @@ class SettingsViewModel(
 
             val srv = VpnProxyPresets.findById(serverId, settings.value.customProxyServers)
             val srvLabel = srv?.name ?: "Proxy"
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                requestedPath = if (enabled) "Proxy Routing Enabled • $srvLabel" else "Proxy Routing Disabled",
+                action = if (enabled) AuditAction.REDIRECTED else AuditAction.PERMITTED,
+                operation = "APP_PROXY"
+            )
             settingsRepository.postStatusMessage(
                 if (enabled) "${appInfo.appName} added to $srvLabel"
                 else "${appInfo.appName} removed from proxy"
@@ -1056,6 +1248,14 @@ class SettingsViewModel(
                 )
             }
             configRepository.syncStealthRulesToHooksNow()
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = app.packageName,
+                appName = "HollowX VPN",
+                requestedPath = if (enabled) "Proxy Routing Enabled (${targets.size} apps)" else "Proxy Routing Cleared (${targets.size} apps)",
+                action = if (enabled) AuditAction.REDIRECTED else AuditAction.PERMITTED,
+                operation = "APP_PROXY_BATCH"
+            )
             settingsRepository.postStatusMessage(
                 if (enabled) "Selected ${targets.size} apps for proxy"
                 else "Cleared app selection"

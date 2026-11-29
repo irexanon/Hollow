@@ -16,8 +16,8 @@ android {
     applicationId = "com.hollow.app"
     minSdk = 24
     targetSdk = 36
-    versionCode = 15
-    versionName = "1.5.0"
+    versionCode = 20
+    versionName = "2.0.0"
 
     testInstrumentationRunner = "androidx.test.runner.AndroidJUnitRunner"
   }

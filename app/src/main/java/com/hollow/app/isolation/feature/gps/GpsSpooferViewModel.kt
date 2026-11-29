@@ -4,14 +4,17 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
+import com.hollow.app.isolation.data.repository.AuditRepository
 import com.hollow.app.isolation.data.repository.IsolationConfigRepository
 import com.hollow.app.isolation.data.repository.SettingsRepository
+import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.SharingStarted
 import kotlinx.coroutines.flow.StateFlow
 import kotlinx.coroutines.flow.stateIn
 import kotlinx.coroutines.launch
+import java.util.Locale
 
 data class CityLocationPreset(
     val label: String,
@@ -36,7 +39,8 @@ val CITY_PRESETS = listOf(
 class GpsSpooferViewModel(
     private val app: Application,
     private val configRepository: IsolationConfigRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val auditRepository: AuditRepository
 ) : ViewModel() {
 
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps
@@ -63,8 +67,25 @@ class GpsSpooferViewModel(
             configRepository.insertOrUpdateConfig(updated)
             configRepository.syncStealthRulesToHooksNow()
             if (enabled) {
+                val coords = String.format(Locale.US, "%.4f, %.4f", existing.spoofLatitude, existing.spoofLongitude)
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "GPS Location Spoofed • $coords",
+                    action = AuditAction.REDIRECTED,
+                    operation = "GPS_SPOOF"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Virtual GPS activated (${existing.spoofLatitude}, ${existing.spoofLongitude})")
             } else {
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "Real GPS Location Restored",
+                    action = AuditAction.PERMITTED,
+                    operation = "GPS_SPOOF"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Real GPS location restored")
             }
         }
@@ -101,8 +122,25 @@ class GpsSpooferViewModel(
             configRepository.insertOrUpdateConfig(updated)
             configRepository.syncStealthRulesToHooksNow()
             if (enabled) {
+                val coords = String.format(Locale.US, "%.4f, %.4f", latitude, longitude)
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "GPS Location Teleported • $coords",
+                    action = AuditAction.REDIRECTED,
+                    operation = "GPS_SPOOF"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Teleported to $latitude, $longitude")
             } else {
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "Real GPS Location Restored",
+                    action = AuditAction.PERMITTED,
+                    operation = "GPS_SPOOF"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Real GPS location restored")
             }
         }
@@ -132,6 +170,18 @@ class GpsSpooferViewModel(
                 configRepository.insertOrUpdateConfig(updated)
             }
             configRepository.syncStealthRulesToHooksNow()
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = app.packageName,
+                appName = "GPS Spoofer",
+                requestedPath = if (enabled) {
+                    "GPS Location Teleported (${all.size} apps) • ${defaultCity.label}"
+                } else {
+                    "Real GPS Restored (All Apps)"
+                },
+                action = if (enabled) AuditAction.REDIRECTED else AuditAction.PERMITTED,
+                operation = "GPS_BATCH"
+            )
             settingsRepository.postStatusMessage(
                 if (enabled) "Virtual GPS enabled for all apps [${defaultCity.label}]"
                 else "Real GPS restored for all apps"

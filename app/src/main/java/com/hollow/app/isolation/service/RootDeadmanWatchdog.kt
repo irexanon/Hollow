@@ -9,8 +9,10 @@ import android.os.Build
 import android.util.Log
 import androidx.core.app.NotificationCompat
 import androidx.core.app.NotificationManagerCompat
+import com.hollow.app.IsoVaultApp
 import com.hollow.app.MainActivity
 import com.hollow.app.R
+import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
@@ -105,6 +107,16 @@ object RootDeadmanWatchdog {
         }
         _blockedUidsFlow.value = blockedUids.values.toList()
 
+        IsoVaultApp.instanceOrNull()?.auditRepository?.recordEvent(
+            scope = watchdogScope,
+            packageName = packageName,
+            appName = appName,
+            requestedPath = "Deadman Switch Blocked • $triggerVector",
+            action = AuditAction.BLOCKED,
+            operation = "KILL_BLOCK",
+            details = details
+        )
+
         watchdogScope.launch {
             // Step 1: Kill target process immediately
             if (MountManager.isRootAvailable()) {
@@ -170,8 +182,19 @@ object RootDeadmanWatchdog {
      * Restores network connectivity for a previously severed app UID.
      */
     fun restoreAppNetwork(appUid: Int) {
-        blockedUids.remove(appUid)
+        val removed = blockedUids.remove(appUid)
         _blockedUidsFlow.value = blockedUids.values.toList()
+
+        if (removed != null) {
+            IsoVaultApp.instanceOrNull()?.auditRepository?.recordEvent(
+                scope = watchdogScope,
+                packageName = removed.packageName,
+                appName = removed.appName,
+                requestedPath = "Deadman Switch • Network Access Restored",
+                action = AuditAction.PERMITTED,
+                operation = "RESTORE_NET"
+            )
+        }
 
         watchdogScope.launch {
             if (appUid > 0 && MountManager.isRootAvailable()) {

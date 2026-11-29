@@ -139,7 +139,7 @@ fun AboutScreen(
                         border = BorderStroke(1.dp, scheme.outlineVariant)
                     ) {
                         Text(
-                            text = "v${BuildConfig.VERSION_NAME}",
+                            text = "v${BuildConfig.VERSION_NAME} • Phantom Core",
                             fontSize = 12.sp,
                             fontWeight = FontWeight.Bold,
                             fontFamily = FontFamily.Monospace,

@@ -4,8 +4,10 @@ import android.app.Application
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
+import com.hollow.app.isolation.data.repository.AuditRepository
 import com.hollow.app.isolation.data.repository.IsolationConfigRepository
 import com.hollow.app.isolation.data.repository.SettingsRepository
+import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.PrivacyProfile
@@ -22,7 +24,8 @@ import kotlinx.coroutines.launch
 class DeviceSpooferViewModel(
     private val app: Application,
     private val configRepository: IsolationConfigRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val auditRepository: AuditRepository
 ) : ViewModel() {
 
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps
@@ -190,8 +193,26 @@ class DeviceSpooferViewModel(
             configRepository.syncStealthRulesToHooksNow()
 
             if (enabled) {
+                val targetBrand = brand.trim().ifBlank { preset.brand }
+                val targetModel = model.trim().ifBlank { preset.model }
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "Build.$targetBrand $targetModel • Identity Shield Enabled",
+                    action = AuditAction.IDENTITY_SPOOFED,
+                    operation = "SPOOF_CONFIG"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Privacy & identity shield active (${preset.label})")
             } else {
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = appInfo.packageName,
+                    appName = appInfo.appName,
+                    requestedPath = "Real Hardware Identity Restored",
+                    action = AuditAction.PERMITTED,
+                    operation = "SPOOF_CONFIG"
+                )
                 settingsRepository.postStatusMessage("${appInfo.appName}: Real hardware identity restored")
             }
         }
@@ -207,6 +228,14 @@ class DeviceSpooferViewModel(
             )
             configRepository.insertOrUpdateConfig(updated)
             configRepository.syncStealthRulesToHooksNow()
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                requestedPath = "Identity Spoofing Disabled",
+                action = AuditAction.PERMITTED,
+                operation = "SPOOF_CONFIG"
+            )
             settingsRepository.postStatusMessage("${appInfo.appName}: Identity spoofing disabled")
         }
     }

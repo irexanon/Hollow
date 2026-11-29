@@ -15,7 +15,6 @@ import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.border
 import androidx.compose.foundation.clickable
-import androidx.compose.foundation.horizontalScroll
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
@@ -30,7 +29,6 @@ import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
 import androidx.compose.foundation.lazy.items
-import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
@@ -39,14 +37,12 @@ import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
 import androidx.compose.material.icons.filled.Clear
-import androidx.compose.material.icons.filled.Delete
 import androidx.compose.material.icons.filled.KeyboardArrowDown
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.LockOpen
 import androidx.compose.material.icons.filled.PhoneAndroid
 import androidx.compose.material.icons.filled.PowerSettingsNew
 import androidx.compose.material.icons.filled.Public
-import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Search
 import androidx.compose.material.icons.filled.Security
 import androidx.compose.material.icons.filled.Speed
@@ -58,7 +54,6 @@ import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
-import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
@@ -128,6 +123,8 @@ fun VpnProxyScreen(
     val allServers = settings.allProxyServers
     val routedAppsCount = remember(allApps) { allApps.count { it.vpnProxyEnabled } }
     val liveLatency by viewModel.liveLatencyMs.collectAsState()
+    val uplinkBytes by viewModel.uplinkBytes.collectAsState()
+    val downlinkBytes by viewModel.downlinkBytes.collectAsState()
     val xrayVersion by viewModel.xrayVersion.collectAsState()
     val isBinaryReady by viewModel.isBinaryReady.collectAsState()
     val binaryDownloadState by viewModel.binaryDownloadState.collectAsState()
@@ -135,7 +132,7 @@ fun VpnProxyScreen(
     val vpnConnectionError by viewModel.vpnConnectionError.collectAsState()
     val publicFetchState by viewModel.publicFetchState.collectAsState()
     val isPingingServers by viewModel.isPingingServers.collectAsState()
-    val isCleaningServers by viewModel.isCleaningServers.collectAsState()
+    val pingingServerIds by viewModel.pingingServerIds.collectAsState()
     val isNetProxyDetected by viewModel.isNetProxyModuleDetectedFlow.collectAsState()
     val isTproxySupported by viewModel.isTproxySupportedFlow.collectAsState()
 
@@ -177,6 +174,47 @@ fun VpnProxyScreen(
         label = "buttonRingSize"
     )
 
+    if (showServerSheet) {
+        VpnServersScreen(
+            allServers = allServers,
+            activeServer = activeServer,
+            isConnected = isConnected,
+            liveLatencyMs = liveLatency,
+            downlinkBytes = downlinkBytes,
+            uplinkBytes = uplinkBytes,
+            isPingingServers = isPingingServers,
+            pingingServerIds = pingingServerIds,
+            publicFetchState = publicFetchState,
+            onBack = { showServerSheet = false },
+            onSelectServer = { serverId ->
+                viewModel.selectActiveProxyServer(serverId)
+            },
+            onPingSingleServer = { serverId ->
+                viewModel.pingSingleServer(serverId)
+            },
+            onDeleteServer = { serverId ->
+                viewModel.deleteCustomProxyServer(serverId)
+            },
+            onDeleteServersByIds = { ids ->
+                viewModel.deleteProxyServersByIds(ids)
+            },
+            onDeleteDuplicates = { viewModel.deleteDuplicateProxyServers() },
+            onDeleteInvalid = { viewModel.deleteInvalidProxyServers() },
+            onDeleteAllServers = { viewModel.clearAllCustomServers() },
+            onUpdateServerJson = { serverId, json ->
+                viewModel.updateCustomProxyServerJson(serverId, json)
+            },
+            onPingAll = { viewModel.retestAllServerPings() },
+            onOpenFetchDialog = {
+                PublicV2RayFetcher.resetState()
+                showFetchDialog = true
+            },
+            onOpenImportDialog = {
+                showImportDialog = true
+            },
+            onShowMessage = { msg -> viewModel.postNotice(msg) }
+        )
+    } else {
     Column(
         modifier = Modifier
             .fillMaxSize()
@@ -620,138 +658,6 @@ fun VpnProxyScreen(
                             tint = scheme.onSurfaceVariant,
                             modifier = Modifier.size(26.dp)
                         )
-                    }
-
-                    HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.45f))
-
-                    if (publicFetchState is PublicFetchState.TestingPings && !showFetchDialog) {
-                        val st = publicFetchState as PublicFetchState.TestingPings
-                        val pct = if (st.total > 0) (st.tested.toFloat() / st.total.toFloat()).coerceIn(0f, 1f) else 0f
-                        Column(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .padding(horizontal = 14.dp, vertical = 8.dp),
-                            verticalArrangement = Arrangement.spacedBy(4.dp)
-                        ) {
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceBetween
-                            ) {
-                                Text(
-                                    text = "Pinging all servers: ${st.tested} / ${st.total}",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily
-                                )
-                                Text(
-                                    text = "${st.workingFound} online" + if (st.bestPingMs > 0) " • Best ${st.bestPingMs} ms" else "",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF10B981),
-                                    fontFamily = FontFamily.Monospace
-                                )
-                            }
-                            LinearProgressIndicator(
-                                progress = { pct },
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .height(5.dp)
-                                    .clip(RoundedCornerShape(50))
-                            )
-                        }
-                    }
-
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.spacedBy(6.dp),
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 12.dp, vertical = 10.dp)
-                    ) {
-                        OutlinedButton(
-                            onClick = {
-                                viewModel.retestAllServerPings()
-                                showServerSheet = true
-                            },
-                            enabled = !isCleaningServers && !isPingingServers,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_ping_all_proxies")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Refresh,
-                                contentDescription = "Ping All Servers",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isPingingServers) "Pinging..." else "Ping All",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = { viewModel.cleanDeadOrSlowProxies() },
-                            enabled = !isCleaningServers && !isPingingServers && allServers.isNotEmpty(),
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1f)
-                                .testTag("btn_clean_dead_proxies")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Delete,
-                                contentDescription = "Clean Dead or Slow Proxies",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
-
-                        OutlinedButton(
-                            onClick = {
-                                PublicV2RayFetcher.resetState()
-                                showFetchDialog = true
-                            },
-                            enabled = !isCleaningServers && !isPingingServers,
-                            shape = RoundedCornerShape(12.dp),
-                            contentPadding = PaddingValues(horizontal = 8.dp, vertical = 6.dp),
-                            modifier = Modifier
-                                .weight(1.1f)
-                                .testTag("btn_quick_fetch_servers")
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.KeyboardArrowDown,
-                                contentDescription = "Fetch Top 150 Servers",
-                                tint = scheme.primary,
-                                modifier = Modifier.size(14.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text(
-                                text = "Fetch Top 150",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily,
-                                maxLines = 1,
-                                overflow = TextOverflow.Ellipsis
-                            )
-                        }
                     }
                 }
             }
@@ -1262,6 +1168,7 @@ fun VpnProxyScreen(
             }
         }
     }
+    }
 
     // =========================================================================
     // 1. ON-DEMAND XRAY ENGINE BINARY DOWNLOAD POPUP
@@ -1572,7 +1479,7 @@ fun VpnProxyScreen(
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
-                        text = "Fetches ALL servers from the subscription URL, pings every server concurrently with multiple TCP handshake samples, and lists the Top 150 fastest servers:",
+                        text = "Fetches servers from the subscription URL, runs fast reachability and real Xray proxy verification, resolves countries, and keeps working nodes:",
                         fontSize = 12.sp,
                         lineHeight = 17.sp,
                         color = scheme.onSurfaceVariant,
@@ -1639,7 +1546,7 @@ fun VpnProxyScreen(
                                 )
                                 if (st.bestPingMs > 0) {
                                     Text(
-                                        text = "Fastest server so far: ${st.bestPingMs} ms • Listing Top 150 live",
+                                        text = "Fastest server so far: ${st.bestPingMs} ms • ${st.workingFound} verified",
                                         fontSize = 11.sp,
                                         color = scheme.primary,
                                         fontFamily = FontFamily.Monospace
@@ -1654,7 +1561,7 @@ fun VpnProxyScreen(
                                 modifier = Modifier.fillMaxWidth()
                             ) {
                                 Text(
-                                    text = "Listed Top ${st.workingServers.size} fastest servers (tested ${st.totalParsed} total)!",
+                                    text = "Verified ${st.workingServers.size} working servers (from ${st.totalParsed} parsed)!",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
                                     color = Color(0xFF10B981),
@@ -1792,439 +1699,6 @@ fun VpnProxyScreen(
                 }
             }
         )
-    }
-
-    // SERVER SELECTION BOTTOM SHEET
-    if (showServerSheet) {
-        val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-        ModalBottomSheet(
-            onDismissRequest = { showServerSheet = false },
-            sheetState = sheetState,
-            containerColor = scheme.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
-        ) {
-            var selectedProtoFilter by remember { mutableStateOf<VpnProtocol?>(null) }
-            var filterCustomOnly by remember { mutableStateOf(false) }
-
-            val filteredNodes = remember(allServers, selectedProtoFilter, filterCustomOnly) {
-                val base = when {
-                    filterCustomOnly -> allServers.filter { it.isCustom }
-                    selectedProtoFilter != null -> allServers.filter { it.protocol == selectedProtoFilter }
-                    else -> allServers
-                }
-                base.sortedWith(compareBy { if (it.latencyMs > 0) it.latencyMs else Int.MAX_VALUE })
-            }
-
-            Column(
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
-            ) {
-                // Header Row: Title & Subtitle with close affordance
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.weight(1f)) {
-                        Text(
-                            text = "Top Servers (${filteredNodes.size})",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Text(
-                            text = when {
-                                isCleaningServers -> "Removing dead & high-ping (>950ms) proxies..."
-                                isPingingServers -> "Multi-pinging concurrently & sorting Top 150..."
-                                else -> "Top ${filteredNodes.size} working servers • Sorted by lowest ping (ms)"
-                            },
-                            fontSize = 11.5.sp,
-                            color = if (isPingingServers || isCleaningServers) scheme.primary else scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                    }
-                }
-
-                if (publicFetchState is PublicFetchState.TestingPings) {
-                    val st = publicFetchState as PublicFetchState.TestingPings
-                    val pct = if (st.total > 0) (st.tested.toFloat() / st.total.toFloat()).coerceIn(0f, 1f) else 0f
-                    Spacer(modifier = Modifier.height(8.dp))
-                    Column(verticalArrangement = Arrangement.spacedBy(4.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween
-                        ) {
-                            Text(
-                                text = "Tested ${st.tested} / ${st.total} servers",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.primary,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "${st.workingFound} online" + if (st.bestPingMs > 0) " • Fastest: ${st.bestPingMs} ms" else "",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = Color(0xFF10B981),
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-                        LinearProgressIndicator(
-                            progress = { pct },
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .height(6.dp)
-                                .clip(RoundedCornerShape(50))
-                        )
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                // Action Buttons Row (Clean Dead, Ping, Fetch, Add) in a dedicated horizontal scroll row
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(8.dp),
-                    verticalAlignment = Alignment.CenterVertically
-                ) {
-                    FilledTonalButton(
-                        onClick = { viewModel.cleanDeadOrSlowProxies() },
-                        enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.errorContainer.copy(alpha = 0.7f),
-                            contentColor = scheme.onErrorContainer
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Delete,
-                            contentDescription = "Clean Dead",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isCleaningServers) "Cleaning..." else "Clean Dead",
-                            fontSize = 11.5.sp,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = { viewModel.retestAllServerPings() },
-                        enabled = !isPingingServers && !isCleaningServers && allServers.isNotEmpty(),
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.surfaceVariant,
-                            contentColor = scheme.onSurfaceVariant
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Refresh,
-                            contentDescription = "Ping All",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text(
-                            text = if (isPingingServers) "Pinging..." else "Ping All",
-                            fontSize = 11.5.sp,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.Bold
-                        )
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            showServerSheet = false
-                            PublicV2RayFetcher.resetState()
-                            showFetchDialog = true
-                        },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.primaryContainer,
-                            contentColor = scheme.onPrimaryContainer
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.KeyboardArrowDown,
-                            contentDescription = "Fetch",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(4.dp))
-                        Text("Fetch Top 150", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                    }
-
-                    FilledTonalButton(
-                        onClick = {
-                            showServerSheet = false
-                            showImportDialog = true
-                        },
-                        colors = ButtonDefaults.filledTonalButtonColors(
-                            containerColor = scheme.secondaryContainer,
-                            contentColor = scheme.onSecondaryContainer
-                        ),
-                        contentPadding = PaddingValues(horizontal = 10.dp, vertical = 6.dp),
-                        shape = RoundedCornerShape(10.dp),
-                        modifier = Modifier.height(34.dp)
-                    ) {
-                        Icon(
-                            imageVector = Icons.Default.Add,
-                            contentDescription = "Add",
-                            modifier = Modifier.size(14.dp)
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
-                        Text("Add", fontSize = 11.5.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(8.dp))
-
-                // Protocol & Custom Filter Pills
-                Row(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .horizontalScroll(rememberScrollState()),
-                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                ) {
-                    FilterChip(
-                        selected = selectedProtoFilter == null && !filterCustomOnly,
-                        onClick = {
-                            selectedProtoFilter = null
-                            filterCustomOnly = false
-                        },
-                        label = { Text("All (${allServers.size})", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
-                        shape = RoundedCornerShape(50)
-                    )
-
-                    val customCount = allServers.count { it.isCustom }
-                    FilterChip(
-                        selected = filterCustomOnly,
-                        onClick = {
-                            filterCustomOnly = true
-                            selectedProtoFilter = null
-                        },
-                        label = { Text("Custom ($customCount)", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
-                        shape = RoundedCornerShape(50)
-                    )
-
-                    listOf(
-                        VpnProtocol.VLESS,
-                        VpnProtocol.VMESS,
-                        VpnProtocol.TROJAN,
-                        VpnProtocol.SHADOWSOCKS,
-                        VpnProtocol.SOCKS5
-                    ).forEach { proto ->
-                        val count = allServers.count { it.protocol == proto }
-                        if (count > 0 || selectedProtoFilter == proto) {
-                            FilterChip(
-                                selected = selectedProtoFilter == proto && !filterCustomOnly,
-                                onClick = {
-                                    selectedProtoFilter = proto
-                                    filterCustomOnly = false
-                                },
-                                label = { Text("${proto.badge} ($count)", fontSize = 11.sp, fontFamily = JakartaFontFamily) },
-                                shape = RoundedCornerShape(50)
-                            )
-                        }
-                    }
-                }
-
-                Spacer(modifier = Modifier.height(10.dp))
-
-                LazyColumn(
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .height(380.dp),
-                    verticalArrangement = Arrangement.spacedBy(8.dp)
-                ) {
-                    if (filteredNodes.isEmpty()) {
-                        item {
-                            Card(
-                                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                                shape = RoundedCornerShape(16.dp),
-                                modifier = Modifier.fillMaxWidth().padding(vertical = 12.dp)
-                            ) {
-                                Column(
-                                    modifier = Modifier.fillMaxWidth().padding(24.dp),
-                                    horizontalAlignment = Alignment.CenterHorizontally
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.KeyboardArrowDown,
-                                        contentDescription = null,
-                                        tint = scheme.primary,
-                                        modifier = Modifier.size(36.dp)
-                                    )
-                                    Spacer(modifier = Modifier.height(10.dp))
-                                    Text(
-                                        text = "No Servers Loaded Yet",
-                                        fontWeight = FontWeight.Bold,
-                                        fontSize = 15.sp,
-                                        color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                    Spacer(modifier = Modifier.height(4.dp))
-                                    Text(
-                                        text = "Fetch all public V2Ray servers, test multi-pings concurrently, and list the Top 150 fastest servers automatically.",
-                                        fontSize = 12.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontFamily = JakartaFontFamily,
-                                        textAlign = TextAlign.Center
-                                    )
-                                    Spacer(modifier = Modifier.height(14.dp))
-                                    Row(horizontalArrangement = Arrangement.spacedBy(8.dp)) {
-                                        Button(
-                                            onClick = {
-                                                showServerSheet = false
-                                                PublicV2RayFetcher.resetState()
-                                                showFetchDialog = true
-                                                viewModel.fetchPublicServersAndTestPings { count ->
-                                                    if (count > 0) {
-                                                        showFetchDialog = false
-                                                        showServerSheet = true
-                                                    }
-                                                }
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Icon(Icons.Default.KeyboardArrowDown, contentDescription = null, modifier = Modifier.size(16.dp))
-                                            Spacer(modifier = Modifier.width(6.dp))
-                                            Text("Auto-Fetch Top 150", fontSize = 12.sp, fontFamily = JakartaFontFamily)
-                                        }
-
-                                        OutlinedButton(
-                                            onClick = {
-                                                showServerSheet = false
-                                                showImportDialog = true
-                                            },
-                                            shape = RoundedCornerShape(12.dp)
-                                        ) {
-                                            Text("Paste Link", fontSize = 12.sp, fontFamily = JakartaFontFamily)
-                                        }
-                                    }
-                                }
-                            }
-                        }
-                    }
-
-                    items(filteredNodes.size, key = { idx -> filteredNodes[idx].id }) { index ->
-                        val server = filteredNodes[index]
-                        val isCurrent = activeServer != null && server.id == activeServer.id
-                        val secTag = if (server.security.isNotBlank() && server.security != "none") {
-                            "+${server.security.uppercase()}"
-                        } else ""
-                        Card(
-                            colors = CardDefaults.cardColors(
-                                containerColor = if (isCurrent) scheme.primaryContainer.copy(alpha = 0.5f)
-                                else scheme.surfaceContainerLow
-                            ),
-                            shape = RoundedCornerShape(16.dp),
-                            border = BorderStroke(
-                                width = if (isCurrent) 1.5.dp else 1.dp,
-                                color = if (isCurrent) scheme.primary else scheme.outlineVariant
-                            ),
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .clip(RoundedCornerShape(16.dp))
-                                .clickable {
-                                    viewModel.selectActiveProxyServer(server.id)
-                                    showServerSheet = false
-                                }
-                        ) {
-                            Row(
-                                verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier
-                                    .fillMaxWidth()
-                                    .padding(horizontal = 14.dp, vertical = 12.dp)
-                            ) {
-                                Box(
-                                    contentAlignment = Alignment.Center,
-                                    modifier = Modifier
-                                        .size(38.dp)
-                                        .clip(RoundedCornerShape(10.dp))
-                                        .background(scheme.primaryContainer)
-                                ) {
-                                    Text(
-                                        text = server.flagEmoji,
-                                        fontSize = 18.sp,
-                                        textAlign = TextAlign.Center
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(12.dp))
-                                Column(modifier = Modifier.weight(1f)) {
-                                    Text(
-                                        text = "#${index + 1} • ${server.host}:${server.port}",
-                                        fontSize = 13.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        fontFamily = FontFamily.Monospace,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                    Text(
-                                        text = "${server.protocol.badge} (${server.network.uppercase()}$secTag) • ${server.countryName}",
-                                        fontSize = 11.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontFamily = JakartaFontFamily,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(8.dp))
-                                val pingMs = server.latencyMs
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(
-                                            when {
-                                                pingMs in 1..180 -> Color(0xFF10B981).copy(alpha = 0.15f)
-                                                pingMs in 181..400 -> Color(0xFFF59E0B).copy(alpha = 0.15f)
-                                                pingMs > 400 -> Color(0xFFEF4444).copy(alpha = 0.15f)
-                                                else -> scheme.surfaceContainerHighest
-                                            }
-                                        )
-                                        .padding(horizontal = 8.dp, vertical = 4.dp)
-                                ) {
-                                    Text(
-                                        text = if (pingMs > 0) "$pingMs ms" else "-- ms",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = when {
-                                            pingMs in 1..180 -> Color(0xFF10B981)
-                                            pingMs in 181..400 -> Color(0xFFF59E0B)
-                                            pingMs > 400 -> Color(0xFFEF4444)
-                                            else -> scheme.onSurfaceVariant
-                                        },
-                                        fontFamily = FontFamily.Monospace
-                                    )
-                                }
-                                Spacer(modifier = Modifier.width(4.dp))
-                                IconButton(
-                                    onClick = { viewModel.deleteCustomProxyServer(server.id) },
-                                    modifier = Modifier.size(28.dp)
-                                ) {
-                                    Icon(
-                                        imageVector = Icons.Default.Delete,
-                                        contentDescription = "Delete Server",
-                                        tint = scheme.error,
-                                        modifier = Modifier.size(16.dp)
-                                    )
-                                }
-                            }
-                        }
-                    }
-                }
-            }
-        }
     }
 
     // PER-APP SPLIT TUNNELING MODAL SHEET

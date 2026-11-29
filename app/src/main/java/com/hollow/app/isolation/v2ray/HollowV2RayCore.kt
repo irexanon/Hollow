@@ -134,7 +134,8 @@ object HollowV2RayCore {
         server: VpnProxyServer,
         scope: CoroutineScope,
         useTproxy: Boolean = false,
-        verifyEndToEndTunnel: Boolean = true
+        verifyEndToEndTunnel: Boolean = true,
+        onTunnelStalled: (() -> Unit)? = null
     ): StartResult = withContext(Dispatchers.IO) {
         stop()
 
@@ -315,12 +316,25 @@ object HollowV2RayCore {
         _isRunningFlow.value = true
         _isBinaryReadyFlow.value = true
 
-        // Launch periodic latency & stats monitor
+        // Launch periodic latency, traffic stats & Smart Failover monitor
         monitorJob = scope.launch(Dispatchers.IO) {
+            var consecutiveProbeFailures = 0
             while (isActive && isRunning.get()) {
-                val rtt = verifyTunnelConnectivity(timeoutMs = 3000).takeIf { it > 0 } ?: probeLatency(server)
+                val rtt = verifyTunnelConnectivity(timeoutMs = 3000)
                 if (rtt > 0) {
                     _liveLatencyMs.value = rtt
+                    consecutiveProbeFailures = 0
+                } else {
+                    consecutiveProbeFailures++
+                    val tcpFallback = probeLatency(server, timeoutMs = 1500)
+                    if (tcpFallback > 0) {
+                        _liveLatencyMs.value = tcpFallback
+                    }
+                    if (consecutiveProbeFailures >= 3 && onTunnelStalled != null) {
+                        consecutiveProbeFailures = 0
+                        onTunnelStalled.invoke()
+                        break
+                    }
                 }
                 queryXrayTrafficStats(xrayBinPath, rootAvailable)
                 delay(5000)
@@ -448,6 +462,16 @@ object HollowV2RayCore {
     }
 
     private fun probeViaRawSocks5h(host: String, port: Int, path: String, timeoutMs: Int): TunnelProbeResult {
+        return probeSocks5hOnLocalPort(LOCAL_SOCKS_PORT, host, port, path, timeoutMs)
+    }
+
+    fun probeSocks5hOnLocalPort(
+        localSocksPort: Int,
+        targetHost: String,
+        targetPort: Int,
+        path: String,
+        timeoutMs: Int
+    ): TunnelProbeResult {
         return try {
             var statusLine = ""
             var socksReplyError = ""
@@ -455,7 +479,7 @@ object HollowV2RayCore {
                 Socket().use { socket ->
                     socket.tcpNoDelay = true
                     socket.soTimeout = timeoutMs
-                    socket.connect(InetSocketAddress("127.0.0.1", LOCAL_SOCKS_PORT), timeoutMs)
+                    socket.connect(InetSocketAddress("127.0.0.1", localSocksPort), timeoutMs)
                     val input = socket.getInputStream()
                     val output = socket.getOutputStream()
 
@@ -469,7 +493,7 @@ object HollowV2RayCore {
                     }
 
                     // 2. CONNECT request: ATYP=0x01 for IPv4 literal, ATYP=0x03 for domain name (remote DNS)
-                    val ipv4Parts = host.split(".")
+                    val ipv4Parts = targetHost.split(".")
                     val isIpv4 = ipv4Parts.size == 4 && ipv4Parts.all { it.toIntOrNull() in 0..255 }
                     val reqBytes = if (isIpv4) {
                         byteArrayOf(
@@ -478,11 +502,11 @@ object HollowV2RayCore {
                             ipv4Parts[1].toInt().toByte(),
                             ipv4Parts[2].toInt().toByte(),
                             ipv4Parts[3].toInt().toByte(),
-                            ((port shr 8) and 0xFF).toByte(),
-                            (port and 0xFF).toByte()
+                            ((targetPort shr 8) and 0xFF).toByte(),
+                            (targetPort and 0xFF).toByte()
                         )
                     } else {
-                        val hostBytes = host.toByteArray(Charsets.US_ASCII)
+                        val hostBytes = targetHost.toByteArray(Charsets.US_ASCII)
                         ByteArray(4 + 1 + hostBytes.size + 2).apply {
                             this[0] = 0x05
                             this[1] = 0x01
@@ -490,8 +514,8 @@ object HollowV2RayCore {
                             this[3] = 0x03
                             this[4] = hostBytes.size.toByte()
                             System.arraycopy(hostBytes, 0, this, 5, hostBytes.size)
-                            this[5 + hostBytes.size] = ((port shr 8) and 0xFF).toByte()
-                            this[6 + hostBytes.size] = (port and 0xFF).toByte()
+                            this[5 + hostBytes.size] = ((targetPort shr 8) and 0xFF).toByte()
+                            this[6 + hostBytes.size] = (targetPort and 0xFF).toByte()
                         }
                     }
                     output.write(reqBytes)
@@ -520,7 +544,7 @@ object HollowV2RayCore {
 
                     // 4. Send minimal HTTP/1.1 GET over the established SOCKS5 tunnel
                     val httpReq = "GET $path HTTP/1.1\r\n" +
-                        "Host: $host\r\n" +
+                        "Host: $targetHost\r\n" +
                         "User-Agent: HollowTunnelCheck/2.0\r\n" +
                         "Connection: close\r\n\r\n"
                     output.write(httpReq.toByteArray(Charsets.US_ASCII))
@@ -529,16 +553,16 @@ object HollowV2RayCore {
                 }
             }
             if (socksReplyError.isNotBlank()) {
-                return TunnelProbeResult(-1, "SOCKS5 ($host): $socksReplyError")
+                return TunnelProbeResult(-1, "SOCKS5 ($targetHost): $socksReplyError")
             }
             val code = parseHttpStatusCode(statusLine)
             if (code in 200..399) {
                 TunnelProbeResult(elapsed.toInt().coerceAtLeast(1))
             } else {
-                TunnelProbeResult(-1, "SOCKS5 ($host): ${statusLine.ifBlank { "empty response (EOF)" }}")
+                TunnelProbeResult(-1, "SOCKS5 ($targetHost): ${statusLine.ifBlank { "empty response (EOF)" }}")
             }
         } catch (t: Throwable) {
-            TunnelProbeResult(-1, "SOCKS5 ($host): ${t.javaClass.simpleName}: ${t.message ?: ""}".trim())
+            TunnelProbeResult(-1, "SOCKS5 ($targetHost): ${t.javaClass.simpleName}: ${t.message ?: ""}".trim())
         }
     }
 

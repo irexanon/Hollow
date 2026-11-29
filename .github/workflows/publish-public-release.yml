@@ -9,9 +9,9 @@ on:
         default: "iArshman/HollowX"
         type: string
       release_tag:
-        description: "Release tag to mirror from this repo (e.g. latest or v1.5.0)"
+        description: "Release tag to mirror from this repo (e.g. latest or v2.0.0)"
         required: true
-        default: "v1.5.0"
+        default: "v2.0.0"
         type: string
       sync_readme:
         description: "Also sync README.md (product landing page only) to target repo"
@@ -51,7 +51,7 @@ jobs:
           const sourceToken = (process.env.SOURCE_TOKEN || "").trim();
           const targetToken = (process.env.PUBLIC_REPO_TOKEN || "").trim();
           const rawTarget = (process.env.INPUT_TARGET_REPO || process.env.VAR_TARGET_REPO || "iArshman/HollowX").trim();
-          const rawTag = (process.env.INPUT_RELEASE_TAG || "v1.5.0").trim();
+          const rawTag = (process.env.INPUT_RELEASE_TAG || "v2.0.0").trim();
           const syncReadme = String(process.env.INPUT_SYNC_README || "true").toLowerCase() === "true";
 
           if (!targetToken) {

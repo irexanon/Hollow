@@ -23,11 +23,13 @@ import android.opengl.GLES20
 import android.opengl.GLES30
 import android.os.BatteryManager
 import android.os.Build
+import android.os.Bundle
 import android.provider.Settings
 import android.telephony.TelephonyManager
 import android.util.Log
 import android.view.WindowManager
 import android.webkit.WebSettings
+import java.util.Locale
 import java.util.TimeZone
 import javax.microedition.khronos.opengles.GL10
 import com.hollow.app.isolation.model.IsolationRuleManager
@@ -43,6 +45,7 @@ import java.net.Socket
 import java.security.MessageDigest
 import java.util.Collections
 import java.util.Enumeration
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.Executors
 import java.util.concurrent.atomic.AtomicBoolean
 
@@ -98,8 +101,52 @@ object DeviceIdentitySpoofHook {
     private val hasLoadedInitial = AtomicBoolean(false)
     private val buildFieldsApplied = AtomicBoolean(false)
 
+    private const val AUDIT_COOLDOWN_MS = 60_000L
+    private val auditCooldownMap = ConcurrentHashMap<String, Long>()
+
     private val refreshExecutor = Executors.newSingleThreadExecutor { r ->
         Thread(r, "Hollow-IdentityPrefs").apply { isDaemon = true }
+    }
+
+    private val auditExecutor = Executors.newSingleThreadExecutor { r ->
+        Thread(r, "Hollow-AuditLog").apply { isDaemon = true }
+    }
+
+    private fun reportAuditEvent(
+        pkg: String,
+        categoryKey: String,
+        requestedPath: String,
+        actionName: String,
+        operation: String = "HOOK",
+        resolvedPath: String = "",
+        details: String = ""
+    ) {
+        val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return
+        val dedupKey = "$pkg:$categoryKey"
+        val now = System.currentTimeMillis()
+        val prev = auditCooldownMap[dedupKey] ?: 0L
+        if (now - prev < AUDIT_COOLDOWN_MS) return
+        auditCooldownMap[dedupKey] = now
+
+        try {
+            auditExecutor.execute {
+                try {
+                    val extras = Bundle().apply {
+                        putString("requestedPath", requestedPath)
+                        putString("resolvedPath", resolvedPath)
+                        putString("operation", operation)
+                        putString("action", actionName)
+                        putString("details", details)
+                    }
+                    app.contentResolver.call(
+                        Uri.parse(PROVIDER_URI),
+                        "record_audit",
+                        pkg,
+                        extras
+                    )
+                } catch (_: Throwable) {}
+            }
+        } catch (_: Throwable) {}
     }
 
     fun attachForPackage(
@@ -338,6 +385,30 @@ object DeviceIdentitySpoofHook {
                             }
                             if (spoofed != null) {
                                 param.result = spoofed
+                                val isRootProp = key in setOf(
+                                    "ro.boot.warranty_bit", "ro.warranty_bit", "ro.build.tags", "ro.build.type",
+                                    "ro.debuggable", "ro.secure", "ro.boot.vbmeta.device_state",
+                                    "ro.boot.verifiedbootstate", "ro.boot.flash.locked"
+                                )
+                                if (isRootProp) {
+                                    reportAuditEvent(
+                                        pkg = currentPkg,
+                                        categoryKey = "root_prop",
+                                        requestedPath = "Root & Bootloader Prop Cloaked ($key)",
+                                        actionName = "BLOCKED",
+                                        operation = "SYS_PROP",
+                                        resolvedPath = spoofed
+                                    )
+                                } else {
+                                    reportAuditEvent(
+                                        pkg = currentPkg,
+                                        categoryKey = "build_props",
+                                        requestedPath = "Build.${rule.brand} ${rule.model} ($key)",
+                                        actionName = "IDENTITY_SPOOFED",
+                                        operation = "SYS_PROP",
+                                        resolvedPath = spoofed
+                                    )
+                                }
                             }
                         }
                     }
@@ -352,10 +423,28 @@ object DeviceIdentitySpoofHook {
                 val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                 when (name) {
                     Settings.Secure.ANDROID_ID, "android_id" -> {
-                        if (rule.isIdentitySpoofed && rule.androidId.isNotBlank()) param.result = rule.androidId
+                        if (rule.isIdentitySpoofed && rule.androidId.isNotBlank()) {
+                            param.result = rule.androidId
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "settings_id",
+                                requestedPath = "Settings • ANDROID_ID Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "SETTINGS"
+                            )
+                        }
                     }
                     "advertising_id", "aaid" -> {
-                        if (rule.isIdentitySpoofed && rule.advertisingId.isNotBlank()) param.result = rule.advertisingId
+                        if (rule.isIdentitySpoofed && rule.advertisingId.isNotBlank()) {
+                            param.result = rule.advertisingId
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "settings_adid",
+                                requestedPath = "Settings • Advertising ID Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "SETTINGS"
+                            )
+                        }
                     }
                     "limit_ad_tracking" -> if (rule.isIdentitySpoofed) param.result = "1"
                     "bluetooth_name", "device_name" -> {
@@ -364,10 +453,28 @@ object DeviceIdentitySpoofHook {
                     Settings.Global.ADB_ENABLED,
                     Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
                     "adb_wifi_enabled" -> {
-                        if (rule.hideAdbAndDevOptions) param.result = "0"
+                        if (rule.hideAdbAndDevOptions) {
+                            param.result = "0"
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "adb_hide",
+                                requestedPath = "ADB & Developer Options Hidden ($name)",
+                                actionName = "BLOCKED",
+                                operation = "SETTINGS"
+                            )
+                        }
                     }
                     "mock_location" -> {
-                        if (rule.hideMockLocation || rule.hideAdbAndDevOptions) param.result = "0"
+                        if (rule.hideMockLocation || rule.hideAdbAndDevOptions) {
+                            param.result = "0"
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "mock_loc_hide",
+                                requestedPath = "Mock Location Setting Hidden",
+                                actionName = "BLOCKED",
+                                operation = "SETTINGS"
+                            )
+                        }
                     }
                 }
             }
@@ -381,11 +488,29 @@ object DeviceIdentitySpoofHook {
                     when (name) {
                         Settings.Global.ADB_ENABLED,
                         Settings.Global.DEVELOPMENT_SETTINGS_ENABLED,
-                        "adb_wifi_enabled" -> param.result = 0
+                        "adb_wifi_enabled" -> {
+                            param.result = 0
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "adb_hide",
+                                requestedPath = "ADB & Developer Options Hidden ($name)",
+                                actionName = "BLOCKED",
+                                operation = "SETTINGS"
+                            )
+                        }
                     }
                 }
                 if (rule.hideMockLocation || rule.hideAdbAndDevOptions) {
-                    if (name == "mock_location") param.result = 0
+                    if (name == "mock_location") {
+                        param.result = 0
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "mock_loc_hide",
+                            requestedPath = "Mock Location Setting Hidden",
+                            actionName = "BLOCKED",
+                            operation = "SETTINGS"
+                        )
+                    }
                 }
             }
         }
@@ -429,7 +554,16 @@ object DeviceIdentitySpoofHook {
         val imeiHook = object : XC_MethodHook() {
             override fun beforeHookedMethod(param: MethodHookParam) {
                 val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                if (rule.isIdentitySpoofed && rule.imei.isNotBlank()) param.result = rule.imei
+                if (rule.isIdentitySpoofed && rule.imei.isNotBlank()) {
+                    param.result = rule.imei
+                    reportAuditEvent(
+                        pkg = currentPkg,
+                        categoryKey = "telephony_imei",
+                        requestedPath = "Telephony • IMEI / Device ID Spoofed",
+                        actionName = "IDENTITY_SPOOFED",
+                        operation = "TELEPHONY"
+                    )
+                }
             }
         }
         for (m in listOf("getDeviceId", "getImei", "getMeid")) {
@@ -446,7 +580,16 @@ object DeviceIdentitySpoofHook {
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                        if (rule.isIdentitySpoofed && rule.imei.isNotBlank()) param.result = rule.imei
+                        if (rule.isIdentitySpoofed && rule.imei.isNotBlank()) {
+                            param.result = rule.imei
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "telephony_imei",
+                                requestedPath = "Telephony • IMEI / Device ID Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "TELEPHONY"
+                            )
+                        }
                     }
                 }
             )
@@ -464,6 +607,13 @@ object DeviceIdentitySpoofHook {
                         val prefix = rule.simOperator.ifBlank { "310260" }.take(6)
                         val suffix = rule.imei.takeLast(15 - prefix.length).padEnd(15 - prefix.length, '4')
                         param.result = prefix + suffix
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "telephony_sim",
+                            requestedPath = "Telephony • IMSI / SIM Identity Spoofed",
+                            actionName = "IDENTITY_SPOOFED",
+                            operation = "TELEPHONY"
+                        )
                     }
                 }
             )
@@ -481,6 +631,13 @@ object DeviceIdentitySpoofHook {
                         val op = rule.simOperator.ifBlank { "310260" }.take(6)
                         val tail = rule.imei.takeLast(11).padEnd(11, '7')
                         param.result = "89$op$tail"
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "telephony_sim",
+                            requestedPath = "Telephony • SIM ICCID Spoofed",
+                            actionName = "IDENTITY_SPOOFED",
+                            operation = "TELEPHONY"
+                        )
                     }
                 }
             )
@@ -512,6 +669,13 @@ object DeviceIdentitySpoofHook {
                             val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                             if (rule.isIdentitySpoofed) {
                                 param.result = ""
+                                reportAuditEvent(
+                                    pkg = currentPkg,
+                                    categoryKey = "phone_number",
+                                    requestedPath = "Telephony • Phone Number Hidden ($m)",
+                                    actionName = "SPOOFED_EMPTY",
+                                    operation = "TELEPHONY"
+                                )
                             }
                         }
                     }
@@ -618,6 +782,13 @@ object DeviceIdentitySpoofHook {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.blockCellTowerTracking || rule.isIdentitySpoofed) {
                             param.result = emptyList<Any>()
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "cell_tower",
+                                requestedPath = "Cell Tower Triangulation Blocked",
+                                actionName = "BLOCKED",
+                                operation = "TELEPHONY"
+                            )
                         }
                     }
                 }
@@ -630,6 +801,13 @@ object DeviceIdentitySpoofHook {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.blockCellTowerTracking || rule.isIdentitySpoofed) {
                             param.result = null
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "cell_tower",
+                                requestedPath = "Cell Tower Location Blocked",
+                                actionName = "BLOCKED",
+                                operation = "TELEPHONY"
+                            )
                         }
                     }
                 }
@@ -651,7 +829,16 @@ object DeviceIdentitySpoofHook {
                 object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                        if (rule.isIdentitySpoofed && rule.macAddress.isNotBlank()) param.result = rule.macAddress
+                        if (rule.isIdentitySpoofed && rule.macAddress.isNotBlank()) {
+                            param.result = rule.macAddress
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "mac_wifi",
+                                requestedPath = "Network • Wi-Fi MAC Address Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "NETWORK"
+                            )
+                        }
                     }
                 }
             )
@@ -869,6 +1056,13 @@ object DeviceIdentitySpoofHook {
                             val seed = "${rule.androidId}:${rule.imei}:${rule.serial}"
                             val digest = MessageDigest.getInstance("SHA-256").digest(seed.toByteArray())
                             param.result = digest
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "drm_widevine",
+                                requestedPath = "Widevine MediaDrm Device ID Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "DRM"
+                            )
                         }
                     }
                 }
@@ -890,6 +1084,13 @@ object DeviceIdentitySpoofHook {
                             val cursor = MatrixCursor(arrayOf("key", "value"), 1)
                             cursor.addRow(arrayOf<Any>("android_id", fakeDecId))
                             param.result = cursor
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "gsf_id",
+                                requestedPath = "GSF Framework ID Spoofed",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "GSF"
+                            )
                         }
                     }
                 }
@@ -909,7 +1110,16 @@ object DeviceIdentitySpoofHook {
                     object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
                             val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
-                            if (rule.isIdentitySpoofed && rule.advertisingId.isNotBlank()) param.result = rule.advertisingId
+                            if (rule.isIdentitySpoofed && rule.advertisingId.isNotBlank()) {
+                                param.result = rule.advertisingId
+                                reportAuditEvent(
+                                    pkg = currentPkg,
+                                    categoryKey = "ad_id",
+                                    requestedPath = "Google Advertising ID Cloaked",
+                                    actionName = "IDENTITY_SPOOFED",
+                                    operation = "AD_ID"
+                                )
+                            }
                         }
                     }
                 )
@@ -945,14 +1155,26 @@ object DeviceIdentitySpoofHook {
                         if (!rule.hideVpnAndProxy) return
                         val origEnum = param.result as? Enumeration<*> ?: return
                         val filtered = ArrayList<NetworkInterface>()
+                        var strippedVpn = false
                         while (origEnum.hasMoreElements()) {
                             val ni = origEnum.nextElement() as? NetworkInterface ?: continue
                             val name = ni.name?.lowercase().orEmpty()
                             if (VPN_IFACE_PREFIXES.none { name.startsWith(it) }) {
                                 filtered.add(ni)
+                            } else {
+                                strippedVpn = true
                             }
                         }
                         param.result = Collections.enumeration(filtered)
+                        if (strippedVpn) {
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "vpn_hide",
+                                requestedPath = "VPN Interface Check Blocked",
+                                actionName = "BLOCKED",
+                                operation = "NET_SHIELD"
+                            )
+                        }
                     }
                 }
             )
@@ -966,6 +1188,13 @@ object DeviceIdentitySpoofHook {
                         if (transport == NetworkCapabilities.TRANSPORT_VPN) {
                             if (rule.hideVpnAndProxy) {
                                 param.result = false
+                                reportAuditEvent(
+                                    pkg = currentPkg,
+                                    categoryKey = "vpn_hide",
+                                    requestedPath = "VPN Transport Detection Blocked",
+                                    actionName = "BLOCKED",
+                                    operation = "NET_SHIELD"
+                                )
                             }
                         } else if (rule.isIdentitySpoofed && rule.spoofNetworkType != "REAL") {
                             when (rule.spoofNetworkType) {
@@ -1042,6 +1271,13 @@ object DeviceIdentitySpoofHook {
                     if (queriedPkg == currentPkg) return
                     if (queriedPkg in ROOT_AND_XPOSED_PACKAGES) {
                         param.throwable = PackageManager.NameNotFoundException(queriedPkg)
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "root_pkg_hide",
+                            requestedPath = "Root & LSPosed Check Blocked ($queriedPkg)",
+                            actionName = "BLOCKED",
+                            operation = "ROOT_HIDE"
+                        )
                     }
                 }
             }
@@ -1066,6 +1302,13 @@ object DeviceIdentitySpoofHook {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.blockClipboardRead) {
                             param.result = null
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "clipboard",
+                                requestedPath = "Clipboard Read Attempt Blocked",
+                                actionName = "BLOCKED",
+                                operation = "CLIPBOARD"
+                            )
                         }
                     }
                 }
@@ -1078,6 +1321,13 @@ object DeviceIdentitySpoofHook {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.blockClipboardRead) {
                             param.result = false
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "clipboard",
+                                requestedPath = "Clipboard Read Check Blocked",
+                                actionName = "BLOCKED",
+                                operation = "CLIPBOARD"
+                            )
                         }
                     }
                 }
@@ -1115,6 +1365,14 @@ object DeviceIdentitySpoofHook {
                             }
                         }
                         param.result = loc
+                        val coords = String.format(Locale.US, "%.4f, %.4f", rule.spoofLatitude, rule.spoofLongitude)
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "gps_location",
+                            requestedPath = "GPS Location Spoofed • $coords",
+                            actionName = "REDIRECTED",
+                            operation = "GPS_MOCK"
+                        )
                     }
                 }
             )
@@ -1130,6 +1388,14 @@ object DeviceIdentitySpoofHook {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.spoofLocationEnabled) {
                             param.result = rule.spoofLatitude
+                            val coords = String.format(Locale.US, "%.4f, %.4f", rule.spoofLatitude, rule.spoofLongitude)
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "gps_location",
+                                requestedPath = "GPS Location Spoofed • $coords",
+                                actionName = "REDIRECTED",
+                                operation = "GPS_MOCK"
+                            )
                         }
                     }
                 }
@@ -1193,6 +1459,13 @@ object DeviceIdentitySpoofHook {
                             val act = param.thisObject as? Activity ?: return
                             try {
                                 act.window.addFlags(WindowManager.LayoutParams.FLAG_SECURE)
+                                reportAuditEvent(
+                                    pkg = currentPkg,
+                                    categoryKey = "flag_secure",
+                                    requestedPath = "Screenshot & Screen Capture Blocked",
+                                    actionName = "ENCRYPTED",
+                                    operation = "FLAG_SECURE"
+                                )
                             } catch (_: Throwable) {}
                         }
                     }
@@ -1239,6 +1512,13 @@ object DeviceIdentitySpoofHook {
                                     pn.startsWith("com.google.android.gsf")
                             }
                             param.result = filtered
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "hide_other_apps",
+                                requestedPath = "Installed Apps List Hidden (${origList.size} -> ${filtered.size})",
+                                actionName = "SPOOFED_EMPTY",
+                                operation = "PKG_GUARD"
+                            )
                         }
                     }
                 )
@@ -1259,6 +1539,13 @@ object DeviceIdentitySpoofHook {
                                     pn.startsWith("com.google.android.gsf")
                             }
                             param.result = filtered
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "hide_other_apps",
+                                requestedPath = "Installed Apps List Hidden (${origList.size} -> ${filtered.size})",
+                                actionName = "SPOOFED_EMPTY",
+                                operation = "PKG_GUARD"
+                            )
                         }
                     }
                 )
@@ -1311,9 +1598,23 @@ object DeviceIdentitySpoofHook {
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (rule.disableAllNetworking) {
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "net_killswitch",
+                                requestedPath = "Network Connection Blocked (Offline Shield)",
+                                actionName = "BLOCKED",
+                                operation = "NET_KILL"
+                            )
                             throw ConnectException("Hollow Privacy Shield: All networking blocked for $currentPkg")
                         }
                         if (rule.requireVpnForNetwork && !rule.vpnProxyEnabled) {
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "net_killswitch",
+                                requestedPath = "Network Blocked (VPN Kill-Switch)",
+                                actionName = "BLOCKED",
+                                operation = "VPN_KILL"
+                            )
                             throw ConnectException("Hollow VPN Kill-Switch: VPN/Proxy is required for $currentPkg")
                         }
                     }
@@ -1352,6 +1653,13 @@ object DeviceIdentitySpoofHook {
                         if (!isLocalXrayListening(targetHost, targetPort)) return
                         val addr = java.net.InetSocketAddress(targetHost, targetPort)
                         param.result = listOf(java.net.Proxy(java.net.Proxy.Type.SOCKS, addr))
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "proxy_route",
+                            requestedPath = "Proxy Tunnel Routed • socks5://$targetHost:$targetPort",
+                            actionName = "REDIRECTED",
+                            operation = "PROXY"
+                        )
                     }
                 }
             )
@@ -1427,7 +1735,15 @@ object DeviceIdentitySpoofHook {
                     val name = param.args.firstOrNull() as? Int ?: return
                     when (name) {
                         GLES20.GL_RENDERER -> { // 0x1F01
-                            param.result = rule.gpuRenderer.ifBlank { rule.preset.glRenderer }
+                            val renderer = rule.gpuRenderer.ifBlank { rule.preset.glRenderer }
+                            param.result = renderer
+                            reportAuditEvent(
+                                pkg = currentPkg,
+                                categoryKey = "gpu_gl",
+                                requestedPath = "GPU Fingerprint Cloaked ($renderer)",
+                                actionName = "IDENTITY_SPOOFED",
+                                operation = "WEBGL"
+                            )
                         }
                         GLES20.GL_VENDOR -> { // 0x1F00
                             param.result = rule.gpuVendor.ifBlank { rule.preset.glVendor }
@@ -1476,6 +1792,13 @@ object DeviceIdentitySpoofHook {
                         }
                         val js = buildBrowserFingerprintCloakJs(rule)
                         wv.evaluateJavascript(js, null)
+                        reportAuditEvent(
+                            pkg = currentPkg,
+                            categoryKey = "browser_fp",
+                            requestedPath = "WebView UA & JS Fingerprint Cloaked",
+                            actionName = "IDENTITY_SPOOFED",
+                            operation = "WEBVIEW"
+                        )
                     } catch (_: Throwable) {}
                 }
             }
@@ -1785,6 +2108,14 @@ object DeviceIdentitySpoofHook {
                             val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                             if (rule.isIdentitySpoofed && rule.deadmanSwitchEnabled) {
                                 param.args[0] = "/dev/null"
+                                reportAuditEvent(
+                                    pkg = currentPkg,
+                                    categoryKey = "deadman_sysfs",
+                                    requestedPath = "Hardware Sysfs Leak Blocked ($norm)",
+                                    actionName = "BLOCKED",
+                                    operation = "SYSFS",
+                                    resolvedPath = "/dev/null"
+                                )
                             }
                         }
                     }

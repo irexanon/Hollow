@@ -109,6 +109,7 @@ fun AuditLogsScreen(
                     log.appName.contains(searchQuery, ignoreCase = true) ||
                     log.packageName.contains(searchQuery, ignoreCase = true) ||
                     log.requestedPath.contains(searchQuery, ignoreCase = true) ||
+                    log.details.contains(searchQuery, ignoreCase = true) ||
                     log.action.name.contains(searchQuery, ignoreCase = true)
             matchesFilter && matchesSearch
         }
@@ -500,7 +501,7 @@ private fun getCategoryIcon(action: AuditAction, path: String): ImageVector {
         path.contains("Location", ignoreCase = true) || path.contains("GPS", ignoreCase = true) -> Icons.Default.GpsFixed
         action == AuditAction.BLOCKED -> Icons.Default.Shield
         action == AuditAction.SPOOFED_EMPTY -> Icons.Default.VisibilityOff
-        path.contains("Proxy", ignoreCase = true) || path.contains("iptables", ignoreCase = true) -> Icons.Default.Public
+        path.contains("Proxy", ignoreCase = true) || path.contains("iptables", ignoreCase = true) || path.contains("VPN", ignoreCase = true) -> Icons.Default.Public
         else -> Icons.Default.Security
     }
 }

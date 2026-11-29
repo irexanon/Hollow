@@ -52,8 +52,15 @@ class IsoVaultConfigProvider : ContentProvider() {
         val ctx = context ?: return false
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid()) return true
-        val owned = ctx.packageManager.getPackagesForUid(uid) ?: return false
-        return pkg in owned
+        val pm = ctx.packageManager
+        val owned = pm.getPackagesForUid(uid)
+        if (owned != null && pkg in owned) return true
+        val appId = uid % 100_000
+        if (appId != uid) {
+            val baseOwned = pm.getPackagesForUid(appId)
+            if (baseOwned != null && pkg in baseOwned) return true
+        }
+        return false
     }
 
     override fun query(
@@ -155,9 +162,11 @@ class IsoVaultConfigProvider : ContentProvider() {
                 val app = context?.applicationContext as? IsoVaultApp ?: return result
 
                 val requestedPath = extras.getString("requestedPath").orEmpty().take(MAX_FIELD_LENGTH)
+                if (requestedPath.isBlank()) return result
                 val resolvedPath = extras.getString("resolvedPath").orEmpty().take(MAX_FIELD_LENGTH)
-                val operation = extras.getString("operation").orEmpty().take(64)
+                val operation = extras.getString("operation").orEmpty().ifBlank { "HOOK" }.take(64)
                 val details = extras.getString("details").orEmpty().take(MAX_FIELD_LENGTH)
+                val providedAppName = extras.getString("appName").orEmpty().take(128)
                 val action = try {
                     AuditAction.valueOf(extras.getString("action").orEmpty())
                 } catch (_: Exception) {
@@ -168,22 +177,15 @@ class IsoVaultConfigProvider : ContentProvider() {
                     try {
                         val dao = app.database.isolationDao()
                         val instKey = IsolationRuleManager.instanceKey(pkg, callerUserId)
-                        var cfg = dao.getConfigForInstance(instKey)
-                        if (cfg == null) {
-                            cfg = AppIsolationConfig(
-                                instanceKey = instKey,
-                                packageName = pkg,
-                                userId = callerUserId,
-                                appName = resolveLabel(pkg),
-                                lastAccessedTimestamp = System.currentTimeMillis()
-                            )
-                            dao.insertOrUpdateConfig(cfg)
-                        }
+                        val cfg = dao.getConfigForInstance(instKey)
+                        val resolvedAppName = cfg?.appName?.takeIf { it.isNotBlank() }
+                            ?: providedAppName.takeIf { it.isNotBlank() }
+                            ?: resolveLabel(pkg)
 
-                        dao.insertAuditLog(
+                        app.auditRepository.insertAuditLog(
                             AccessAuditLog(
                                 packageName = pkg,
-                                appName = cfg.appName,
+                                appName = resolvedAppName,
                                 requestedPath = requestedPath,
                                 targetResolvedPath = resolvedPath,
                                 action = action,

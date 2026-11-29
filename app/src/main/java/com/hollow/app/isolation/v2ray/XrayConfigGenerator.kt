@@ -402,7 +402,7 @@ object XrayConfigGenerator {
         return rawObj
     }
 
-    private fun buildProxyOutbound(server: VpnProxyServer): JSONObject {
+    fun buildProxyOutbound(server: VpnProxyServer): JSONObject {
         if (server.rawOutboundJson.isNotBlank()) {
             try {
                 return sanitizeRawOutbound(JSONObject(server.rawOutboundJson))

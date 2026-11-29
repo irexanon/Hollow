@@ -441,3 +441,33 @@ val Icons.Filled.ErrorOutline: ImageVector
     }.also { _errorOutline = it }
 private var _errorOutline: ImageVector? = null
 
+val Icons.Filled.AddLink: ImageVector
+    get() = _addLink ?: materialIcon(name = "Filled.AddLink") {
+        materialPath {
+            moveTo(8f, 11f); horizontalLineToRelative(8f); verticalLineToRelative(2f); horizontalLineTo(8f); close()
+            moveTo(20.1f, 12f); horizontalLineTo(22f)
+            curveToRelative(0f, -2.76f, -2.24f, -5f, -5f, -5f); horizontalLineToRelative(-4f); verticalLineToRelative(1.9f); horizontalLineToRelative(4f)
+            curveToRelative(1.71f, 0f, 3.1f, 1.39f, 3.1f, 3.1f); close()
+            moveTo(3.9f, 12f); curveToRelative(0f, -1.71f, 1.39f, -3.1f, 3.1f, -3.1f); horizontalLineToRelative(4f); verticalLineTo(7f); horizontalLineTo(7f)
+            curveToRelative(-2.76f, 0f, -5f, 2.24f, -5f, 5f); reflectiveCurveToRelative(2.24f, 5f, 5f, 5f); horizontalLineToRelative(4f); verticalLineToRelative(-1.9f); horizontalLineTo(7f)
+            curveToRelative(-1.71f, 0f, -3.1f, -1.39f, -3.1f, -3.1f); close()
+            moveTo(19f, 12f); horizontalLineToRelative(-2f); verticalLineToRelative(3f); horizontalLineToRelative(-3f); verticalLineToRelative(2f)
+            horizontalLineToRelative(3f); verticalLineToRelative(3f); horizontalLineToRelative(2f); verticalLineToRelative(-3f)
+            horizontalLineToRelative(3f); verticalLineToRelative(-2f); horizontalLineToRelative(-3f); verticalLineTo(12f); close()
+        }
+    }.also { _addLink = it }
+private var _addLink: ImageVector? = null
+
+val Icons.Filled.CheckCircleOutline: ImageVector
+    get() = _checkCircleOutline ?: materialIcon(name = "Filled.CheckCircleOutline") {
+        materialPath {
+            moveTo(16.59f, 7.58f); lineTo(10f, 14.17f); lineToRelative(-3.59f, -3.58f); lineTo(5f, 12f); lineToRelative(5f, 5f); lineToRelative(8f, -8f); close()
+            moveTo(12f, 2f); curveTo(6.48f, 2f, 2f, 6.48f, 2f, 12f); reflectiveCurveToRelative(4.48f, 10f, 10f, 10f)
+            reflectiveCurveToRelative(10f, -4.48f, 10f, -10f); reflectiveCurveTo(17.52f, 2f, 12f, 2f); close()
+            moveTo(12f, 20f); curveToRelative(-4.42f, 0f, -8f, -3.58f, -8f, -8f); reflectiveCurveToRelative(3.58f, -8f, 8f, -8f)
+            reflectiveCurveToRelative(8f, 3.58f, 8f, 8f); reflectiveCurveToRelative(-3.58f, 8f, -8f, 8f); close()
+        }
+    }.also { _checkCircleOutline = it }
+private var _checkCircleOutline: ImageVector? = null
+
+

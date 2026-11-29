@@ -1,4 +1,4 @@
-# HollowX — Mobile Privacy & Identity Stealth
+# HollowX — v2.0.0 Phantom Core
 
 > **Reclaim your digital sovereignty.** HollowX is an advanced privacy defense suite for Android that isolates untrusted applications, spoofs device fingerprints, and shields your personal identity from tracker networks and telemetry surveillance.
 
@@ -33,17 +33,18 @@ Keep sensitive and high-priority apps invisible from unauthorized inspection:
 - **Realistic Icon Disguises:** Camouflage apps as common everyday utilities including a Calculator, Calendar, Clock, Notes, Weather, or System utility.
 - **Secret Access Triggers:** Launch disguised apps discreetly using custom dialer secret codes (`*#*#CODE#*#*`) or an inconspicuous Quick Settings tile.
 
-### ⚡ Encrypted Network Proxy & App-Specific Tunneling
+### ⚡ Encrypted Network Proxy & Servers Hub
 Shield network traffic and bypass geo-blocking or carrier surveillance:
+- **Redesigned Servers Hub:** Dedicated full-screen server manager with **Fastest (Top 10)** view, collapsible **Country-Grouped** directory, real-time Xray delay probing, and one-tap invalid config cleanup.
 - **Transparent Proxy Integration:** High-performance network tunneling powered by industry-standard Xray / V2Ray protocols (VLESS, VMess, Trojan, and Shadowsocks).
 - **Per-App Split Routing:** Route traffic from selected apps through secure encrypted proxies while keeping standard browsing and system services on direct connections.
 - **DNS Leak Prevention:** Enforce encrypted remote DNS resolution to stop ISPs and local network monitors from snooping on your domain queries.
 
 ### 🔍 Real-Time Activity & Audit Logs
 Gain complete transparency into background app behavior:
-- **Access Timeline:** Review chronological event records whenever an application attempts to read device identity or hardware telemetry.
+- **Live Interception Timeline:** Real-time logging across LSPosed hooks (IMEI, Android ID, GPS, Clipboard, Root/VPN checks), VPN tunnel events, App Hider, and Deadman Switch blocks.
 - **Blocked & Spoofed Request Tracking:** See exactly which data points were requested and what randomized data was returned.
-- **Search & Filter:** Inspect specific apps, search by timestamp, or clear activity history with a single tap.
+- **Search & Filter:** Filter by Blocked, Identity / GPS, Protected, or Allowed events and clear history with a single tap.
 
 ---
 

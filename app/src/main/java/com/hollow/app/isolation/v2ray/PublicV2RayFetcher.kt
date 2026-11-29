@@ -1,10 +1,10 @@
 package com.hollow.app.isolation.v2ray
 
+import android.content.Context
 import android.util.Base64
 import com.hollow.app.isolation.model.VpnProtocol
 import com.hollow.app.isolation.model.VpnProxyPresets
 import com.hollow.app.isolation.model.VpnProxyServer
-import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.async
 import kotlinx.coroutines.awaitAll
@@ -18,10 +18,8 @@ import kotlinx.coroutines.withContext
 import org.json.JSONArray
 import org.json.JSONObject
 import org.json.JSONTokener
-import java.net.HttpURLConnection
 import java.net.InetSocketAddress
 import java.net.Socket
-import java.net.URL
 import java.util.concurrent.atomic.AtomicInteger
 import kotlin.system.measureTimeMillis
 
@@ -51,15 +49,15 @@ data class CleanProxiesResult(
 /**
  * Fetches public V2Ray servers from EbraSha's list (or any custom subscription URL),
  * parses both JSON V2Ray/Xray configs and URI share links (vless://, vmess://, trojan://, ss://, socks://),
- * tests real TCP handshake pings concurrently, and returns working servers sorted by lowest latency.
+ * ranks by DPI-resilient protocol tiers, runs fast TCP drop-filtering + real Xray end-to-end generate_204 probes,
+ * enriches country GeoIP metadata, and returns working servers sorted by lowest latency.
  */
 object PublicV2RayFetcher {
 
     const val DEFAULT_EBRASHA_URL =
         "https://raw.githubusercontent.com/mirrorrepomagic/free-v2ray-public-list/refs/heads/main/V2Ray-Config-By-EbraSha.txt"
 
-    const val DEFAULT_MAX_PING_MS = 800
-    const val MAX_LISTED_SERVERS = 150
+    const val DEFAULT_MAX_PING_MS = 3000
 
     private val _fetchState = MutableStateFlow<PublicFetchState>(PublicFetchState.Idle)
     val fetchState: StateFlow<PublicFetchState> = _fetchState.asStateFlow()
@@ -68,9 +66,28 @@ object PublicV2RayFetcher {
         _fetchState.value = PublicFetchState.Idle
     }
 
+    /**
+     * Checks whether a server configuration is structurally valid (independent of transient network timeouts).
+     */
     fun isServerConfigValid(server: VpnProxyServer): Boolean {
-        if (server.host.isBlank() || server.port !in 1..65535) return false
-        if (server.host == "127.0.0.1" || server.host == "0.0.0.0" || server.host == "localhost") return false
+        val cleanHost = server.host.trim()
+        if (cleanHost.isBlank() || server.port !in 1..65535) return false
+        if (cleanHost == "127.0.0.1" || cleanHost == "0.0.0.0" || cleanHost.equals("localhost", ignoreCase = true)) {
+            return false
+        }
+        if (cleanHost.any { it.isWhitespace() || it == '"' || it == '\'' } || cleanHost.contains("://")) {
+            return false
+        }
+        if (server.rawOutboundJson.isNotBlank()) {
+            try {
+                val obj = JSONObject(server.rawOutboundJson)
+                val proto = obj.optString("protocol", "").trim()
+                val settings = obj.optJSONObject("settings")
+                if (proto.isBlank() || settings == null) return false
+            } catch (_: Throwable) {
+                return false
+            }
+        }
         when (server.protocol) {
             VpnProtocol.VLESS, VpnProtocol.VMESS, VpnProtocol.TROJAN -> {
                 if (server.usernameOrUuid.isBlank() && server.rawOutboundJson.isBlank()) return false
@@ -80,7 +97,6 @@ object PublicV2RayFetcher {
             VpnProtocol.SHADOWSOCKS -> {
                 if (server.rawOutboundJson.isBlank()) {
                     if (server.usernameOrUuid.isBlank() && server.passwordOrSecurity.isBlank()) return false
-                    // Reject legacy/unsupported Shadowsocks ciphers that Xray v25/v26 cannot decrypt
                     val method = XrayConfigGenerator.normalizeShadowsocksMethod(server.security)
                         ?: XrayConfigGenerator.normalizeShadowsocksMethod(server.passwordOrSecurity)
                     if (method == null) return false
@@ -92,140 +108,173 @@ object PublicV2RayFetcher {
     }
 
     /**
-     * Probes all servers in [servers] concurrently, removing dead/unreachable nodes (rtt <= 0),
-     * malformed configs, and high-ping / slow nodes (rtt > [maxPingMs]).
+     * Ported from HollowVPN: selects a subnet-diverse, protocol-tier-prioritized pool so large
+     * feeds with hundreds of identical CDN IPs don't crowd out diverse working endpoints.
      */
-    suspend fun cleanDeadAndHighPingServers(
+    private fun selectDiverseCandidatePool(
         servers: List<VpnProxyServer>,
-        maxPingMs: Int = DEFAULT_MAX_PING_MS,
-        pingTimeoutMs: Int = 1200
-    ): CleanProxiesResult = withContext(Dispatchers.IO) {
-        if (servers.isEmpty()) {
-            return@withContext CleanProxiesResult(emptyList(), 0, 0, 0)
+        maxCandidates: Int = 360
+    ): List<VpnProxyServer> {
+        val prioritized = ProtocolRanker.prioritizeCandidates(servers)
+        if (prioritized.size <= maxCandidates) return prioritized
+
+        val subnetCounts = HashMap<String, Int>()
+        val selected = ArrayList<VpnProxyServer>(maxCandidates)
+        val overflow = ArrayList<VpnProxyServer>()
+        for (srv in prioritized) {
+            val h = srv.host.trim().lowercase()
+            val prefix = h.split('.').take(2).joinToString(".")
+            val key = "${srv.protocol.name}:$prefix"
+            val count = subnetCounts[key] ?: 0
+            if (count < 4) {
+                subnetCounts[key] = count + 1
+                selected.add(srv)
+                if (selected.size >= maxCandidates) break
+            } else {
+                overflow.add(srv)
+            }
         }
-        val semaphore = Semaphore(100)
-        val deadCount = AtomicInteger(0)
-        val slowCount = AtomicInteger(0)
-
-        val probed = coroutineScope {
-            servers.map { srv ->
-                async(Dispatchers.IO) {
-                    semaphore.withPermit {
-                        if (!isServerConfigValid(srv)) {
-                            deadCount.incrementAndGet()
-                            return@withPermit null
-                        }
-                        val rtt = measureTcpPing(srv.host, srv.port, pingTimeoutMs)
-                        when {
-                            rtt <= 0 -> {
-                                deadCount.incrementAndGet()
-                                null
-                            }
-                            rtt > maxPingMs -> {
-                                slowCount.incrementAndGet()
-                                null
-                            }
-                            else -> srv.copy(latencyMs = rtt)
-                        }
-                    }
-                }
-            }.awaitAll()
+        if (selected.size < maxCandidates && overflow.isNotEmpty()) {
+            for (srv in overflow) {
+                selected.add(srv)
+                if (selected.size >= maxCandidates) break
+            }
         }
-
-        val surviving = probed
-            .filterNotNull()
-            .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
-            .sortedBy { it.latencyMs }
-            .take(150)
-        
-        val bestPing = surviving.firstOrNull()?.latencyMs ?: 0
-
-        CleanProxiesResult(
-            survivingServers = surviving,
-            removedDeadCount = deadCount.get(),
-            removedSlowCount = slowCount.get(),
-            bestPingMs = bestPing
-        )
+        return selected
     }
 
     suspend fun fetchAndPingServers(
         sourceUrl: String = DEFAULT_EBRASHA_URL,
-        maxResults: Int = MAX_LISTED_SERVERS,
-        pingTimeoutMs: Int = 1500,
+        context: Context? = null,
+        pingTimeoutMs: Int = 950,
         maxAllowedPingMs: Int = DEFAULT_MAX_PING_MS
     ): List<VpnProxyServer> = withContext(Dispatchers.IO) {
         try {
-            _fetchState.value = PublicFetchState.Fetching("Downloading server list from repository...")
+            _fetchState.value = PublicFetchState.Fetching("Downloading server feed (with mirror fallback)...")
             val rawContent = downloadTextContent(sourceUrl.trim().ifBlank { DEFAULT_EBRASHA_URL })
             if (rawContent.isBlank()) {
-                _fetchState.value = PublicFetchState.Error("Server list response was empty. Check your internet connection.")
+                _fetchState.value = PublicFetchState.Error("Server list was empty or blocked. Check your internet connection.")
                 return@withContext emptyList()
             }
 
-            _fetchState.value = PublicFetchState.Fetching("Parsing all V2Ray JSON & URI configurations...")
-            val parsedServers = parseAnyFormat(rawContent)
-                .filter { isServerConfigValid(it) }
-                .distinctBy { "${it.protocol.name}:${it.host.lowercase()}:${it.port}:${it.usernameOrUuid}" }
+            _fetchState.value = PublicFetchState.Fetching("Ranking protocols & removing duplicates...")
+            val validParsed = parseAnyFormat(rawContent).filter { isServerConfigValid(it) }
+            val candidatePool = selectDiverseCandidatePool(validParsed, maxCandidates = 360)
 
-            if (parsedServers.isEmpty()) {
-                _fetchState.value = PublicFetchState.Error("No valid V2Ray servers found in the fetched data.")
+            if (candidatePool.isEmpty()) {
+                _fetchState.value = PublicFetchState.Error("No valid V2Ray servers found in the fetched feed.")
                 return@withContext emptyList()
             }
 
-            val total = parsedServers.size
-            val testedCounter = AtomicInteger(0)
-            val workingCounter = AtomicInteger(0)
-            val bestPing = AtomicInteger(Int.MAX_VALUE)
-            val semaphore = Semaphore(64)
+            // Stage 1: Fast TCP reachability pre-filter across diverse candidates
+            val totalPool = candidatePool.size
+            val tcpTested = AtomicInteger(0)
+            val tcpAlive = AtomicInteger(0)
+            val tcpBest = AtomicInteger(Int.MAX_VALUE)
+            val semaphore = Semaphore(48)
 
             _fetchState.value = PublicFetchState.TestingPings(
                 tested = 0,
-                total = total,
+                total = totalPool,
                 workingFound = 0,
                 bestPingMs = 0
             )
 
-            val results = coroutineScope {
-                parsedServers.map { server ->
+            val tcpSurvivors = coroutineScope {
+                candidatePool.map { server ->
                     async(Dispatchers.IO) {
                         semaphore.withPermit {
                             val rtt = measureTcpPing(server.host, server.port, pingTimeoutMs)
-                            val done = testedCounter.incrementAndGet()
-                            val working = if (rtt in 1..maxAllowedPingMs) {
-                                workingCounter.incrementAndGet()
-                                bestPing.updateAndGet { cur -> minOf(cur, rtt) }
+                            val done = tcpTested.incrementAndGet()
+                            val survivor = if (rtt > 0) {
+                                tcpAlive.incrementAndGet()
+                                tcpBest.updateAndGet { cur -> minOf(cur, rtt) }
                                 server.copy(latencyMs = rtt)
-                            } else {
-                                null
-                            }
-                            if (done % 5 == 0 || done == total) {
-                                val curBest = bestPing.get()
+                            } else null
+
+                            if (done % 10 == 0 || done == totalPool) {
+                                val curBest = tcpBest.get()
                                 _fetchState.value = PublicFetchState.TestingPings(
                                     tested = done,
-                                    total = total,
-                                    workingFound = workingCounter.get(),
+                                    total = totalPool,
+                                    workingFound = tcpAlive.get(),
                                     bestPingMs = if (curBest == Int.MAX_VALUE) 0 else curBest
                                 )
                             }
-                            working
+                            survivor
                         }
                     }
-                }.awaitAll()
+                }.awaitAll().filterNotNull()
             }
 
-            val workingSorted = results
-                .filterNotNull()
-                .sortedBy { it.latencyMs }
-                .take(maxResults)
-
-            if (workingSorted.isEmpty()) {
-                _fetchState.value = PublicFetchState.Error("All $total tested servers timed out or had high ping (> ${maxAllowedPingMs}ms). Try again.")
+            if (tcpSurvivors.isEmpty()) {
+                _fetchState.value = PublicFetchState.Error("All $totalPool tested servers timed out on TCP check. Try again.")
                 return@withContext emptyList()
             }
 
+            // Keep tier priority ordering for Stage 2 Xray end-to-end verification (avoid ranking by TCP alone)
+            val stage2Candidates = tcpSurvivors
+                .sortedWith(compareBy<VpnProxyServer> { ProtocolRanker.protocolTier(it) }.thenBy { it.latencyMs })
+                .take(160)
+
+            // Stage 2: Real Xray generate_204 end-to-end verification when binary is installed
+            val hasXrayBinary = context != null && !XrayConfigGenerator.resolveXrayBinaryPath(context).isNullOrBlank()
+            val verifiedWorking: List<VpnProxyServer> = if (hasXrayBinary && context != null) {
+                val xTested = AtomicInteger(0)
+                val xWorking = AtomicInteger(0)
+                val xBest = AtomicInteger(Int.MAX_VALUE)
+                val stage2Total = stage2Candidates.size
+                _fetchState.value = PublicFetchState.TestingPings(
+                    tested = 0,
+                    total = stage2Total,
+                    workingFound = 0,
+                    bestPingMs = 0
+                )
+                val delayMap = XrayEndToEndProber.probeServersBatchViaXray(
+                    context = context,
+                    servers = stage2Candidates,
+                    batchSize = 20,
+                    timeoutMs = maxAllowedPingMs
+                ) { _, rtt ->
+                    val d = xTested.incrementAndGet()
+                    if (rtt > 0) {
+                        xWorking.incrementAndGet()
+                        xBest.updateAndGet { cur -> minOf(cur, rtt) }
+                    }
+                    if (d % 4 == 0 || d == stage2Total) {
+                        val b = xBest.get()
+                        _fetchState.value = PublicFetchState.TestingPings(
+                            tested = d,
+                            total = stage2Total,
+                            workingFound = xWorking.get(),
+                            bestPingMs = if (b == Int.MAX_VALUE) 0 else b
+                        )
+                    }
+                }
+                stage2Candidates.mapNotNull { srv ->
+                    val rtt = delayMap[srv.id] ?: -1
+                    if (rtt > 0) srv.copy(latencyMs = rtt) else null
+                }
+            } else {
+                tcpSurvivors
+            }
+
+            if (verifiedWorking.isEmpty()) {
+                _fetchState.value = PublicFetchState.Error(
+                    "Reachable hosts failed end-to-end proxy verification. Try again or adjust list URL."
+                )
+                return@withContext emptyList()
+            }
+
+            // Stage 3: GeoIP country resolution + per-country diversity balancing (matching HollowVPN, no 150 cap)
+            _fetchState.value = PublicFetchState.Fetching("Resolving server locations for ${verifiedWorking.size} verified nodes...")
+            val geoEnriched = GeoIpBatchEnricher.enrichCountries(verifiedWorking)
+
+            val workingSorted = balanceByCountryAndTier(geoEnriched, maxPerCountry = 6)
+
             _fetchState.value = PublicFetchState.Completed(
                 workingServers = workingSorted,
-                totalParsed = total
+                totalParsed = validParsed.size
             )
             workingSorted
         } catch (e: Throwable) {
@@ -236,33 +285,27 @@ object PublicV2RayFetcher {
         }
     }
 
-    private fun downloadTextContent(urlStr: String): String {
-        try {
-            val conn = (URL(urlStr).openConnection() as HttpURLConnection).apply {
-                connectTimeout = 12000
-                readTimeout = 18000
-                instanceFollowRedirects = true
-                setRequestProperty("User-Agent", "Mozilla/5.0 (Android 15; Mobile; HollowV2Ray/2.0)")
-                setRequestProperty("Accept", "*/*")
+    private fun balanceByCountryAndTier(
+        servers: List<VpnProxyServer>,
+        maxPerCountry: Int
+    ): List<VpnProxyServer> {
+        return servers
+            .groupBy { it.countryCode.uppercase().ifBlank { "GL" } }
+            .values
+            .flatMap { group ->
+                group.sortedWith(
+                    compareBy<VpnProxyServer> { it.latencyMs }
+                        .thenBy { ProtocolRanker.protocolTier(it) }
+                ).take(maxPerCountry.coerceAtLeast(1))
             }
-            val code = conn.responseCode
-            if (code in 200..299) {
-                val text = conn.inputStream.bufferedReader().use { it.readText() }
-                conn.disconnect()
-                if (text.isNotBlank()) return text
-            }
-            conn.disconnect()
-        } catch (_: Throwable) {
-        }
+            .sortedWith(
+                compareBy<VpnProxyServer> { it.latencyMs }
+                    .thenBy { ProtocolRanker.protocolTier(it) }
+            )
+    }
 
-        // Fallback via root curl/wget if app-level DNS or ISP interfered
-        if (MountManager.isRootAvailable()) {
-            val res = MountManager.runAsRoot("curl -sL --connect-timeout 10 '$urlStr' 2>/dev/null || wget -qO- '$urlStr' 2>/dev/null")
-            if (res.exitCode == 0 && res.output.isNotBlank()) {
-                return res.output
-            }
-        }
-        return ""
+    private fun downloadTextContent(urlStr: String): String {
+        return ResilientFeedFetcher.downloadResilientText(urlStr)
     }
 
     /**
@@ -599,7 +642,7 @@ object PublicV2RayFetcher {
         return result
     }
 
-    private fun measureTcpPing(host: String, port: Int, timeoutMs: Int): Int {
+    fun measureTcpPing(host: String, port: Int, timeoutMs: Int): Int {
         return try {
             val resolved = java.net.InetAddress.getByName(host)
             val addr = InetSocketAddress(resolved, port)

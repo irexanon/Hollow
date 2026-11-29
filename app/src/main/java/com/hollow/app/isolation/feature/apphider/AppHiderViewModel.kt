@@ -8,9 +8,11 @@ import android.os.Process
 import androidx.lifecycle.ViewModel
 import androidx.lifecycle.viewModelScope
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
+import com.hollow.app.isolation.data.repository.AuditRepository
 import com.hollow.app.isolation.data.repository.IsolationConfigRepository
 import com.hollow.app.isolation.data.repository.SettingsRepository
 import com.hollow.app.isolation.model.AppSettings
+import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
@@ -27,7 +29,8 @@ import kotlinx.coroutines.launch
 class AppHiderViewModel(
     private val app: Application,
     private val configRepository: IsolationConfigRepository,
-    private val settingsRepository: SettingsRepository
+    private val settingsRepository: SettingsRepository,
+    private val auditRepository: AuditRepository
 ) : ViewModel() {
 
     val allInstalledApps: StateFlow<List<InstalledAppInfo>> = configRepository.allInstalledApps
@@ -44,6 +47,14 @@ class AppHiderViewModel(
             settingsRepository.updateSettings { it.copy(hideWorkProfileInLauncher = enabled) }
             configRepository.syncStealthRulesToHooksNow()
             MountManager.refreshLaunchersAndStealthCaches(app)
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = app.packageName,
+                appName = "Launcher Stealth",
+                requestedPath = if (enabled) "Work Profile Tab Hidden in Launcher" else "Work Profile Tab Restored in Launcher",
+                action = if (enabled) AuditAction.SPOOFED_EMPTY else AuditAction.PERMITTED,
+                operation = "STEALTH"
+            )
             settingsRepository.postStatusMessage(
                 if (enabled) "Work Profile tab & folders hidden in Launcher"
                 else "Work Profile tab & folders restored in Launcher"
@@ -145,6 +156,19 @@ class AppHiderViewModel(
                 LauncherVisibilityMode.DISGUISED -> "Disguised as ${customLabel.ifBlank { iconPreset.suggestedName.ifBlank { appInfo.appName } }}"
                 LauncherVisibilityMode.VISIBLE -> if (hideFromPlayStore) "Hidden from Play Store" else "Restored normal visibility"
             }
+            val auditAction = when (visibilityMode) {
+                LauncherVisibilityMode.HIDDEN -> AuditAction.SPOOFED_EMPTY
+                LauncherVisibilityMode.DISGUISED -> AuditAction.ENCRYPTED
+                LauncherVisibilityMode.VISIBLE -> if (hideFromPlayStore) AuditAction.SPOOFED_EMPTY else AuditAction.PERMITTED
+            }
+            auditRepository.recordEvent(
+                scope = viewModelScope,
+                packageName = appInfo.packageName,
+                appName = appInfo.appName,
+                requestedPath = "App Stealth • $summary",
+                action = auditAction,
+                operation = "STEALTH"
+            )
             settingsRepository.postStatusMessage("${appInfo.appName}: $summary")
         }
     }

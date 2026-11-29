@@ -25,7 +25,8 @@ object AppViewModelProvider {
             AppHiderViewModel(
                 app = app,
                 configRepository = app.configRepository,
-                settingsRepository = app.settingsRepository
+                settingsRepository = app.settingsRepository,
+                auditRepository = app.auditRepository
             )
         }
         initializer {
@@ -33,7 +34,8 @@ object AppViewModelProvider {
             DeviceSpooferViewModel(
                 app = app,
                 configRepository = app.configRepository,
-                settingsRepository = app.settingsRepository
+                settingsRepository = app.settingsRepository,
+                auditRepository = app.auditRepository
             )
         }
         initializer {
@@ -41,7 +43,8 @@ object AppViewModelProvider {
             com.hollow.app.isolation.feature.gps.GpsSpooferViewModel(
                 app = app,
                 configRepository = app.configRepository,
-                settingsRepository = app.settingsRepository
+                settingsRepository = app.settingsRepository,
+                auditRepository = app.auditRepository
             )
         }
         initializer {
@@ -49,7 +52,8 @@ object AppViewModelProvider {
             SettingsViewModel(
                 app = app,
                 settingsRepository = app.settingsRepository,
-                configRepository = app.configRepository
+                configRepository = app.configRepository,
+                auditRepository = app.auditRepository
             )
         }
     }

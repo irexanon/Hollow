@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v1.5.0)"
+        description: "Release tag (e.g. v2.0.0)"
         required: false
-        default: "v1.5.0"
+        default: "v2.0.0"
 
 jobs:
   build:
@@ -106,20 +106,21 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.assets.outputs.tag }}
-          name: HollowX ${{ steps.assets.outputs.tag }}
+          name: HollowX ${{ steps.assets.outputs.tag }} — Phantom Core
           draft: false
           prerelease: ${{ contains(steps.assets.outputs.tag, '-') }}
           generate_release_notes: true
           body: |
-            ## HollowX ${{ steps.assets.outputs.tag }}
+            ## HollowX ${{ steps.assets.outputs.tag }} — Phantom Core
 
-            ### Core Highlights
+            ### What's New in v2.0.0
+            - **Redesigned Servers Hub:** Dedicated full-screen Servers manager with **Fastest (Top 10)** default view, collapsible **Country-Grouped** directory, real-time Xray delay probing, and one-tap **Invalid Config Cleanup**
+            - **Live Security Audit Logger:** Real-time interception tracking across LSPosed hooks (IMEI, Android ID, GPS, Clipboard, Root/VPN checks) plus live VPN, App Hider, and Deadman Switch events
             - **App Stealth & Disguise:** Hide apps across launcher, Recents & Play Store, or camouflage HollowX as Calculator, Notes, Clock, Weather, or a custom icon
             - **Custom Secret Dialer Code:** Set your own numeric recovery code (`*#*#CODE#*#*`) in Settings
             - **Per-App Hardware Identity Spoofer:** Isolate IMEI, Android ID, MAC, Build model, Carrier, WebRTC & Root detection per app
             - **Virtual GPS Teleport:** Per-app coordinates with mock-location cloak & automatic timezone sync
-            - **Xray Split Proxy:** Kernel-level VLESS, VMess, Trojan & Shadowsocks routing with DNS leak protection and Kill Switch
-            - **Built-in GitHub Release Updater:** Direct update checks and APK installation from `iArshman/HollowX`
+            - **Xray Split Proxy:** Kernel-level VLESS, VMess, Trojan & Shadowsocks routing with DNS leak protection, Kill Switch, and Smart Auto-Failover
 
             ### Requirements
             - Android 7.0+ (Android 12–16 recommended)
