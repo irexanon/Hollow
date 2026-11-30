@@ -61,7 +61,7 @@ class IsoVaultConverters {
         AppIsolationConfig::class,
         AccessAuditLog::class
     ],
-    version = 11,
+    version = 12,
     exportSchema = false
 )
 @TypeConverters(IsoVaultConverters::class)
@@ -220,6 +220,17 @@ abstract class IsoVaultDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_11_12 = object : androidx.room.migration.Migration(11, 12) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_access_audit_logs_timestamp` ON `access_audit_logs` (`timestamp`)"
+                )
+                db.execSQL(
+                    "CREATE INDEX IF NOT EXISTS `index_access_audit_logs_packageName_timestamp` ON `access_audit_logs` (`packageName`, `timestamp`)"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): IsoVaultDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -227,7 +238,7 @@ abstract class IsoVaultDatabase : RoomDatabase() {
                     IsoVaultDatabase::class.java,
                     "isovault_database"
                 )
-                    .addMigrations(MIGRATION_10_11)
+                    .addMigrations(MIGRATION_10_11, MIGRATION_11_12)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

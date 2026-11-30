@@ -6,6 +6,7 @@ import com.hollow.app.isolation.model.VpnProtocol
 import com.hollow.app.isolation.model.VpnProxyPresets
 import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.util.ShellUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.ExperimentalCoroutinesApi
 import kotlinx.coroutines.async
@@ -23,6 +24,7 @@ import java.net.InetAddress
 import java.net.ServerSocket
 import java.net.URL
 import java.net.URLEncoder
+import java.util.Collections
 import java.util.Locale
 import java.util.concurrent.ConcurrentHashMap
 import kotlin.random.Random
@@ -138,9 +140,9 @@ object ResilientFeedFetcher {
         // Root curl/wget fallback if Android network stack/DNS blocked the feed
         if (MountManager.isRootAvailable()) {
             for (candidate in candidates) {
-                val escaped = candidate.replace("'", "'\\''")
+                val qCandidate = ShellUtils.quoteSingle(candidate)
                 val res = MountManager.runAsRoot(
-                    "curl -sL --connect-timeout 8 --max-time 16 '$escaped' 2>/dev/null || wget -qO- -T 12 '$escaped' 2>/dev/null",
+                    "curl -sL --connect-timeout 8 --max-time 16 $qCandidate 2>/dev/null || wget -qO- -T 12 $qCandidate 2>/dev/null",
                     timeoutSeconds = 18
                 )
                 if (res.exitCode == 0 && res.output.isNotBlank() && !looksLikeHtmlBlockPage(res.output)) {
@@ -283,6 +285,7 @@ object XrayEndToEndProber {
             "probe_$stamp.json"
         )
         val rootConfigPath = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/probe_$stamp.json"
+        val rootPidPath = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/probe_$stamp.pid"
         val useRootConfigCopy = rootAvailable && xrayBinPath.startsWith("/data/adb")
         val effectiveConfigPath = if (useRootConfigCopy) rootConfigPath else appConfigFile.absolutePath
 
@@ -292,19 +295,31 @@ object XrayEndToEndProber {
             appConfigFile.writeText(configJson)
 
             val pb = if (rootAvailable) {
+                val qRootDir = ShellUtils.quoteSingle(XrayBinaryDownloader.ROOT_XRAY_DIR)
+                val qAppCfg = ShellUtils.quoteSingle(appConfigFile.absolutePath)
+                val qRootCfg = ShellUtils.quoteSingle(rootConfigPath)
+                val qRootPid = ShellUtils.quoteSingle(rootPidPath)
+                val qAsset = ShellUtils.quoteSingle(assetDir)
+                val qBin = ShellUtils.quoteSingle(xrayBinPath)
+                val qEffCfg = ShellUtils.quoteSingle(effectiveConfigPath)
                 val prepCmd = if (useRootConfigCopy) {
-                    "mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR} && cp -f \"${appConfigFile.absolutePath}\" \"$rootConfigPath\" && chmod 644 \"$rootConfigPath\" && "
+                    "mkdir -p $qRootDir && cp -f $qAppCfg $qRootCfg && chmod 644 $qRootCfg"
                 } else {
-                    ""
+                    "mkdir -p $qRootDir"
                 }
                 val launchCmd = """
-                    ${prepCmd}export XRAY_LOCATION_ASSET='$assetDir'
+                    $prepCmd
+                    export XRAY_LOCATION_ASSET=$qAsset
+                    echo ${'$'}${'$'} > $qRootPid
                     for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
                       if [ -x "${'$'}bb" ]; then
-                        exec "${'$'}bb" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath'
+                        exec "${'$'}bb" setuidgid 0:3005 $qBin run -c $qEffCfg
                       fi
                     done
-                    exec su 0 -g 3005 -c "exec '$xrayBinPath' run -c '$effectiveConfigPath'" 2>/dev/null || exec '$xrayBinPath' run -c '$effectiveConfigPath'
+                    if su 0 -g 3005 -c "true" >/dev/null 2>&1; then
+                      exec su 0 -g 3005 -c "exec $qBin run -c $qEffCfg"
+                    fi
+                    exec $qBin run -c $qEffCfg
                 """.trimIndent()
                 ProcessBuilder("su", "-c", launchCmd)
             } else {
@@ -372,8 +387,19 @@ object XrayEndToEndProber {
             } catch (_: Throwable) {
             }
             if (rootAvailable && proc != null) {
+                val qRootCfg = ShellUtils.quoteSingle(rootConfigPath)
+                val qRootPid = ShellUtils.quoteSingle(rootPidPath)
                 MountManager.runAsRoot(
-                    "pkill -9 -f 'probe_$stamp.json' 2>/dev/null || true; rm -f '$rootConfigPath' 2>/dev/null || true",
+                    """
+                    if [ -f $qRootPid ]; then
+                      P_PID=$(cat $qRootPid 2>/dev/null)
+                      if [ -n "${'$'}P_PID" ]; then
+                        kill -9 "${'$'}P_PID" 2>/dev/null || true
+                      fi
+                      rm -f $qRootPid 2>/dev/null || true
+                    fi
+                    rm -f $qRootCfg 2>/dev/null || true
+                    """.trimIndent(),
                     timeoutSeconds = 2
                 )
             }
@@ -456,9 +482,18 @@ object XrayEndToEndProber {
  */
 object GeoIpBatchEnricher {
 
-    private val dnsCache = ConcurrentHashMap<String, String>()
-    private val failedDnsCache = ConcurrentHashMap<String, Long>()
-    private val geoCache = ConcurrentHashMap<String, String>() // IP -> 2-letter ISO country code
+    private const val MAX_CACHE_ENTRIES = 500
+
+    private fun <V> newLruCache(): MutableMap<String, V> = Collections.synchronizedMap(
+        object : LinkedHashMap<String, V>(64, 0.75f, true) {
+            override fun removeEldestEntry(eldest: MutableMap.MutableEntry<String, V>?): Boolean =
+                size > MAX_CACHE_ENTRIES
+        }
+    )
+
+    private val dnsCache = newLruCache<String>()
+    private val failedDnsCache = newLruCache<Long>()
+    private val geoCache = newLruCache<String>() // IP -> 2-letter ISO country code
 
     @OptIn(ExperimentalCoroutinesApi::class)
     private val geoDispatcher = Dispatchers.IO.limitedParallelism(8)
@@ -545,31 +580,32 @@ object GeoIpBatchEnricher {
     }
 
     private fun queryBatchIpApi(ips: List<String>) {
-        ips.chunked(90).forEach { chunk ->
+        ips.chunked(40).forEach { chunk ->
             try {
-                val payload = JSONArray().apply {
-                    chunk.forEach { ip ->
-                        put(JSONObject().apply {
-                            put("query", ip)
-                            put("fields", "query,countryCode")
-                        })
-                    }
-                }.toString()
-                val conn = (URL("http://ip-api.com/batch").openConnection() as HttpURLConnection).apply {
-                    requestMethod = "POST"
-                    doOutput = true
+                val joined = URLEncoder.encode(chunk.joinToString(","), "UTF-8")
+                val conn = (URL("https://get.geojs.io/v1/ip/country.json?ip=$joined").openConnection() as HttpURLConnection).apply {
+                    requestMethod = "GET"
                     connectTimeout = 4000
                     readTimeout = 5000
-                    setRequestProperty("Content-Type", "application/json")
+                    setRequestProperty("Accept", "application/json")
+                    setRequestProperty("User-Agent", "HollowX-Android/2.1")
                 }
-                conn.outputStream.use { it.write(payload.toByteArray(Charsets.UTF_8)) }
                 if (conn.responseCode in 200..299) {
-                    val body = conn.inputStream.bufferedReader().use { it.readText() }
-                    val arr = JSONArray(body)
-                    for (i in 0 until arr.length()) {
-                        val obj = arr.optJSONObject(i) ?: continue
-                        val q = obj.optString("query", "").trim()
-                        val cc = obj.optString("countryCode", "").trim().uppercase(Locale.US)
+                    val body = conn.inputStream.bufferedReader().use { it.readText() }.trim()
+                    if (body.startsWith("[")) {
+                        val arr = JSONArray(body)
+                        for (i in 0 until arr.length()) {
+                            val obj = arr.optJSONObject(i) ?: continue
+                            val q = obj.optString("ip", "").trim()
+                            val cc = obj.optString("country", "").trim().uppercase(Locale.US)
+                            if (q.isNotBlank() && cc.length == 2) {
+                                geoCache[q] = cc
+                            }
+                        }
+                    } else if (body.startsWith("{")) {
+                        val obj = JSONObject(body)
+                        val q = obj.optString("ip", "").trim()
+                        val cc = obj.optString("country", "").trim().uppercase(Locale.US)
                         if (q.isNotBlank() && cc.length == 2) {
                             geoCache[q] = cc
                         }
@@ -647,8 +683,22 @@ object VpnShareUriBuilder {
                 )
                 "ss://$cred@${server.host}:${server.port}#$tag"
             }
-            VpnProtocol.SOCKS5 -> "socks://${server.host}:${server.port}#$tag"
-            VpnProtocol.HTTP -> "http://${server.host}:${server.port}#$tag"
+            VpnProtocol.SOCKS5, VpnProtocol.HTTP -> {
+                val scheme = if (server.protocol == VpnProtocol.SOCKS5) "socks" else "http"
+                val rawUser = server.usernameOrUuid.trim()
+                val rawPass = server.passwordOrSecurity.trim()
+                val auth = if (rawUser.contains(":")) {
+                    val u = rawUser.substringBefore(":")
+                    val p = rawUser.substringAfter(":")
+                    "${enc(u)}:${enc(p)}@"
+                } else if (rawUser.isNotBlank()) {
+                    val pass = if (rawPass.equals("auto", true) || rawPass.equals("none", true) || rawPass.equals("tls", true)) "" else rawPass
+                    if (pass.isNotBlank()) "${enc(rawUser)}:${enc(pass)}@" else "${enc(rawUser)}@"
+                } else {
+                    ""
+                }
+                "$scheme://$auth${server.host}:${server.port}#$tag"
+            }
         }
     }
 

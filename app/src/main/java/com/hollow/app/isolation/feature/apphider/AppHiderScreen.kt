@@ -2,7 +2,9 @@ package com.hollow.app.isolation.feature.apphider
 
 import android.graphics.BitmapFactory
 import android.util.Base64
+import android.util.LruCache
 import androidx.activity.compose.rememberLauncherForActivityResult
+import androidx.activity.result.PickVisualMediaRequest
 import androidx.activity.result.contract.ActivityResultContracts
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
@@ -94,13 +96,13 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
-import androidx.core.graphics.drawable.toBitmap
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import com.hollow.app.isolation.ui.components.HollowScreenHeader
+import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.ui.theme.JakartaFontFamily
 
@@ -677,13 +679,12 @@ private fun StealthAppCard(
             val customPreviewBitmap: ImageBitmap? = remember(appInfo.instanceKey, appInfo.customIconBase64) {
                 decodeBase64ToImageBitmap(appInfo.customIconBase64)
             }
-            val iconBitmap = remember(appInfo.instanceKey, appInfo.icon) {
-                try {
-                    appInfo.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap()
-                } catch (_: Exception) {
-                    null
-                }
-            }
+            val iconBitmap = rememberAppIconBitmap(
+                packageName = appInfo.packageName,
+                drawable = appInfo.icon,
+                sizePx = 96,
+                userId = appInfo.userId
+            )
 
             val displayBitmap = if (appInfo.launcherVisibilityMode == LauncherVisibilityMode.DISGUISED && customPreviewBitmap != null) {
                 customPreviewBitmap
@@ -861,6 +862,7 @@ private fun AppStealthConfigDialog(
         String
     ) -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember {
         mutableStateOf(
@@ -889,7 +891,7 @@ private fun AppStealthConfigDialog(
     var donorSearch by remember { mutableStateOf("") }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null) {
             onDecodeImageUri(uri) { b64 ->
@@ -904,7 +906,7 @@ private fun AppStealthConfigDialog(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF131314),
+        containerColor = scheme.background,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -912,7 +914,7 @@ private fun AppStealthConfigDialog(
                     .padding(top = 12.dp, bottom = 8.dp)
                     .size(width = 38.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF333538))
+                    .background(scheme.surfaceContainerHighest)
             )
         }
     ) {
@@ -929,13 +931,12 @@ private fun AppStealthConfigDialog(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier.fillMaxWidth()
             ) {
-                val iconBitmap = remember(appInfo.instanceKey, appInfo.icon) {
-                    try {
-                        appInfo.icon?.toBitmap(width = 96, height = 96)?.asImageBitmap()
-                    } catch (_: Exception) {
-                        null
-                    }
-                }
+                val iconBitmap = rememberAppIconBitmap(
+                    packageName = appInfo.packageName,
+                    drawable = appInfo.icon,
+                    sizePx = 96,
+                    userId = appInfo.userId
+                )
                 if (iconBitmap != null) {
                     Image(
                         bitmap = iconBitmap,
@@ -950,12 +951,12 @@ private fun AppStealthConfigDialog(
                         modifier = Modifier
                             .size(44.dp)
                             .clip(RoundedCornerShape(12.dp))
-                            .background(Color(0xFF282A2C))
+                            .background(scheme.surfaceContainerHigh)
                     ) {
                         Icon(
                             imageVector = Icons.Default.VisibilityOff,
                             contentDescription = null,
-                            tint = Color.White,
+                            tint = scheme.onSurface,
                             modifier = Modifier.size(22.dp)
                         )
                     }
@@ -968,7 +969,7 @@ private fun AppStealthConfigDialog(
                         text = "Hide & Disguise",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = scheme.onSurface,
                         fontFamily = JakartaFontFamily
                     )
                     Spacer(modifier = Modifier.height(2.dp))
@@ -980,7 +981,7 @@ private fun AppStealthConfigDialog(
                     Text(
                         text = "${appInfo.appName}$profileTag",
                         fontSize = 12.sp,
-                        color = Color(0xFF9AA0A6),
+                        color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -990,14 +991,15 @@ private fun AppStealthConfigDialog(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF242528))
+                        .background(scheme.surfaceVariant)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = "Close",
-                        tint = Color(0xFF9AA0A6),
+                        tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1009,7 +1011,7 @@ private fun AppStealthConfigDialog(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
-                color = Color(0xFF9AA0A6),
+                color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily
             )
 
@@ -1017,7 +1019,7 @@ private fun AppStealthConfigDialog(
                 val isSelected = mode == option
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) Color(0xFF282A2C) else Color(0xFF1E1F20)
+                        containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surface
                     ),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
@@ -1034,7 +1036,7 @@ private fun AppStealthConfigDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) Color.White else Color(0xFF282A2C))
+                                .background(if (isSelected) scheme.primary else scheme.surfaceContainerHigh)
                         ) {
                             Icon(
                                 imageVector = when (option) {
@@ -1043,7 +1045,7 @@ private fun AppStealthConfigDialog(
                                     LauncherVisibilityMode.HIDDEN -> Icons.Default.VisibilityOff
                                 },
                                 contentDescription = null,
-                                tint = if (isSelected) Color(0xFF131314) else Color.White,
+                                tint = if (isSelected) scheme.onPrimary else scheme.onSurface,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -1055,7 +1057,7 @@ private fun AppStealthConfigDialog(
                                 text = option.title,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp,
-                                color = Color.White,
+                                color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -1063,7 +1065,7 @@ private fun AppStealthConfigDialog(
                                 text = option.description,
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
-                                color = Color(0xFF9AA0A6),
+                                color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily
                             )
                         }
@@ -1075,12 +1077,12 @@ private fun AppStealthConfigDialog(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(scheme.primary)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF131314),
+                                    tint = scheme.onPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1092,7 +1094,7 @@ private fun AppStealthConfigDialog(
             // Section 2: Disguise Options (Name & Icon)
             if (mode == LauncherVisibilityMode.DISGUISED) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1105,37 +1107,43 @@ private fun AppStealthConfigDialog(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
-                            color = Color(0xFF9AA0A6),
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
 
                         OutlinedTextField(
                             value = customName,
                             onValueChange = { customName = it },
-                            placeholder = { Text("Enter custom name (or leave blank to keep ${appInfo.appName})", color = Color(0xFF555555), fontSize = 13.sp) },
+                            placeholder = {
+                                Text(
+                                    text = "Enter custom name (or leave blank to keep ${appInfo.appName})",
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    fontSize = 13.sp
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.White,
+                                focusedBorderColor = scheme.primary,
                                 unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = Color(0xFF242528),
-                                unfocusedContainerColor = Color(0xFF242528),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedContainerColor = scheme.surfaceVariant,
+                                unfocusedContainerColor = scheme.surfaceVariant,
+                                focusedTextColor = scheme.onSurface,
+                                unfocusedTextColor = scheme.onSurface
                             ),
                             modifier = Modifier
                                 .fillMaxWidth()
                                 .testTag("input_custom_launcher_name")
                         )
 
-                        HorizontalDivider(color = Color(0xFF282A2C))
+                        HorizontalDivider(color = scheme.surfaceContainerHigh)
 
                         Text(
                             text = "ICON DISGUISE",
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
-                            color = Color(0xFF9AA0A6),
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
 
@@ -1144,11 +1152,15 @@ private fun AppStealthConfigDialog(
                             modifier = Modifier.fillMaxWidth()
                         ) {
                             Button(
-                                onClick = { imagePickerLauncher.launch("image/*") },
+                                onClick = {
+                                    imagePickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color.White else Color(0xFF282A2C),
-                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color(0xFF131314) else Color.White
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) scheme.primary else scheme.surfaceContainerHigh,
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) scheme.onPrimary else scheme.onSurface
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 modifier = Modifier
@@ -1164,8 +1176,8 @@ private fun AppStealthConfigDialog(
                                 onClick = { showDonorAppPicker = !showDonorAppPicker },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) Color.White else Color(0xFF282A2C),
-                                    contentColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) Color(0xFF131314) else Color.White
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) scheme.primary else scheme.surfaceContainerHigh,
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CLONED_APP) scheme.onPrimary else scheme.onSurface
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 modifier = Modifier
@@ -1185,7 +1197,7 @@ private fun AppStealthConfigDialog(
                             (customPreview != null || customIconDonorPkg.isNotBlank())
                         ) {
                             Surface(
-                                color = Color(0xFF242528),
+                                color = scheme.surfaceVariant,
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1207,13 +1219,13 @@ private fun AppStealthConfigDialog(
                                             else "Cloned: ${customIconDonorPkg.substringAfterLast('.')}",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color.White,
+                                            color = scheme.onSurface,
                                             fontFamily = JakartaFontFamily
                                         )
                                         Text(
                                             text = "Applied to Launcher, Settings & Recents",
                                             fontSize = 11.sp,
-                                            color = Color(0xFF9AA0A6),
+                                            color = scheme.onSurfaceVariant,
                                             fontFamily = JakartaFontFamily
                                         )
                                     }
@@ -1223,7 +1235,7 @@ private fun AppStealthConfigDialog(
 
                         if (showDonorAppPicker) {
                             Card(
-                                colors = CardDefaults.cardColors(containerColor = Color(0xFF242528)),
+                                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
                                 shape = RoundedCornerShape(14.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1231,16 +1243,22 @@ private fun AppStealthConfigDialog(
                                     OutlinedTextField(
                                         value = donorSearch,
                                         onValueChange = { donorSearch = it },
-                                        placeholder = { Text("Search installed app to copy icon...", fontSize = 12.sp, color = Color(0xFF666666)) },
+                                        placeholder = {
+                                            Text(
+                                                "Search installed app to copy icon...",
+                                                fontSize = 12.sp,
+                                                color = scheme.onSurfaceVariant.copy(alpha = 0.7f)
+                                            )
+                                        },
                                         singleLine = true,
                                         shape = RoundedCornerShape(50),
                                         colors = OutlinedTextFieldDefaults.colors(
-                                            focusedBorderColor = Color.White,
+                                            focusedBorderColor = scheme.primary,
                                             unfocusedBorderColor = Color.Transparent,
-                                            focusedContainerColor = Color(0xFF1A1B1E),
-                                            unfocusedContainerColor = Color(0xFF1A1B1E),
-                                            focusedTextColor = Color.White,
-                                            unfocusedTextColor = Color.White
+                                            focusedContainerColor = scheme.surfaceContainerLow,
+                                            unfocusedContainerColor = scheme.surfaceContainerLow,
+                                            focusedTextColor = scheme.onSurface,
+                                            unfocusedTextColor = scheme.onSurface
                                         ),
                                         modifier = Modifier.fillMaxWidth()
                                     )
@@ -1278,13 +1296,12 @@ private fun AppStealthConfigDialog(
                                                     }
                                                     .padding(6.dp)
                                             ) {
-                                                val bmp = remember(candidate.instanceKey, candidate.icon) {
-                                                    try {
-                                                        candidate.icon?.toBitmap(64, 64)?.asImageBitmap()
-                                                    } catch (_: Exception) {
-                                                        null
-                                                    }
-                                                }
+                                                val bmp = rememberAppIconBitmap(
+                                                    packageName = candidate.packageName,
+                                                    drawable = candidate.icon,
+                                                    sizePx = 64,
+                                                    userId = candidate.userId
+                                                )
                                                 if (bmp != null) {
                                                     Image(
                                                         bitmap = bmp,
@@ -1299,7 +1316,7 @@ private fun AppStealthConfigDialog(
                                                     fontWeight = FontWeight.Medium,
                                                     maxLines = 1,
                                                     overflow = TextOverflow.Ellipsis,
-                                                    color = Color.White,
+                                                    color = scheme.onSurface,
                                                     fontFamily = JakartaFontFamily,
                                                     modifier = Modifier.weight(1f)
                                                 )
@@ -1321,7 +1338,7 @@ private fun AppStealthConfigDialog(
                                 Text(
                                     text = "Reset to Original App Icon",
                                     fontSize = 12.sp,
-                                    color = Color(0xFFCCCCCC),
+                                    color = scheme.onSurfaceVariant,
                                     fontFamily = JakartaFontFamily
                                 )
                             }
@@ -1336,7 +1353,7 @@ private fun AppStealthConfigDialog(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
-                color = Color(0xFF9AA0A6),
+                color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily
             )
 
@@ -1380,12 +1397,12 @@ private fun AppStealthConfigDialog(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color(0xFF282A2C),
-                        contentColor = Color.White
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
+                    Text("Cancel", color = scheme.onSurface, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
@@ -1403,8 +1420,8 @@ private fun AppStealthConfigDialog(
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF131314)
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                     modifier = Modifier.weight(1f)
@@ -1424,8 +1441,9 @@ private fun SolidStealthToggleCard(
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(20.dp),
         modifier = Modifier
             .fillMaxWidth()
@@ -1441,12 +1459,12 @@ private fun SolidStealthToggleCard(
                 modifier = Modifier
                     .size(44.dp)
                     .clip(RoundedCornerShape(12.dp))
-                    .background(Color(0xFF282A2C))
+                    .background(scheme.surfaceContainerHigh)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
-                    tint = Color.White,
+                    tint = scheme.onSurface,
                     modifier = Modifier.size(22.dp)
                 )
             }
@@ -1456,7 +1474,7 @@ private fun SolidStealthToggleCard(
                     text = title,
                     fontSize = 14.5.sp,
                     fontWeight = FontWeight.Bold,
-                    color = Color.White,
+                    color = scheme.onSurface,
                     fontFamily = JakartaFontFamily
                 )
                 Spacer(modifier = Modifier.height(2.dp))
@@ -1464,7 +1482,7 @@ private fun SolidStealthToggleCard(
                     text = subtitle,
                     fontSize = 11.5.sp,
                     lineHeight = 15.sp,
-                    color = Color(0xFF9AA0A6),
+                    color = scheme.onSurfaceVariant,
                     fontFamily = JakartaFontFamily
                 )
             }
@@ -1473,10 +1491,10 @@ private fun SolidStealthToggleCard(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
                 colors = SwitchDefaults.colors(
-                    checkedThumbColor = Color(0xFF131314),
-                    checkedTrackColor = Color.White,
-                    uncheckedThumbColor = Color.White,
-                    uncheckedTrackColor = Color(0xFF282A2C),
+                    checkedThumbColor = scheme.onPrimary,
+                    checkedTrackColor = scheme.primary,
+                    uncheckedThumbColor = scheme.onSurfaceVariant,
+                    uncheckedTrackColor = scheme.surfaceContainerHigh,
                     uncheckedBorderColor = Color.Transparent
                 )
             )
@@ -1499,6 +1517,7 @@ internal fun HollowSelfStealthDialog(
     onDismiss: () -> Unit,
     onSave: (LauncherVisibilityMode, String, DisguiseIconPreset, Boolean, String, String, Boolean, String) -> Unit
 ) {
+    val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
     var mode by remember { mutableStateOf(currentMode) }
     var customName by remember { mutableStateOf(currentCustomName) }
@@ -1510,7 +1529,7 @@ internal fun HollowSelfStealthDialog(
     var dialerCodeInput by remember { mutableStateOf(currentCustomDialerCode) }
 
     val imagePickerLauncher = rememberLauncherForActivityResult(
-        contract = ActivityResultContracts.GetContent()
+        contract = ActivityResultContracts.PickVisualMedia()
     ) { uri ->
         if (uri != null && onDecodeImageUri != null) {
             onDecodeImageUri(uri) { b64 ->
@@ -1522,12 +1541,10 @@ internal fun HollowSelfStealthDialog(
         }
     }
 
-    val quickSuggestions = listOf("Calculator", "Notes", "Calendar", "Clock", "Weather", "System Service")
-
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = Color(0xFF131314),
+        containerColor = scheme.background,
         shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
         dragHandle = {
             Box(
@@ -1535,7 +1552,7 @@ internal fun HollowSelfStealthDialog(
                     .padding(top = 12.dp, bottom = 8.dp)
                     .size(width = 38.dp, height = 4.dp)
                     .clip(CircleShape)
-                    .background(Color(0xFF333538))
+                    .background(scheme.surfaceContainerHighest)
             )
         }
     ) {
@@ -1557,12 +1574,12 @@ internal fun HollowSelfStealthDialog(
                     modifier = Modifier
                         .size(44.dp)
                         .clip(RoundedCornerShape(12.dp))
-                        .background(Color(0xFF282A2C))
+                        .background(scheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Shield,
                         contentDescription = null,
-                        tint = Color.White,
+                        tint = scheme.onSurface,
                         modifier = Modifier.size(22.dp)
                     )
                 }
@@ -1574,14 +1591,14 @@ internal fun HollowSelfStealthDialog(
                         text = "HollowX Stealth",
                         fontSize = 18.sp,
                         fontWeight = FontWeight.Bold,
-                        color = Color.White,
+                        color = scheme.onSurface,
                         fontFamily = JakartaFontFamily
                     )
                     Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Hide or disguise HollowX and unlock via SystemUI",
                         fontSize = 12.sp,
-                        color = Color(0xFF9AA0A6),
+                        color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
@@ -1591,14 +1608,15 @@ internal fun HollowSelfStealthDialog(
                 IconButton(
                     onClick = onDismiss,
                     modifier = Modifier
+                        .minimumInteractiveComponentSize()
                         .size(36.dp)
                         .clip(CircleShape)
-                        .background(Color(0xFF242528))
+                        .background(scheme.surfaceVariant)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Clear,
                         contentDescription = "Close",
-                        tint = Color(0xFF9AA0A6),
+                        tint = scheme.onSurfaceVariant,
                         modifier = Modifier.size(18.dp)
                     )
                 }
@@ -1615,7 +1633,7 @@ internal fun HollowSelfStealthDialog(
 
             // Custom Secret Dialer Code Card (user sets their own digits)
             Card(
-                colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
+                colors = CardDefaults.cardColors(containerColor = scheme.surface),
                 shape = RoundedCornerShape(20.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -1628,7 +1646,7 @@ internal fun HollowSelfStealthDialog(
                         fontSize = 10.5.sp,
                         fontWeight = FontWeight.Bold,
                         letterSpacing = 0.8.sp,
-                        color = Color(0xFF9AA0A6),
+                        color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily
                     )
                     Text(
@@ -1638,7 +1656,7 @@ internal fun HollowSelfStealthDialog(
                             "Set your own numeric code to open Hollow from the Phone dialer (leave blank to disable)."
                         },
                         fontSize = 11.5.sp,
-                        color = Color(0xFF9AA0A6),
+                        color = scheme.onSurfaceVariant,
                         fontFamily = JakartaFontFamily
                     )
                     OutlinedTextField(
@@ -1649,14 +1667,14 @@ internal fun HollowSelfStealthDialog(
                         placeholder = {
                             Text(
                                 text = "Enter digits (e.g. 8899)",
-                                color = Color(0xFF66696E),
+                                color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
                                 fontSize = 13.sp
                             )
                         },
                         prefix = {
                             Text(
                                 text = "*#*#",
-                                color = Color(0xFF9AA0A6),
+                                color = scheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -1664,7 +1682,7 @@ internal fun HollowSelfStealthDialog(
                         suffix = {
                             Text(
                                 text = "#*#*",
-                                color = Color(0xFF9AA0A6),
+                                color = scheme.onSurfaceVariant,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 13.sp
                             )
@@ -1672,12 +1690,12 @@ internal fun HollowSelfStealthDialog(
                         singleLine = true,
                         shape = RoundedCornerShape(14.dp),
                         colors = OutlinedTextFieldDefaults.colors(
-                            focusedBorderColor = Color.White,
+                            focusedBorderColor = scheme.primary,
                             unfocusedBorderColor = Color.Transparent,
-                            focusedContainerColor = Color(0xFF242528),
-                            unfocusedContainerColor = Color(0xFF242528),
-                            focusedTextColor = Color.White,
-                            unfocusedTextColor = Color.White
+                            focusedContainerColor = scheme.surfaceVariant,
+                            unfocusedContainerColor = scheme.surfaceVariant,
+                            focusedTextColor = scheme.onSurface,
+                            unfocusedTextColor = scheme.onSurface
                         ),
                         modifier = Modifier.fillMaxWidth()
                     )
@@ -1690,7 +1708,7 @@ internal fun HollowSelfStealthDialog(
                 fontSize = 10.5.sp,
                 fontWeight = FontWeight.Bold,
                 letterSpacing = 0.8.sp,
-                color = Color(0xFF9AA0A6),
+                color = scheme.onSurfaceVariant,
                 fontFamily = JakartaFontFamily
             )
 
@@ -1698,7 +1716,7 @@ internal fun HollowSelfStealthDialog(
                 val isSelected = mode == option
                 Card(
                     colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) Color(0xFF282A2C) else Color(0xFF1E1F20)
+                        containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surface
                     ),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier
@@ -1715,7 +1733,7 @@ internal fun HollowSelfStealthDialog(
                             modifier = Modifier
                                 .size(44.dp)
                                 .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) Color.White else Color(0xFF282A2C))
+                                .background(if (isSelected) scheme.primary else scheme.surfaceContainerHigh)
                         ) {
                             Icon(
                                 imageVector = when (option) {
@@ -1724,7 +1742,7 @@ internal fun HollowSelfStealthDialog(
                                     LauncherVisibilityMode.HIDDEN -> Icons.Default.VisibilityOff
                                 },
                                 contentDescription = null,
-                                tint = if (isSelected) Color(0xFF131314) else Color.White,
+                                tint = if (isSelected) scheme.onPrimary else scheme.onSurface,
                                 modifier = Modifier.size(22.dp)
                             )
                         }
@@ -1736,7 +1754,7 @@ internal fun HollowSelfStealthDialog(
                                 text = option.title,
                                 fontWeight = FontWeight.Bold,
                                 fontSize = 14.5.sp,
-                                color = Color.White,
+                                color = scheme.onSurface,
                                 fontFamily = JakartaFontFamily
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -1744,7 +1762,7 @@ internal fun HollowSelfStealthDialog(
                                 text = option.description,
                                 fontSize = 11.5.sp,
                                 lineHeight = 15.sp,
-                                color = Color(0xFF9AA0A6),
+                                color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily
                             )
                         }
@@ -1756,12 +1774,12 @@ internal fun HollowSelfStealthDialog(
                                 modifier = Modifier
                                     .size(24.dp)
                                     .clip(CircleShape)
-                                    .background(Color.White)
+                                    .background(scheme.primary)
                             ) {
                                 Icon(
                                     imageVector = Icons.Default.Check,
                                     contentDescription = null,
-                                    tint = Color(0xFF131314),
+                                    tint = scheme.onPrimary,
                                     modifier = Modifier.size(16.dp)
                                 )
                             }
@@ -1773,7 +1791,7 @@ internal fun HollowSelfStealthDialog(
             // Section 2: Disguise Options (when DISGUISED)
             if (mode == LauncherVisibilityMode.DISGUISED) {
                 Card(
-                    colors = CardDefaults.cardColors(containerColor = Color(0xFF1E1F20)),
+                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
                     shape = RoundedCornerShape(20.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -1786,45 +1804,55 @@ internal fun HollowSelfStealthDialog(
                             fontSize = 10.5.sp,
                             fontWeight = FontWeight.Bold,
                             letterSpacing = 0.8.sp,
-                            color = Color(0xFF9AA0A6),
+                            color = scheme.onSurfaceVariant,
                             fontFamily = JakartaFontFamily
                         )
 
                         OutlinedTextField(
                             value = customName,
                             onValueChange = { customName = it },
-                            placeholder = { Text("Enter custom app name...", color = Color(0xFF555555), fontSize = 13.sp) },
+                            placeholder = {
+                                Text(
+                                    "Enter custom app name...",
+                                    color = scheme.onSurfaceVariant.copy(alpha = 0.7f),
+                                    fontSize = 13.sp
+                                )
+                            },
                             singleLine = true,
                             shape = RoundedCornerShape(14.dp),
                             colors = OutlinedTextFieldDefaults.colors(
-                                focusedBorderColor = Color.White,
+                                focusedBorderColor = scheme.primary,
                                 unfocusedBorderColor = Color.Transparent,
-                                focusedContainerColor = Color(0xFF242528),
-                                unfocusedContainerColor = Color(0xFF242528),
-                                focusedTextColor = Color.White,
-                                unfocusedTextColor = Color.White
+                                focusedContainerColor = scheme.surfaceVariant,
+                                unfocusedContainerColor = scheme.surfaceVariant,
+                                focusedTextColor = scheme.onSurface,
+                                unfocusedTextColor = scheme.onSurface
                             ),
                             modifier = Modifier.fillMaxWidth()
                         )
 
                         if (onDecodeImageUri != null) {
-                            HorizontalDivider(color = Color(0xFF282A2C))
+                            HorizontalDivider(color = scheme.surfaceContainerHigh)
 
                             Text(
                                 text = "CUSTOM ICON",
                                 fontSize = 10.5.sp,
                                 fontWeight = FontWeight.Bold,
                                 letterSpacing = 0.8.sp,
-                                color = Color(0xFF9AA0A6),
+                                color = scheme.onSurfaceVariant,
                                 fontFamily = JakartaFontFamily
                             )
 
                             Button(
-                                onClick = { imagePickerLauncher.launch("image/*") },
+                                onClick = {
+                                    imagePickerLauncher.launch(
+                                        PickVisualMediaRequest(ActivityResultContracts.PickVisualMedia.ImageOnly)
+                                    )
+                                },
                                 shape = RoundedCornerShape(12.dp),
                                 colors = ButtonDefaults.buttonColors(
-                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color.White else Color(0xFF282A2C),
-                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) Color(0xFF131314) else Color.White
+                                    containerColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) scheme.primary else scheme.surfaceContainerHigh,
+                                    contentColor = if (iconPreset == DisguiseIconPreset.CUSTOM_IMAGE) scheme.onPrimary else scheme.onSurface
                                 ),
                                 contentPadding = PaddingValues(horizontal = 12.dp, vertical = 10.dp),
                                 modifier = Modifier.fillMaxWidth()
@@ -1857,12 +1885,12 @@ internal fun HollowSelfStealthDialog(
                     onClick = onDismiss,
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.filledTonalButtonColors(
-                        containerColor = Color(0xFF282A2C),
-                        contentColor = Color.White
+                        containerColor = scheme.surfaceContainerHigh,
+                        contentColor = scheme.onSurface
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
                 ) {
-                    Text("Cancel", color = Color.White, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
+                    Text("Cancel", color = scheme.onSurface, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
                 }
 
                 Button(
@@ -1880,8 +1908,8 @@ internal fun HollowSelfStealthDialog(
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(
-                        containerColor = Color.White,
-                        contentColor = Color(0xFF131314)
+                        containerColor = scheme.primary,
+                        contentColor = scheme.onPrimary
                     ),
                     contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
                     modifier = Modifier.weight(1f)
@@ -1893,15 +1921,31 @@ internal fun HollowSelfStealthDialog(
     }
 }
 
-private fun decodeBase64ToImageBitmap(b64: String): ImageBitmap? {
-    if (b64.isBlank()) return null
-    return try {
-        val bytes = Base64.decode(b64, Base64.DEFAULT)
-        BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
-    } catch (_: Throwable) {
-        null
+private object DisguiseIconBitmapCache {
+    private val cache = object : LruCache<String, ImageBitmap>(64) {}
+
+    fun getOrDecode(b64: String): ImageBitmap? {
+        if (b64.isBlank()) return null
+        val key = "${b64.length}:${b64.hashCode()}"
+        synchronized(cache) {
+            cache.get(key)?.let { return it }
+        }
+        return try {
+            val bytes = Base64.decode(b64, Base64.DEFAULT)
+            val bmp = BitmapFactory.decodeByteArray(bytes, 0, bytes.size)?.asImageBitmap()
+            if (bmp != null) {
+                synchronized(cache) {
+                    cache.put(key, bmp)
+                }
+            }
+            bmp
+        } catch (_: Throwable) {
+            null
+        }
     }
 }
+
+private fun decodeBase64ToImageBitmap(b64: String): ImageBitmap? = DisguiseIconBitmapCache.getOrDecode(b64)
 
 @Composable
 internal fun presetIconVector(preset: DisguiseIconPreset): ImageVector {
@@ -1974,7 +2018,9 @@ private fun OxygenOsWorkStealthCard(
                 )
                 IconButton(
                     onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,
@@ -2108,7 +2154,9 @@ private fun ClonedAppsStealthCard(
                 )
                 IconButton(
                     onClick = { isExpanded = !isExpanded },
-                    modifier = Modifier.size(32.dp)
+                    modifier = Modifier
+                        .minimumInteractiveComponentSize()
+                        .size(32.dp)
                 ) {
                     Icon(
                         imageVector = if (isExpanded) Icons.Default.KeyboardArrowUp else Icons.Default.KeyboardArrowDown,

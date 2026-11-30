@@ -94,7 +94,7 @@ object IsoVaultHookBridge {
             isHookActive = effectiveActive,
             isSharedPrefsHooked = prefsHooked,
             isProviderAlive = providerAlive,
-            hookVersion = if (activeVersion > 0) activeVersion else HOOK_SPEC_VERSION,
+            hookVersion = activeVersion,
             lastHeartbeatMs = heartbeat,
             summary = summary
         )

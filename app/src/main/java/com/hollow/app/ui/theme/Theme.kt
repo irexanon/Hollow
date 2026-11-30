@@ -132,11 +132,18 @@ fun groupedRowShape(isTop: Boolean, isBottom: Boolean): RoundedCornerShape {
 
 @Composable
 fun IsoVaultTheme(
-    @Suppress("UNUSED_PARAMETER") darkTheme: Boolean = true,
-    @Suppress("UNUSED_PARAMETER") dynamicColor: Boolean = false,
+    darkTheme: Boolean = true,
+    dynamicColor: Boolean = false,
     content: @Composable () -> Unit
 ) {
-    val colorScheme = IsoVaultDarkScheme
+    val context = LocalContext.current
+    val colorScheme = when {
+        dynamicColor && Build.VERSION.SDK_INT >= Build.VERSION_CODES.S -> {
+            if (darkTheme) dynamicDarkColorScheme(context) else dynamicLightColorScheme(context)
+        }
+        darkTheme -> IsoVaultDarkScheme
+        else -> IsoVaultLightScheme
+    }
 
     val view = LocalView.current
     if (!view.isInEditMode) {
@@ -144,8 +151,8 @@ fun IsoVaultTheme(
             val window = (view.context as? Activity)?.window
             if (window != null) {
                 val controller = WindowCompat.getInsetsController(window, view)
-                controller.isAppearanceLightStatusBars = false
-                controller.isAppearanceLightNavigationBars = false
+                controller.isAppearanceLightStatusBars = !darkTheme
+                controller.isAppearanceLightNavigationBars = !darkTheme
             }
         }
     }

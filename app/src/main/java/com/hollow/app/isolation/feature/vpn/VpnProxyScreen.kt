@@ -93,6 +93,10 @@ import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import androidx.compose.material3.minimumInteractiveComponentSize
+import com.hollow.app.ui.theme.StatusActiveGreen
+import com.hollow.app.ui.theme.StatusErrorRed
+import com.hollow.app.ui.theme.StatusInfoBlue
+import com.hollow.app.ui.theme.StatusWarningAmber
 import com.hollow.app.R
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
 import com.hollow.app.isolation.model.VpnProtocol
@@ -469,7 +473,7 @@ fun VpnProxyScreen(
                                             text = "ms",
                                             fontSize = 12.sp,
                                             fontWeight = FontWeight.Bold,
-                                            color = Color(0xFF38BDF8),
+                                            color = StatusInfoBlue,
                                             fontFamily = JakartaFontFamily
                                         )
                                     }
@@ -586,9 +590,9 @@ fun VpnProxyScreen(
                                         .clip(RoundedCornerShape(50))
                                         .background(
                                             when {
-                                                badgeLatency < 180 -> Color(0xFF10B981).copy(alpha = 0.16f)
-                                                badgeLatency < 350 -> Color(0xFFF59E0B).copy(alpha = 0.16f)
-                                                else -> Color(0xFFEF4444).copy(alpha = 0.16f)
+                                                badgeLatency < 180 -> StatusActiveGreen.copy(alpha = 0.16f)
+                                                badgeLatency < 350 -> StatusWarningAmber.copy(alpha = 0.16f)
+                                                else -> StatusErrorRed.copy(alpha = 0.16f)
                                             }
                                         )
                                         .padding(horizontal = 10.dp, vertical = 4.dp)
@@ -598,9 +602,9 @@ fun VpnProxyScreen(
                                         fontSize = 11.sp,
                                         fontWeight = FontWeight.Bold,
                                         color = when {
-                                            badgeLatency < 180 -> Color(0xFF10B981)
-                                            badgeLatency < 350 -> Color(0xFFF59E0B)
-                                            else -> Color(0xFFEF4444)
+                                            badgeLatency < 180 -> StatusActiveGreen
+                                            badgeLatency < 350 -> StatusWarningAmber
+                                            else -> StatusErrorRed
                                         },
                                         fontFamily = FontFamily.Monospace
                                     )
@@ -794,8 +798,8 @@ fun VpnProxyScreen(
 
                             // Accurate clickable status badge (Ready vs Download Engine)
                             Surface(
-                                color = if (isBinaryReady) Color(0xFF10B981).copy(alpha = 0.16f)
-                                else Color(0xFFF59E0B).copy(alpha = 0.18f),
+                                color = if (isBinaryReady) StatusActiveGreen.copy(alpha = 0.16f)
+                                else StatusWarningAmber.copy(alpha = 0.18f),
                                 shape = RoundedCornerShape(50),
                                 modifier = Modifier.clickable {
                                     viewModel.openBinaryDownloadDialog(connectAfter = false)
@@ -808,7 +812,7 @@ fun VpnProxyScreen(
                                     Icon(
                                         imageVector = if (isBinaryReady) Icons.Default.CheckCircle else Icons.Default.KeyboardArrowDown,
                                         contentDescription = null,
-                                        tint = if (isBinaryReady) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                        tint = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
                                         modifier = Modifier.size(13.dp)
                                     )
                                     Spacer(modifier = Modifier.width(4.dp))
@@ -820,7 +824,7 @@ fun VpnProxyScreen(
                                         },
                                         fontSize = 10.5.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = if (isBinaryReady) Color(0xFF10B981) else Color(0xFFF59E0B),
+                                        color = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
                                         fontFamily = JakartaFontFamily,
                                         maxLines = 1
                                     )
@@ -1249,7 +1253,7 @@ fun VpnProxyScreen(
                         }
                         is BinaryDownloadState.Completed -> {
                             Surface(
-                                color = Color(0xFF10B981).copy(alpha = 0.15f),
+                                color = StatusActiveGreen.copy(alpha = 0.15f),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1258,7 +1262,7 @@ fun VpnProxyScreen(
                                         text = "Installed Successfully!",
                                         fontSize = 13.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF10B981),
+                                        color = StatusActiveGreen,
                                         fontFamily = JakartaFontFamily
                                     )
                                     Text(
@@ -1493,7 +1497,7 @@ fun VpnProxyScreen(
                                         text = "${st.workingFound} online",
                                         fontSize = 12.sp,
                                         fontWeight = FontWeight.Bold,
-                                        color = Color(0xFF10B981),
+                                        color = StatusActiveGreen,
                                         fontFamily = FontFamily.Monospace
                                     )
                                 }
@@ -1516,7 +1520,7 @@ fun VpnProxyScreen(
                         }
                         is PublicFetchState.Completed -> {
                             Surface(
-                                color = Color(0xFF10B981).copy(alpha = 0.15f),
+                                color = StatusActiveGreen.copy(alpha = 0.15f),
                                 shape = RoundedCornerShape(12.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
@@ -1524,7 +1528,7 @@ fun VpnProxyScreen(
                                     text = "Verified ${st.workingServers.size} working servers (from ${st.totalParsed} parsed)!",
                                     fontSize = 12.sp,
                                     fontWeight = FontWeight.Bold,
-                                    color = Color(0xFF10B981),
+                                    color = StatusActiveGreen,
                                     fontFamily = JakartaFontFamily,
                                     modifier = Modifier.padding(12.dp)
                                 )

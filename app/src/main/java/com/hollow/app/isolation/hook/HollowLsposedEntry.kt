@@ -31,6 +31,11 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
     private var xSharedPrefs: XSharedPreferences? = null
 
     override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam?) {
+        try {
+            xSharedPrefs = XSharedPreferences(MODULE_PKG, IsolationRuleManager.PREFS_NAME).apply {
+                makeWorldReadable()
+            }
+        } catch (_: Throwable) {}
         Log.i(TAG, "[Hollow] Zygote initialized on LSPosed / Vector.")
     }
 
@@ -110,7 +115,7 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     "getHookVersion",
                     object : XC_MethodHook() {
                         override fun beforeHookedMethod(param: MethodHookParam) {
-                            param.result = 3
+                            param.result = IsoVaultHookBridge.HOOK_SPEC_VERSION
                         }
                     }
                 )

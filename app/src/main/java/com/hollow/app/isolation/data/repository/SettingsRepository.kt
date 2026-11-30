@@ -102,6 +102,11 @@ class SettingsRepository(
 
     private val saveMutex = Mutex()
 
+    fun completeOnboarding() {
+        SettingsStore.markOnboardingCompleted(context)
+        updateSettings(persist = true) { it.copy(hasCompletedOnboarding = true) }
+    }
+
     fun updateSettings(
         persist: Boolean = true,
         transform: (AppSettings) -> AppSettings

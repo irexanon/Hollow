@@ -45,6 +45,7 @@ object XrayIptablesManager {
     private const val CHAIN_NAT_OUT = "HOLLOW_NAT_OUT"
 
     private const val CHAIN_KILL_SWITCH = "HOLLOW_KILL"
+    private const val PREV_IPV6_DISABLE_FILE = "/data/adb/hollow/prev_disable_ipv6"
 
     // NetProxy standard RFC 1918 & carrier-grade NAT bypass subnets
     const val BYPASS_IPv4_LIST = "0.0.0.0/8 10.0.0.0/8 100.64.0.0/10 127.0.0.0/8 169.254.0.0/16 172.16.0.0/12 192.0.0.0/24 192.0.2.0/24 192.88.99.0/24 192.168.0.0/16 198.51.100.0/24 203.0.113.0/24 224.0.0.0/4 240.0.0.0/4 255.255.255.255/32"
@@ -119,6 +120,21 @@ object XrayIptablesManager {
         }
     }
 
+    fun resolveUseTproxy(proxyMode: ProxyMode): Boolean = when (proxyMode) {
+        ProxyMode.TPROXY -> isTproxySupportedByKernel()
+        ProxyMode.REDIRECT -> false
+        ProxyMode.AUTO -> false
+    }
+
+    fun resolveUseTproxy(proxyModeRaw: String): Boolean {
+        val parsed = try {
+            ProxyMode.valueOf(proxyModeRaw)
+        } catch (_: Exception) {
+            ProxyMode.AUTO
+        }
+        return resolveUseTproxy(parsed)
+    }
+
     /**
      * Applies full root transparent proxying adhering to NetProxy-Magisk kernel architecture.
      */
@@ -171,16 +187,7 @@ object XrayIptablesManager {
         // If user hasn't picked specific apps in WHITELIST mode, route the whole phone so VPN works out of the box
         val effectiveWholeDevice = connectWholeDevice || (appFilterMode == AppFilterMode.WHITELIST && targetUids.isEmpty())
 
-        // Determine effective mode:
-        // AUTO defaults to REDIRECT (NAT REDIRECT + Dedicated DNS port 10853) because Android's netd
-        // stores the active network ID (netId) in packet fwmarks. Overwriting fwmark in mangle OUTPUT
-        // breaks routing on many OEM kernels (OnePlus/ColorOS, HyperOS, OneUI), whereas NAT REDIRECT
-        // never touches netd fwmarks and works on 100% of Android kernels.
-        val useTproxy = when (proxyMode) {
-            ProxyMode.TPROXY -> isTproxySupportedByKernel()
-            ProxyMode.REDIRECT -> false
-            ProxyMode.AUTO -> false
-        }
+        val useTproxy = resolveUseTproxy(proxyMode)
         val effectiveModeStr = if (useTproxy) "TPROXY (TCP+UDP)" else "REDIRECT (TCP+DNS)"
 
         val script = buildString {
@@ -225,9 +232,19 @@ object XrayIptablesManager {
             appendLine("ip rule del fwmark $MARK_VALUE table $TABLE_ID pref $TABLE_ID 2>/dev/null || true")
             appendLine("ip route del local 0.0.0.0/0 dev lo table $TABLE_ID 2>/dev/null || true")
 
-            // 2. IPv6 Leak Shield
+            // 2. IPv6 Leak Shield (preserve prior sysctl value for clean restore on teardown)
             if (disableIpv6) {
+                appendLine("mkdir -p /data/adb/hollow 2>/dev/null || true")
+                appendLine("if [ ! -f $PREV_IPV6_DISABLE_FILE ] && [ -r /proc/sys/net/ipv6/conf/all/disable_ipv6 ]; then")
+                appendLine("  cat /proc/sys/net/ipv6/conf/all/disable_ipv6 > $PREV_IPV6_DISABLE_FILE 2>/dev/null || true")
+                appendLine("fi")
                 appendLine("echo 1 > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true")
+            } else {
+                appendLine("if [ -f $PREV_IPV6_DISABLE_FILE ]; then")
+                appendLine("  PREV_V6=\$(cat $PREV_IPV6_DISABLE_FILE 2>/dev/null | tr -dc '01')")
+                appendLine("  [ -n \"\${'$'}PREV_V6\" ] && echo \"\${'$'}PREV_V6\" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true")
+                appendLine("  rm -f $PREV_IPV6_DISABLE_FILE 2>/dev/null || true")
+                appendLine("fi")
             }
 
             // 3. QUIC Blocking (Forces apps to use TCP TLS for reliable proxying)
@@ -449,7 +466,11 @@ object XrayIptablesManager {
             ip rule del fwmark $MARK_VALUE table $TABLE_ID pref $TABLE_ID 2>/dev/null || true
             ip route del local 0.0.0.0/0 dev lo table $TABLE_ID 2>/dev/null || true
 
-            echo 0 > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
+            if [ -f $PREV_IPV6_DISABLE_FILE ]; then
+              PREV_V6=${'$'}(cat $PREV_IPV6_DISABLE_FILE 2>/dev/null | tr -dc '01')
+              [ -n "${'$'}PREV_V6" ] && echo "${'$'}PREV_V6" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
+              rm -f $PREV_IPV6_DISABLE_FILE 2>/dev/null || true
+            fi
 
             echo 'NETPROXY_HOLLOW_IPTABLES_FLUSHED'
         """.trimIndent()

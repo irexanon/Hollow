@@ -86,11 +86,6 @@ fun ConfigurePrivacyCategorizedScreen(
 
     BackHandler { onBack() }
 
-    // Master Identity Spoofing State
-    var isSpoofEnabled by remember(appInfo.instanceKey) {
-        mutableStateOf(appInfo.isIdentitySpoofed)
-    }
-
     // Independent Toggles: Phone Model, Device IDs & Network Spoof
     var spoofModelEnabled by remember(appInfo.instanceKey) {
         mutableStateOf(appInfo.isIdentitySpoofed && appInfo.spoofModel.isNotBlank())
@@ -229,8 +224,11 @@ fun ConfigurePrivacyCategorizedScreen(
     }
 
     val saveConfiguration = {
-        val effectiveEnabled = isSpoofEnabled || spoofModelEnabled || spoofIdsEnabled ||
-                spoofNetworkEnabled || hideRootAndXposed || spoofGpuFingerprint || deadmanSwitchEnabled
+        val effectiveEnabled = spoofModelEnabled || spoofIdsEnabled ||
+                spoofNetworkEnabled || spoofGpuFingerprint ||
+                spoofWebRtc || spoofCanvasNoise || blockClipboardRead ||
+                preventScreenshots || fakeBatteryEnabled || anonymizeSensors ||
+                hideCloneEnvironment
 
         viewModel.saveAppIdentitySpoofConfig(
             appInfo = appInfo,
@@ -270,25 +268,25 @@ fun ConfigurePrivacyCategorizedScreen(
             spoofProduct = if (spoofModelEnabled) selectedPreset.product else realHw.product,
             spoofBoard = if (spoofModelEnabled) selectedPreset.board else realHw.board,
             spoofHardware = if (spoofModelEnabled) selectedPreset.board else realHw.hardware,
-            spoofBootloader = realHw.bootloader,
+            spoofBootloader = appInfo.spoofBootloader,
             spoofFingerprint = if (spoofModelEnabled) selectedPreset.fingerprint else realHw.fingerprint,
             spoofGpuVendor = gpuVendor,
             spoofGpuRenderer = gpuRenderer,
-            spoofCpuCores = realHw.cpuCores,
-            spoofRamGb = realHw.ramGb,
-            spoofScreenResolution = realHw.screenResolution,
-            spoofScreenDpi = realHw.screenDpi,
-            spoofTimezoneId = realHw.timezoneId,
-            spoofLocaleTag = realHw.localeTag,
-            customUserAgent = realHw.userAgent,
+            spoofCpuCores = appInfo.spoofCpuCores,
+            spoofRamGb = appInfo.spoofRamGb,
+            spoofScreenResolution = appInfo.spoofScreenResolution,
+            spoofScreenDpi = appInfo.spoofScreenDpi,
+            spoofTimezoneId = appInfo.spoofTimezoneId,
+            spoofLocaleTag = appInfo.spoofLocaleTag,
+            customUserAgent = appInfo.customUserAgent,
             spoofWebRtc = spoofWebRtc,
             spoofCanvasNoise = spoofCanvasNoise,
             spoofAudioContext = spoofCanvasNoise,
-            spoofClientHints = false,
-            spoofFontEnumeration = false,
-            privacyProfileId = "",
+            spoofClientHints = appInfo.spoofClientHints,
+            spoofFontEnumeration = appInfo.spoofFontEnumeration,
+            privacyProfileId = appInfo.privacyProfileId,
             deadmanSwitchEnabled = deadmanSwitchEnabled,
-            spoofDrmWidevine = false,
+            spoofDrmWidevine = appInfo.spoofDrmWidevine,
             sensorBiasNeutralizer = anonymizeSensors,
             spoofWifiBssid = spoofNetworkEnabled,
             spoofNetworkType = if (spoofNetworkEnabled) spoofNetworkType else "REAL",

@@ -16,6 +16,7 @@ import com.hollow.app.isolation.model.DisguiseIconPreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.mount.SecondaryProfileDiscovery
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.withContext
 
@@ -318,17 +319,18 @@ class AppPackageRepository(private val context: Context) {
             }
         } catch (_: Exception) {}
 
-        // Discover Managed Work Profile (Island / Shelter) and Phone Cloned Apps
-        val rootUserTypes = try {
-            MountManager.detectSecondaryUserTypes()
+        // Discover Managed Work Profile (Island / Shelter) and Phone Cloned Apps in a single root invocation
+        val secondaryDiscovery = try {
+            MountManager.discoverSecondaryProfilesAndPackages()
         } catch (_: Throwable) {
-            emptyMap()
+            SecondaryProfileDiscovery()
         }
-        val detectedWorkUids = LinkedHashSet<Int>()
-        val detectedClonedUids = LinkedHashSet<Int>()
-        for ((uid, isClone) in rootUserTypes) {
-            if (isClone) detectedClonedUids.add(uid) else detectedWorkUids.add(uid)
+        val rootUserTypes = LinkedHashMap<Int, Boolean>().apply {
+            secondaryDiscovery.workUids.forEach { put(it, false) }
+            secondaryDiscovery.clonedUids.forEach { put(it, true) }
         }
+        val detectedWorkUids = LinkedHashSet<Int>(secondaryDiscovery.workUids)
+        val detectedClonedUids = LinkedHashSet<Int>(secondaryDiscovery.clonedUids)
 
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
@@ -413,7 +415,7 @@ class AppPackageRepository(private val context: Context) {
 
         // Root fallback for Work Profile apps (e.g. when Island profile is paused or cross-profile query is restricted)
         try {
-            val rootWorkMap = MountManager.listWorkProfilePackages()
+            val rootWorkMap = secondaryDiscovery.workPackages
             for ((pkg, workUserId) in rootWorkMap) {
                 detectedWorkUids.add(workUserId)
                 if (pkg == context.packageName) continue
@@ -443,7 +445,7 @@ class AppPackageRepository(private val context: Context) {
 
         // Root fallback for Cloned / Parallel / Dual Apps (e.g. user 999)
         try {
-            val rootCloneMap = MountManager.listClonedProfilePackages()
+            val rootCloneMap = secondaryDiscovery.clonedPackages
             for ((pkg, cloneUserId) in rootCloneMap) {
                 detectedClonedUids.add(cloneUserId)
                 if (pkg == context.packageName) continue

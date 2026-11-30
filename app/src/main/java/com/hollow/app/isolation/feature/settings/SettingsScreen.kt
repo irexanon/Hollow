@@ -186,7 +186,7 @@ fun SettingsScreen(
                 icon = Icons.Default.Lock,
                 title = "Set password / PIN",
                 subtitle = if (settings.pinLockEnabled && settings.appPinCode.isNotBlank()) {
-                    "PIN / password lock is active (${settings.appPinCode.length} chars). Tap to change or remove."
+                    "PIN / password lock is active. Tap to change or remove."
                 } else {
                     "Require a PIN or password to open HollowX."
                 },
@@ -228,7 +228,7 @@ fun SettingsScreen(
                 }
                 is ReleaseUpdateState.Downloading -> "Downloading update (${st.progressPercent}%)..."
                 is ReleaseUpdateState.Installing -> "Installing update..."
-                is ReleaseUpdateState.Error -> "Up to date (v${BuildConfig.VERSION_NAME})"
+                is ReleaseUpdateState.Error -> "Update check failed — tap to retry"
                 ReleaseUpdateState.Idle -> "Version ${BuildConfig.VERSION_NAME}"
             }
             SolidSettingsActionCard(
@@ -304,7 +304,7 @@ fun SettingsScreen(
     if (showPinDialog) {
         PinSetupDialog(
             isPinCurrentlyEnabled = settings.pinLockEnabled && settings.appPinCode.isNotBlank(),
-            currentPin = settings.appPinCode,
+            onVerifyCurrentPin = { entered -> viewModel.verifyCurrentPin(entered) },
             onDismiss = { showPinDialog = false },
             onSavePin = { newPin ->
                 viewModel.setPinLock(newPin)
@@ -461,6 +461,7 @@ fun SettingsScreen(
         GithubReleaseUpdateDialog(
             state = releaseUpdateState,
             onDismiss = { showUpdateDialog = false },
+            onRetry = { viewModel.checkGithubAppUpdate() },
             onDownloadAndInstall = { info -> viewModel.downloadAndInstallGithubUpdate(info) }
         )
     }
@@ -470,6 +471,7 @@ fun SettingsScreen(
 fun GithubReleaseUpdateDialog(
     state: ReleaseUpdateState,
     onDismiss: () -> Unit,
+    onRetry: () -> Unit = {},
     onDownloadAndInstall: (com.hollow.app.isolation.util.GithubReleaseInfo) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
@@ -486,11 +488,13 @@ fun GithubReleaseUpdateDialog(
                 val icon = when {
                     state is ReleaseUpdateState.Checking || state is ReleaseUpdateState.Idle -> Icons.Default.Refresh
                     isUpdateAvailable || state is ReleaseUpdateState.Downloading || state is ReleaseUpdateState.Installing -> Icons.Default.Refresh
+                    state is ReleaseUpdateState.Error -> Icons.Default.ErrorOutline
                     else -> Icons.Default.CheckCircle
                 }
                 val tint = when {
                     isUpdateAvailable -> scheme.primary
-                    state is ReleaseUpdateState.Checked || state is ReleaseUpdateState.Error -> StatusConnected
+                    state is ReleaseUpdateState.Error -> scheme.error
+                    state is ReleaseUpdateState.Checked -> StatusConnected
                     else -> scheme.onSurface
                 }
                 Icon(
@@ -510,7 +514,7 @@ fun GithubReleaseUpdateDialog(
                         }
                         is ReleaseUpdateState.Downloading -> "Downloading update"
                         is ReleaseUpdateState.Installing -> "Installing update"
-                        is ReleaseUpdateState.Error -> "HollowX is up to date"
+                        is ReleaseUpdateState.Error -> "Update check failed"
                     },
                     fontWeight = FontWeight.Bold,
                     fontSize = 18.sp,
@@ -620,7 +624,7 @@ fun GithubReleaseUpdateDialog(
 
                     is ReleaseUpdateState.Error -> {
                         Text(
-                            text = "You're running the latest version (v${BuildConfig.VERSION_NAME}).",
+                            text = state.message,
                             fontSize = 13.5.sp,
                             lineHeight = 19.sp,
                             color = scheme.onSurfaceVariant,
@@ -638,6 +642,10 @@ fun GithubReleaseUpdateDialog(
             } else if (state is ReleaseUpdateState.Checking || state is ReleaseUpdateState.Idle) {
                 TextButton(onClick = onDismiss) {
                     Text("Cancel", fontFamily = JakartaFontFamily)
+                }
+            } else if (state is ReleaseUpdateState.Error) {
+                TextButton(onClick = onDismiss) {
+                    Text("Close", fontFamily = JakartaFontFamily)
                 }
             }
         },
@@ -662,10 +670,10 @@ fun GithubReleaseUpdateDialog(
                 }
                 is ReleaseUpdateState.Error -> {
                     Button(
-                        onClick = onDismiss,
+                        onClick = onRetry,
                         shape = RoundedCornerShape(50)
                     ) {
-                        Text("Done", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                        Text("Retry", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
                     }
                 }
                 else -> {}
@@ -948,7 +956,7 @@ private fun DialerCodeSetupDialog(
 @Composable
 private fun PinSetupDialog(
     isPinCurrentlyEnabled: Boolean,
-    currentPin: String,
+    onVerifyCurrentPin: (String) -> Boolean,
     onDismiss: () -> Unit,
     onSavePin: (String) -> Unit,
     onDisablePin: () -> Unit
@@ -1047,7 +1055,7 @@ private fun PinSetupDialog(
                     Spacer(modifier = Modifier.height(4.dp))
                     FilledTonalButton(
                         onClick = {
-                            if (oldPinInput.trim() != currentPin) {
+                            if (!onVerifyCurrentPin(oldPinInput)) {
                                 errorMsg = "Enter your current PIN / password above to turn off lock"
                             } else {
                                 onDisablePin()
@@ -1083,7 +1091,7 @@ private fun PinSetupDialog(
                     val cleanNew = newPinInput.trim()
                     val cleanConfirm = confirmPinInput.trim()
                     when {
-                        isPinCurrentlyEnabled && oldPinInput.trim() != currentPin ->
+                        isPinCurrentlyEnabled && !onVerifyCurrentPin(oldPinInput) ->
                             errorMsg = "Current PIN / password is incorrect"
                         cleanNew.length < 4 ->
                             errorMsg = "PIN / password must be at least 4 characters"

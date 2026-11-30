@@ -47,6 +47,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -74,13 +75,17 @@ fun DeviceSpooferScreen(
     val scheme = MaterialTheme.colorScheme
     val allApps by viewModel.allInstalledApps.collectAsState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var showAllAppsMode by remember { mutableStateOf(false) }
-    var editingApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAllAppsMode by rememberSaveable { mutableStateOf(false) }
+    var editingAppKey by rememberSaveable { mutableStateOf<String?>(null) }
+
+    val editingApp = remember(allApps, editingAppKey) {
+        editingAppKey?.let { key -> allApps.firstOrNull { it.instanceKey == key } }
+    }
 
     BackHandler {
         when {
-            editingApp != null -> editingApp = null
+            editingAppKey != null -> editingAppKey = null
             showAllAppsMode -> {
                 showAllAppsMode = false
                 searchQuery = ""
@@ -94,7 +99,7 @@ fun DeviceSpooferScreen(
         ConfigurePrivacyCategorizedScreen(
             appInfo = target,
             viewModel = viewModel,
-            onBack = { editingApp = null }
+            onBack = { editingAppKey = null }
         )
         return
     }
@@ -312,7 +317,7 @@ fun DeviceSpooferScreen(
                 items(displayedApps, key = { it.instanceKey }) { appInfo ->
                     SpoofedAppCard(
                         appInfo = appInfo,
-                        onConfigure = { editingApp = appInfo },
+                        onConfigure = { editingAppKey = appInfo.instanceKey },
                         onToggleSpoof = { enabled ->
                             if (enabled) {
                                 val preset = if (appInfo.deviceProfilePreset == DeviceProfilePreset.CUSTOM ||

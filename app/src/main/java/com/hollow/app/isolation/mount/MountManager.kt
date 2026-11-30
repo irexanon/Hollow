@@ -1,6 +1,7 @@
 package com.hollow.app.isolation.mount
 
 import android.content.Context
+import com.hollow.app.isolation.util.ShellUtils
 import java.io.BufferedReader
 import java.io.File
 import java.io.FileReader
@@ -11,6 +12,13 @@ data class MountEntry(
     val mountPoint: String,
     val fsType: String,
     val options: String
+)
+
+data class SecondaryProfileDiscovery(
+    val workUids: Set<Int> = emptySet(),
+    val clonedUids: Set<Int> = emptySet(),
+    val workPackages: Map<String, Int> = emptyMap(),
+    val clonedPackages: Map<String, Int> = emptyMap()
 )
 
 /**
@@ -154,11 +162,6 @@ object MountManager {
         )
     }
 
-    /**
-     * Immediately refreshes the active Home Launcher (clearing its SQLite icon cache `app_icons.db`)
-     * and optionally restarts Google Play Store / System Settings via Root (`su`) so app hiding and
-     * custom icon/name spoofing take effect in < 1 second without rebooting the phone.
-     */
     fun refreshLaunchersAndStealthCaches(
         context: Context,
         refreshPlayStore: Boolean = false,
@@ -198,28 +201,34 @@ object MountManager {
             )
         )
 
-        val pkgRegex = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
-        val safeLaunchers = launchers.filter { pkgRegex.matches(it) }
+        val safeLaunchers = launchers.filter { ShellUtils.isValidPackageName(it) }
+        val modPkg = ShellUtils.validatePackageName(context.packageName)
 
         val sb = StringBuilder()
-        val dataPath = context.dataDir?.absolutePath ?: "/data/data/${context.packageName}"
-        val prefsXml = "$dataPath/shared_prefs/isovault_rules.xml"
-        sb.appendLine("chmod 755 '$dataPath' '$dataPath/shared_prefs' 2>/dev/null || true")
-        sb.appendLine("chmod 644 '$prefsXml' 2>/dev/null || true")
-        sb.appendLine("if [ -f '$prefsXml' ]; then")
-        sb.appendLine("  cp -f '$prefsXml' /data/system/isovault_rules.xml 2>/dev/null || true")
+        val dataPath = context.dataDir?.absolutePath ?: "/data/data/$modPkg"
+        val prefsDir = "$dataPath/shared_prefs"
+        val prefsXml = "$prefsDir/isovault_rules.xml"
+        val qDataPath = ShellUtils.quoteSingle(dataPath)
+        val qPrefsDir = ShellUtils.quoteSingle(prefsDir)
+        val qPrefsXml = ShellUtils.quoteSingle(prefsXml)
+
+        sb.appendLine("chmod 755 $qDataPath $qPrefsDir 2>/dev/null || true")
+        sb.appendLine("chmod 644 $qPrefsXml 2>/dev/null || true")
+        sb.appendLine("if [ -f $qPrefsXml ]; then")
+        sb.appendLine("  cp -f $qPrefsXml /data/system/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("  chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("  chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true")
-        sb.appendLine("  cp -f '$prefsXml' /data/local/tmp/isovault_rules.xml 2>/dev/null || true")
-        sb.appendLine("  chmod 644 /data/local/tmp/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("fi")
-        sb.appendLine("chmod -R 755 /data/misc/*/prefs/${context.packageName} 2>/dev/null || true")
-        sb.appendLine("chmod -R 644 /data/misc/*/prefs/${context.packageName}/*.xml 2>/dev/null || true")
+        sb.appendLine("rm -f /data/local/tmp/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("chmod -R 755 /data/misc/*/prefs/$modPkg 2>/dev/null || true")
+        sb.appendLine("chmod -R 644 /data/misc/*/prefs/$modPkg/*.xml 2>/dev/null || true")
 
         for (lPkg in safeLaunchers) {
-            sb.appendLine("if [ -d '/data/data/$lPkg' ]; then")
+            val qLPkg = ShellUtils.quoteSingle(lPkg)
+            val qDataPkg = ShellUtils.quoteSingle("/data/data/$lPkg")
+            sb.appendLine("if [ -d $qDataPkg ]; then")
             sb.appendLine("  rm -rf /data/data/$lPkg/databases/*icon*.db* /data/user_de/0/$lPkg/databases/*icon*.db* /data/data/$lPkg/files/*icon*.db* /data/user_de/0/$lPkg/files/*icon*.db* /data/data/$lPkg/cache/*icon* /data/user_de/0/$lPkg/cache/*icon* 2>/dev/null || true")
-            sb.appendLine("  am force-stop '$lPkg' 2>/dev/null || true")
+            sb.appendLine("  am force-stop $qLPkg 2>/dev/null || true")
             sb.appendLine("fi")
         }
 
@@ -234,29 +243,28 @@ object MountManager {
         return res.exitCode == 0
     }
 
-    /**
-     * Synchronizes `isovault_rules.xml` to `/data/system/isovault_rules.xml` and `/data/local/tmp/isovault_rules.xml`
-     * in the background whenever rules are updated or disabled, ensuring `system_server` and hooked apps
-     * never read stale rule mirrors after a toggle is turned off.
-     */
     fun syncRulesToSystemMirrorsAsync(context: Context) {
         Thread {
             try {
                 if (!isRootAvailable()) return@Thread
-                val dataPath = context.dataDir?.absolutePath ?: "/data/data/${context.packageName}"
-                val prefsXml = "$dataPath/shared_prefs/isovault_rules.xml"
+                val modPkg = ShellUtils.validatePackageName(context.packageName)
+                val dataPath = context.dataDir?.absolutePath ?: "/data/data/$modPkg"
+                val prefsDir = "$dataPath/shared_prefs"
+                val prefsXml = "$prefsDir/isovault_rules.xml"
+                val qDataPath = ShellUtils.quoteSingle(dataPath)
+                val qPrefsDir = ShellUtils.quoteSingle(prefsDir)
+                val qPrefsXml = ShellUtils.quoteSingle(prefsXml)
                 val script = """
-                    chmod 755 '$dataPath' '$dataPath/shared_prefs' 2>/dev/null || true
-                    chmod 644 '$prefsXml' 2>/dev/null || true
-                    if [ -f '$prefsXml' ]; then
-                      cp -f '$prefsXml' /data/system/isovault_rules.xml 2>/dev/null || true
+                    chmod 755 $qDataPath $qPrefsDir 2>/dev/null || true
+                    chmod 644 $qPrefsXml 2>/dev/null || true
+                    if [ -f $qPrefsXml ]; then
+                      cp -f $qPrefsXml /data/system/isovault_rules.xml 2>/dev/null || true
                       chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true
                       chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true
-                      cp -f '$prefsXml' /data/local/tmp/isovault_rules.xml 2>/dev/null || true
-                      chmod 644 /data/local/tmp/isovault_rules.xml 2>/dev/null || true
                     fi
-                    chmod -R 755 /data/misc/*/prefs/${context.packageName} 2>/dev/null || true
-                    chmod -R 644 /data/misc/*/prefs/${context.packageName}/*.xml 2>/dev/null || true
+                    rm -f /data/local/tmp/isovault_rules.xml 2>/dev/null || true
+                    chmod -R 755 /data/misc/*/prefs/$modPkg 2>/dev/null || true
+                    chmod -R 644 /data/misc/*/prefs/$modPkg/*.xml 2>/dev/null || true
                 """.trimIndent()
                 runAsRoot(script, timeoutSeconds = 4L)
             } catch (_: Throwable) {}
@@ -264,10 +272,11 @@ object MountManager {
     }
 
     /**
-     * Returns a map of userId -> isCloneProfile (`true` = Phone App Cloner / Parallel Apps, `false` = Managed Work Profile).
+     * Discovers all secondary profiles (work vs. clone) and their third-party packages
+     * in a single consolidated root shell invocation.
      */
-    fun detectSecondaryUserTypes(): Map<Int, Boolean> {
-        if (!isRootAvailable()) return emptyMap()
+    fun discoverSecondaryProfilesAndPackages(): SecondaryProfileDiscovery {
+        if (!isRootAvailable()) return SecondaryProfileDiscovery()
         val script = """
             dumpsys_out=$(dumpsys user 2>/dev/null)
             pm list users 2>/dev/null | grep -oE 'UserInfo\{[0-9]+:[^:}]+:[0-9a-fA-F]+' | while IFS=: read -r uhead uname uflags; do
@@ -276,118 +285,96 @@ object MountManager {
                 uname_low=$(echo "${'$'}uname" | tr '[:upper:]' '[:lower:]')
                 flag_val=$((16#${'$'}uflags))
                 user_block=$(echo "${'$'}dumpsys_out" | grep -A 6 "UserInfo{${'$'}uid:" 2>/dev/null | tr '[:upper:]' '[:lower:]')
+                kind="clone"
                 if echo "${'$'}user_block" | grep -q "usertype.profile.clone"; then
-                  echo "${'$'}uid|clone"
+                  kind="clone"
                 elif echo "${'$'}user_block" | grep -q "usertype.profile.managed"; then
-                  echo "${'$'}uid|work"
+                  kind="work"
                 elif echo "${'$'}uname_low" | grep -qE 'work|island|shelter|insular|badge'; then
-                  echo "${'$'}uid|work"
+                  kind="work"
                 elif echo "${'$'}uname_low" | grep -qE 'clone|parallel|dual|multi|twin|xspace|app cloner'; then
-                  echo "${'$'}uid|clone"
+                  kind="clone"
                 elif [ $((flag_val & 32)) -ne 0 ]; then
-                  echo "${'$'}uid|work"
-                else
-                  echo "${'$'}uid|clone"
+                  kind="work"
                 fi
+                echo "USER|${'$'}uid|${'$'}kind"
+                for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
+                  pkg=${'$'}{line#package:}
+                  echo "PKG|${'$'}uid|${'$'}kind|${'$'}pkg"
+                done
               fi
             done
         """.trimIndent()
-        val res = runAsRoot(script, timeoutSeconds = 5L)
-        if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
-        val out = LinkedHashMap<Int, Boolean>()
+
+        val res = runAsRoot(script, timeoutSeconds = 8L)
+        if (res.exitCode != 0 || res.output.isBlank()) return SecondaryProfileDiscovery()
+
+        val workUids = LinkedHashSet<Int>()
+        val clonedUids = LinkedHashSet<Int>()
+        val workPackages = LinkedHashMap<String, Int>()
+        val clonedPackages = LinkedHashMap<String, Int>()
+
         for (line in res.output.lineSequence()) {
             val parts = line.trim().split("|")
-            if (parts.size == 2) {
-                val uid = parts[0].toIntOrNull() ?: continue
-                if (uid > 0) {
-                    out[uid] = parts[1].trim() == "clone"
+            when (parts.firstOrNull()) {
+                "USER" -> if (parts.size >= 3) {
+                    val uid = parts[1].toIntOrNull() ?: continue
+                    if (uid > 0) {
+                        if (parts[2].trim() == "clone") clonedUids.add(uid) else workUids.add(uid)
+                    }
+                }
+                "PKG" -> if (parts.size >= 4) {
+                    val uid = parts[1].toIntOrNull() ?: continue
+                    val kind = parts[2].trim()
+                    val pkg = parts[3].trim()
+                    if (uid > 0 && pkg.isNotBlank()) {
+                        if (kind == "clone") {
+                            clonedUids.add(uid)
+                            clonedPackages[pkg] = uid
+                        } else {
+                            workUids.add(uid)
+                            workPackages[pkg] = uid
+                        }
+                    }
                 }
             }
         }
+
+        return SecondaryProfileDiscovery(
+            workUids = workUids,
+            clonedUids = clonedUids,
+            workPackages = workPackages,
+            clonedPackages = clonedPackages
+        )
+    }
+
+    fun detectSecondaryUserTypes(): Map<Int, Boolean> {
+        val discovery = discoverSecondaryProfilesAndPackages()
+        val out = LinkedHashMap<Int, Boolean>()
+        discovery.workUids.forEach { out[it] = false }
+        discovery.clonedUids.forEach { out[it] = true }
         return out
     }
 
-    /**
-     * Discovers third-party packages installed in Managed Work Profiles (Island / Shelter).
-     */
-    fun listWorkProfilePackages(): Map<String, Int> {
-        if (!isRootAvailable()) return emptyMap()
-        val types = detectSecondaryUserTypes()
-        val workUserIds = types.filterValues { isClone -> !isClone }.keys
-        if (workUserIds.isEmpty()) return emptyMap()
-        val uidList = workUserIds.joinToString(" ")
-        val script = """
-            for uid in $uidList; do
-              for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
-                pkg=${'$'}{line#package:}
-                echo "${'$'}pkg|${'$'}uid"
-              done
-            done
-        """.trimIndent()
-        val res = runAsRoot(script, timeoutSeconds = 6L)
-        if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
-        val map = LinkedHashMap<String, Int>()
-        for (line in res.output.lineSequence()) {
-            val parts = line.trim().split("|")
-            if (parts.size == 2) {
-                val pkg = parts[0].trim()
-                val uid = parts[1].toIntOrNull() ?: continue
-                if (pkg.isNotBlank() && uid > 0) {
-                    map[pkg] = uid
-                }
-            }
-        }
-        return map
-    }
+    fun listWorkProfilePackages(): Map<String, Int> =
+        discoverSecondaryProfilesAndPackages().workPackages
 
-    /**
-     * Discovers third-party packages installed in phone App Cloner / Parallel Apps / Dual Apps users.
-     */
-    fun listClonedProfilePackages(): Map<String, Int> {
-        if (!isRootAvailable()) return emptyMap()
-        val types = detectSecondaryUserTypes()
-        val cloneUserIds = types.filterValues { isClone -> isClone }.keys
-        if (cloneUserIds.isEmpty()) return emptyMap()
-        val uidList = cloneUserIds.joinToString(" ")
-        val script = """
-            for uid in $uidList; do
-              for line in $(pm list packages -3 --user "${'$'}uid" 2>/dev/null); do
-                pkg=${'$'}{line#package:}
-                echo "${'$'}pkg|${'$'}uid"
-              done
-            done
-        """.trimIndent()
-        val res = runAsRoot(script, timeoutSeconds = 6L)
-        if (res.exitCode != 0 || res.output.isBlank()) return emptyMap()
-        val map = LinkedHashMap<String, Int>()
-        for (line in res.output.lineSequence()) {
-            val parts = line.trim().split("|")
-            if (parts.size == 2) {
-                val pkg = parts[0].trim()
-                val uid = parts[1].toIntOrNull() ?: continue
-                if (pkg.isNotBlank() && uid > 0) {
-                    map[pkg] = uid
-                }
-            }
-        }
-        return map
-    }
+    fun listClonedProfilePackages(): Map<String, Int> =
+        discoverSecondaryProfilesAndPackages().clonedPackages
 
-    /**
-     * Launches an app in a specific Android user profile (e.g. Island Work Profile user 10 or Cloned user 999) via Root.
-     */
     fun launchAppAsRoot(packageName: String, userId: Int): Boolean {
-        val pkgRegex = Regex("^[A-Za-z][A-Za-z0-9_]*(\\.[A-Za-z][A-Za-z0-9_]*)+$")
-        if (!pkgRegex.matches(packageName) || !isRootAvailable()) return false
+        if (!ShellUtils.isValidPackageName(packageName) || !isRootAvailable()) return false
+        val safePkg = ShellUtils.validatePackageName(packageName)
+        val qPkg = ShellUtils.quoteSingle(safePkg)
         val script = """
             if [ $userId -gt 0 ]; then
               am start-user $userId >/dev/null 2>&1 || true
             fi
-            comp=$(cmd package resolve-activity --brief --user $userId '$packageName' 2>/dev/null | tail -n 1 | tr -d '\r')
+            comp=$(cmd package resolve-activity --brief --user $userId $qPkg 2>/dev/null | tail -n 1 | tr -d '\r')
             if [ -n "${'$'}comp" ] && echo "${'$'}comp" | grep -q '/'; then
               am start --user $userId -n "${'$'}comp" >/dev/null 2>&1 && exit 0
             fi
-            monkey --pct-syskeys 0 -p '$packageName' -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
+            monkey --pct-syskeys 0 -p $qPkg -c android.intent.category.LAUNCHER 1 >/dev/null 2>&1
         """.trimIndent()
         val res = runAsRoot(script, timeoutSeconds = 6L)
         return res.exitCode == 0

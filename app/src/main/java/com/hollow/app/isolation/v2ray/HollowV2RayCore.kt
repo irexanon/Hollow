@@ -4,6 +4,7 @@ import android.content.Context
 import android.util.Log
 import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.util.ShellUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.Job
@@ -75,6 +76,34 @@ object HollowV2RayCore {
     private val _downlinkBytesFlow = MutableStateFlow(0L)
     val downlinkBytesFlow: StateFlow<Long> = _downlinkBytesFlow.asStateFlow()
 
+    private const val ROOT_PID_FILE = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/hollow_xray.pid"
+
+    private fun readProcessOutputWithTimeout(proc: Process, timeoutSeconds: Long): Pair<Boolean, String> {
+        val sb = StringBuilder()
+        val reader = Thread {
+            try {
+                proc.inputStream.bufferedReader().use { it.forEachLine { line -> sb.appendLine(line) } }
+            } catch (_: Throwable) {
+            }
+        }.apply { isDaemon = true; start() }
+        val finished = try {
+            proc.waitFor(timeoutSeconds, TimeUnit.SECONDS)
+        } catch (_: InterruptedException) {
+            false
+        }
+        if (!finished) {
+            try {
+                proc.destroyForcibly()
+            } catch (_: Throwable) {
+            }
+        }
+        try {
+            reader.join(300)
+        } catch (_: InterruptedException) {
+        }
+        return finished to sb.toString()
+    }
+
     /**
      * Checks whether the Xray native binary is installed and executable, and queries its version.
      */
@@ -95,13 +124,14 @@ object HollowV2RayCore {
                 val proc = ProcessBuilder(binPath, "version")
                     .redirectErrorStream(true)
                     .start()
-                val out = proc.inputStream.bufferedReader().readText()
-                proc.waitFor(3, TimeUnit.SECONDS)
-                val firstLine = out.lineSequence().firstOrNull { it.contains("Xray", ignoreCase = true) }?.trim()
-                if (!firstLine.isNullOrBlank()) {
-                    _isBinaryReadyFlow.value = true
-                    _xrayVersionFlow.value = firstLine
-                    return@withContext firstLine
+                val (finished, out) = readProcessOutputWithTimeout(proc, 3)
+                if (finished) {
+                    val firstLine = out.lineSequence().firstOrNull { it.contains("Xray", ignoreCase = true) }?.trim()
+                    if (!firstLine.isNullOrBlank()) {
+                        _isBinaryReadyFlow.value = true
+                        _xrayVersionFlow.value = firstLine
+                        return@withContext firstLine
+                    }
                 }
             }
         } catch (_: Throwable) {
@@ -109,7 +139,8 @@ object HollowV2RayCore {
 
         // Fallback to root execution (required on Android 14/15 when /data/user/0 is mounted noexec)
         if (MountManager.isRootAvailable()) {
-            val res = MountManager.runAsRoot("'$binPath' version 2>&1", timeoutSeconds = 4)
+            val qBin = ShellUtils.quoteSingle(binPath)
+            val res = MountManager.runAsRoot("$qBin version 2>&1", timeoutSeconds = 4)
             val firstLine = res.output.lineSequence().firstOrNull { it.contains("Xray", ignoreCase = true) }?.trim()
             if (!firstLine.isNullOrBlank()) {
                 _isBinaryReadyFlow.value = true
@@ -134,6 +165,7 @@ object HollowV2RayCore {
         server: VpnProxyServer,
         scope: CoroutineScope,
         useTproxy: Boolean = false,
+        disableIpv6: Boolean = false,
         verifyEndToEndTunnel: Boolean = true,
         onTunnelStalled: (() -> Unit)? = null
     ): StartResult = withContext(Dispatchers.IO) {
@@ -164,7 +196,12 @@ object HollowV2RayCore {
 
         // Generate config.json
         val configFile = try {
-            XrayConfigGenerator.saveConfigFile(context, server, useTproxy = useTproxy)
+            XrayConfigGenerator.saveConfigFile(
+                context = context,
+                server = server,
+                useTproxy = useTproxy,
+                disableIpv6 = disableIpv6
+            )
         } catch (e: Throwable) {
             return@withContext StartResult(
                 isSuccess = false,
@@ -180,11 +217,14 @@ object HollowV2RayCore {
         // If running via Root, copy config.json to /data/adb/hollow/bin/config.json so root daemon can read it regardless of SELinux
         val effectiveConfigPath = if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
             val rootConfigPath = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/config.json"
+            val qRootDir = ShellUtils.quoteSingle(XrayBinaryDownloader.ROOT_XRAY_DIR)
+            val qLocalCfg = ShellUtils.quoteSingle(configFile.absolutePath)
+            val qRootCfg = ShellUtils.quoteSingle(rootConfigPath)
             MountManager.runAsRoot(
                 """
-                mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR}
-                cp -f "${configFile.absolutePath}" "$rootConfigPath"
-                chmod 644 "$rootConfigPath"
+                mkdir -p $qRootDir
+                cp -f $qLocalCfg $qRootCfg
+                chmod 644 $qRootCfg
                 """.trimIndent()
             )
             rootConfigPath
@@ -203,9 +243,9 @@ object HollowV2RayCore {
             )
         }
 
-        // Kill any previous stray xray instance before starting fresh
+        // Stop any previous stray Hollow-owned xray instance before starting fresh
         if (rootAvailable) {
-            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || pkill -9 -f '$effectiveConfigPath' 2>/dev/null || true")
+            killOwnedXrayProcess(effectiveConfigPath)
         }
 
         val lastDaemonOutput = StringBuilder()
@@ -218,14 +258,23 @@ object HollowV2RayCore {
         xrayDaemonJob = scope.launch(Dispatchers.IO) {
             try {
                 val pb = if (rootAvailable) {
+                    val qPid = ShellUtils.quoteSingle(ROOT_PID_FILE)
+                    val qAsset = ShellUtils.quoteSingle(assetDir)
+                    val qBin = ShellUtils.quoteSingle(xrayBinPath)
+                    val qCfg = ShellUtils.quoteSingle(effectiveConfigPath)
                     val launchCmd = """
-                        export XRAY_LOCATION_ASSET='$assetDir'
+                        mkdir -p $(dirname $qPid)
+                        export XRAY_LOCATION_ASSET=$qAsset
+                        echo ${'$'}${'$'} > $qPid
                         for bb in /data/adb/magisk/busybox /data/adb/ksu/bin/busybox /data/adb/ap/bin/busybox /system/bin/busybox $(command -v busybox 2>/dev/null); do
                           if [ -x "${'$'}bb" ]; then
-                            exec "${'$'}bb" setuidgid 0:3005 '$xrayBinPath' run -c '$effectiveConfigPath'
+                            exec "${'$'}bb" setuidgid 0:3005 $qBin run -c $qCfg
                           fi
                         done
-                        exec su 0 -g 3005 -c "exec '$xrayBinPath' run -c '$effectiveConfigPath'" 2>/dev/null || exec '$xrayBinPath' run -c '$effectiveConfigPath'
+                        if su 0 -g 3005 -c "true" >/dev/null 2>&1; then
+                          exec su 0 -g 3005 -c "exec $qBin run -c $qCfg"
+                        fi
+                        exec $qBin run -c $qCfg
                     """.trimIndent()
                     ProcessBuilder("su", "-c", launchCmd)
                 } else {
@@ -337,7 +386,7 @@ object HollowV2RayCore {
                     }
                 }
                 queryXrayTrafficStats(xrayBinPath, rootAvailable)
-                delay(5000)
+                delay(15_000L)
             }
         }
 
@@ -599,10 +648,13 @@ object HollowV2RayCore {
         assetDir: String,
         rootAvailable: Boolean
     ): String? {
+        val qAsset = ShellUtils.quoteSingle(assetDir)
+        val qBin = ShellUtils.quoteSingle(xrayBinPath)
+        val qCfg = ShellUtils.quoteSingle(configPath)
         return try {
             if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
                 val res = MountManager.runAsRoot(
-                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
+                    "export XRAY_LOCATION_ASSET=$qAsset; $qBin run -test -c $qCfg 2>&1",
                     timeoutSeconds = 5
                 )
                 if (res.exitCode != 0 && !res.output.contains("Configuration OK", ignoreCase = true)) {
@@ -613,9 +665,10 @@ object HollowV2RayCore {
                     environment()["XRAY_LOCATION_ASSET"] = assetDir
                     redirectErrorStream(true)
                 }.start()
-                val out = proc.inputStream.bufferedReader().readText()
-                val finished = proc.waitFor(5, TimeUnit.SECONDS)
-                if (finished && proc.exitValue() != 0 && !out.contains("Configuration OK", ignoreCase = true)) {
+                val (finished, out) = readProcessOutputWithTimeout(proc, 5)
+                if (!finished) {
+                    "Xray config validation timed out"
+                } else if (proc.exitValue() != 0 && !out.contains("Configuration OK", ignoreCase = true)) {
                     out.lines().takeLast(4).joinToString("\n").ifBlank { "Exit code ${proc.exitValue()}" }
                 } else null
             }
@@ -623,7 +676,7 @@ object HollowV2RayCore {
             // If direct exec failed due to Android 15 noexec and root is available, test via su
             if (rootAvailable) {
                 val res = MountManager.runAsRoot(
-                    "export XRAY_LOCATION_ASSET='$assetDir'; '$xrayBinPath' run -test -c '$configPath' 2>&1",
+                    "export XRAY_LOCATION_ASSET=$qAsset; $qBin run -test -c $qCfg 2>&1",
                     timeoutSeconds = 5
                 )
                 if (res.exitCode != 0 && !res.output.contains("Configuration OK", ignoreCase = true)) {
@@ -650,8 +703,9 @@ object HollowV2RayCore {
     private fun queryXrayTrafficStats(xrayBinPath: String, rootAvailable: Boolean) {
         try {
             val out = if (rootAvailable && xrayBinPath.startsWith("/data/adb")) {
+                val qBin = ShellUtils.quoteSingle(xrayBinPath)
                 MountManager.runAsRoot(
-                    "'$xrayBinPath' api statsquery --server=127.0.0.1:${XrayConfigGenerator.HOLLOW_API_PORT} 2>/dev/null",
+                    "$qBin api statsquery --server=127.0.0.1:${XrayConfigGenerator.HOLLOW_API_PORT} 2>/dev/null",
                     timeoutSeconds = 3
                 ).output
             } else {
@@ -661,9 +715,8 @@ object HollowV2RayCore {
                     "statsquery",
                     "--server=127.0.0.1:${XrayConfigGenerator.HOLLOW_API_PORT}"
                 ).redirectErrorStream(true).start()
-                val text = proc.inputStream.bufferedReader().readText()
-                proc.waitFor(2, TimeUnit.SECONDS)
-                text
+                val (finished, text) = readProcessOutputWithTimeout(proc, 2)
+                if (finished) text else ""
             }
             if (out.contains("uplink") || out.contains("downlink")) {
                 var up = 0L
@@ -686,6 +739,31 @@ object HollowV2RayCore {
         }
     }
 
+    private fun killOwnedXrayProcess(configPathHint: String = _activeConfigPathFlow.value) {
+        val qPid = ShellUtils.quoteSingle(ROOT_PID_FILE)
+        val rootCfg = "${XrayBinaryDownloader.ROOT_XRAY_DIR}/config.json"
+        val qRootCfg = ShellUtils.quoteSingle(rootCfg)
+        val extraPattern = if (configPathHint.isNotBlank() && configPathHint != rootCfg) {
+            "pkill -9 -f ${ShellUtils.quoteSingle(configPathHint)} 2>/dev/null || true"
+        } else {
+            ""
+        }
+        MountManager.runAsRoot(
+            """
+            if [ -f $qPid ]; then
+              X_PID=$(cat $qPid 2>/dev/null)
+              if [ -n "${'$'}X_PID" ]; then
+                kill -9 "${'$'}X_PID" 2>/dev/null || true
+              fi
+              rm -f $qPid 2>/dev/null || true
+            fi
+            pkill -9 -f $qRootCfg 2>/dev/null || true
+            $extraPattern
+            """.trimIndent(),
+            timeoutSeconds = 3
+        )
+    }
+
     /**
      * Stops the native Xray-core daemon and cleans up background jobs.
      */
@@ -706,7 +784,7 @@ object HollowV2RayCore {
         xrayDaemonJob = null
 
         if (MountManager.isRootAvailable()) {
-            MountManager.runAsRoot("killall -9 xray libxray.so 2>/dev/null || true")
+            killOwnedXrayProcess()
         }
 
         _liveLatencyMs.value = 0

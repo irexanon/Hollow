@@ -20,6 +20,7 @@ import com.hollow.app.isolation.mount.MountManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import com.hollow.app.isolation.util.GithubReleaseInfo
 import com.hollow.app.isolation.util.GithubReleaseUpdater
+import com.hollow.app.isolation.util.PinSecurityHelper
 import com.hollow.app.isolation.util.ReleaseUpdateState
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.GeoIpBatchEnricher
@@ -46,7 +47,14 @@ import kotlinx.coroutines.launch
 import kotlinx.coroutines.sync.Semaphore
 import kotlinx.coroutines.sync.withPermit
 import kotlinx.coroutines.withContext
+import java.util.concurrent.ConcurrentHashMap
 import java.util.concurrent.atomic.AtomicInteger
+
+sealed interface PinUnlockResult {
+    data object Success : PinUnlockResult
+    data object Invalid : PinUnlockResult
+    data class LockedOut(val remainingSeconds: Int) : PinUnlockResult
+}
 
 class SettingsViewModel(
     private val app: Application,
@@ -106,6 +114,10 @@ class SettingsViewModel(
     @OptIn(ExperimentalCoroutinesApi::class)
     private val backgroundPingDispatcher = Dispatchers.IO.limitedParallelism(10)
     private var activePingOrFetchJob: Job? = null
+    private var selectServerJob: Job? = null
+
+    private var failedPinAttempts = 0
+    private var pinLockoutUntilMs = 0L
 
     init {
         viewModelScope.launch(Dispatchers.IO) {
@@ -253,6 +265,29 @@ class SettingsViewModel(
             val testedCounter = AtomicInteger(0)
             val workingCounter = AtomicInteger(0)
             val bestPingAtomic = AtomicInteger(Int.MAX_VALUE)
+            val pendingLatencyUpdates = ConcurrentHashMap<String, Int>()
+            val pendingEnrichedNodes = ConcurrentHashMap<String, VpnProxyServer>()
+            var lastUiFlushMs = 0L
+
+            fun flushPingUpdates(force: Boolean = false) {
+                val now = System.currentTimeMillis()
+                if (!force && (now - lastUiFlushMs) < 300L) return
+                if (pendingLatencyUpdates.isEmpty() && pendingEnrichedNodes.isEmpty()) return
+                lastUiFlushMs = now
+                val latSnapshot = HashMap(pendingLatencyUpdates)
+                val enrichedSnapshot = HashMap(pendingEnrichedNodes)
+                pendingLatencyUpdates.keys.removeAll(latSnapshot.keys)
+                pendingEnrichedNodes.keys.removeAll(enrichedSnapshot.keys)
+                settingsRepository.updateSettings(persist = false) { cur ->
+                    cur.copy(
+                        customProxyServers = cur.customProxyServers.map { existing ->
+                            enrichedSnapshot[existing.id]
+                                ?: latSnapshot[existing.id]?.let { existing.copy(latencyMs = it) }
+                                ?: existing
+                        }
+                    )
+                }
+            }
 
             PublicV2RayFetcher.updateTestingProgress(
                 tested = 0,
@@ -262,7 +297,7 @@ class SettingsViewModel(
             )
 
             try {
-                // Stage 1: Smooth bounded TCP reachability check in gentle batches
+                // Stage 1: Bounded TCP reachability check
                 val tcpSem = Semaphore(10)
                 val tcpAliveServers = mutableListOf<VpnProxyServer>()
 
@@ -279,28 +314,16 @@ class SettingsViewModel(
                         }.awaitAll()
                     }
 
-                    val failedIds = HashSet<String>()
-                    val aliveInChunk = ArrayList<VpnProxyServer>()
                     chunkResults.forEach { (srv, tcpRtt) ->
                         if (tcpRtt > 0) {
-                            aliveInChunk.add(srv.copy(latencyMs = tcpRtt))
                             tcpAliveServers.add(srv)
                         } else {
-                            failedIds.add(srv.id)
+                            pendingLatencyUpdates[srv.id] = -1
                             testedCounter.incrementAndGet()
                         }
                     }
 
-                    // Immediately mark dead nodes as Timeout in memory without waiting for all nodes
-                    if (failedIds.isNotEmpty()) {
-                        settingsRepository.updateSettings(persist = false) { cur ->
-                            cur.copy(
-                                customProxyServers = cur.customProxyServers.map {
-                                    if (it.id in failedIds) it.copy(latencyMs = -1) else it
-                                }
-                            )
-                        }
-                    }
+                    flushPingUpdates(force = false)
 
                     val curBest = bestPingAtomic.get()
                     PublicV2RayFetcher.updateTestingProgress(
@@ -312,7 +335,7 @@ class SettingsViewModel(
                     delay(12)
                 }
 
-                // Stage 2: Streaming Xray end-to-end verification + GeoIP resolution in small batches
+                // Stage 2: Streaming Xray end-to-end verification + GeoIP resolution
                 if (tcpAliveServers.isNotEmpty()) {
                     val hasXrayBinary = !XrayConfigGenerator.resolveXrayBinaryPath(app).isNullOrBlank()
                     if (hasXrayBinary) {
@@ -331,27 +354,18 @@ class SettingsViewModel(
                                     bestPingAtomic.updateAndGet { cur -> minOf(cur, rtt) }
                                     srv.copy(latencyMs = rtt)
                                 } else {
+                                    pendingLatencyUpdates[srv.id] = -1
                                     null
                                 }
                             }
-                            val enrichedWorking = if (workingInChunk.isNotEmpty()) {
-                                GeoIpBatchEnricher.enrichCountries(workingInChunk).associateBy { it.id }
-                            } else {
-                                emptyMap()
+                            if (workingInChunk.isNotEmpty()) {
+                                val enrichedWorking = GeoIpBatchEnricher.enrichCountries(workingInChunk)
+                                enrichedWorking.forEach { enriched ->
+                                    pendingEnrichedNodes[enriched.id] = enriched
+                                }
                             }
 
-                            val chunkIds = chunk.map { it.id }.toSet()
-                            settingsRepository.updateSettings(persist = false) { cur ->
-                                cur.copy(
-                                    customProxyServers = cur.customProxyServers.map { existing ->
-                                        if (existing.id !in chunkIds) {
-                                            existing
-                                        } else {
-                                            enrichedWorking[existing.id] ?: existing.copy(latencyMs = -1)
-                                        }
-                                    }
-                                )
-                            }
+                            flushPingUpdates(force = false)
 
                             val doneNow = testedCounter.addAndGet(chunk.size).coerceAtMost(totalCount)
                             val curBest = bestPingAtomic.get()
@@ -373,21 +387,19 @@ class SettingsViewModel(
                                     bestPingAtomic.updateAndGet { cur -> minOf(cur, tcpRtt) }
                                     srv.copy(latencyMs = tcpRtt)
                                 } else {
+                                    pendingLatencyUpdates[srv.id] = -1
                                     srv.copy(latencyMs = -1)
                                 }
                             }
-                            val enrichedById = GeoIpBatchEnricher.enrichCountries(
-                                withTcpPing.filter { it.latencyMs > 0 }
-                            ).associateBy { it.id }
-                            val fallbackById = withTcpPing.associateBy { it.id }
-
-                            settingsRepository.updateSettings(persist = false) { cur ->
-                                cur.copy(
-                                    customProxyServers = cur.customProxyServers.map { existing ->
-                                        enrichedById[existing.id] ?: fallbackById[existing.id] ?: existing
-                                    }
-                                )
+                            val workingTcp = withTcpPing.filter { it.latencyMs > 0 }
+                            if (workingTcp.isNotEmpty()) {
+                                GeoIpBatchEnricher.enrichCountries(workingTcp).forEach { enriched ->
+                                    pendingEnrichedNodes[enriched.id] = enriched
+                                }
                             }
+
+                            flushPingUpdates(force = false)
+
                             val doneNow = testedCounter.addAndGet(chunk.size).coerceAtMost(totalCount)
                             val curBest = bestPingAtomic.get()
                             PublicV2RayFetcher.updateTestingProgress(
@@ -400,6 +412,8 @@ class SettingsViewModel(
                         }
                     }
                 }
+
+                flushPingUpdates(force = true)
 
                 // Finalize order & persist once cleanly
                 val finalState = settingsRepository.updateSettings(persist = true) { cur ->
@@ -491,9 +505,16 @@ class SettingsViewModel(
         ) return
         viewModelScope.launch {
             _releaseUpdateState.value = ReleaseUpdateState.Checking
-            val info = GithubReleaseUpdater.checkLatestRelease()
-                .getOrElse { GithubReleaseUpdater.upToDateFallback() }
-            _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
+            GithubReleaseUpdater.checkLatestRelease().fold(
+                onSuccess = { info ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
+                },
+                onFailure = { err ->
+                    _releaseUpdateState.value = ReleaseUpdateState.Error(
+                        err.message ?: "Could not check for updates. Check your network connection."
+                    )
+                }
+            )
         }
     }
 
@@ -509,9 +530,10 @@ class SettingsViewModel(
                     _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
                     settingsRepository.postStatusMessage(msg)
                 },
-                onFailure = {
-                    _releaseUpdateState.value = ReleaseUpdateState.Checked(info)
-                    settingsRepository.postStatusMessage("Could not download update right now")
+                onFailure = { err ->
+                    val msg = err.message ?: "Could not download update right now"
+                    _releaseUpdateState.value = ReleaseUpdateState.Error(msg)
+                    settingsRepository.postStatusMessage(msg)
                 }
             )
         }
@@ -530,7 +552,7 @@ class SettingsViewModel(
     }
 
     fun completeOnboarding() {
-        settingsRepository.updateSettings { it.copy(hasCompletedOnboarding = true) }
+        settingsRepository.completeOnboarding()
     }
 
     fun postNotice(message: String) {
@@ -661,12 +683,17 @@ class SettingsViewModel(
             settingsRepository.postStatusMessage("PIN or password must be at least 4 characters")
             return
         }
+        val isNumeric = clean.all { it.isDigit() }
+        val hashed = PinSecurityHelper.hashPin(clean)
         settingsRepository.updateSettings {
             it.copy(
                 pinLockEnabled = true,
-                appPinCode = clean
+                appPinCode = hashed,
+                pinIsNumeric = isNumeric
             )
         }
+        failedPinAttempts = 0
+        pinLockoutUntilMs = 0L
         _isSessionUnlocked.value = true
         settingsRepository.postStatusMessage("PIN / password lock enabled")
     }
@@ -675,21 +702,60 @@ class SettingsViewModel(
         settingsRepository.updateSettings {
             it.copy(
                 pinLockEnabled = false,
-                appPinCode = ""
+                appPinCode = "",
+                pinIsNumeric = true
             )
         }
+        failedPinAttempts = 0
+        pinLockoutUntilMs = 0L
         _isSessionUnlocked.value = true
         settingsRepository.postStatusMessage("PIN / password lock removed")
     }
 
-    fun verifyAndUnlockPin(enteredPin: String): Boolean {
-        val expected = settings.value.appPinCode
-        return if (expected.isBlank() || enteredPin.trim() == expected) {
-            _isSessionUnlocked.value = true
-            true
-        } else {
-            false
+    fun lockSession() {
+        if (settings.value.pinLockEnabled) {
+            _isSessionUnlocked.value = false
         }
+    }
+
+    fun verifyCurrentPin(candidate: String): Boolean {
+        val stored = settings.value.appPinCode
+        if (stored.isBlank()) return true
+        return PinSecurityHelper.verifyPin(candidate, stored)
+    }
+
+    fun verifyPinForUnlock(enteredPin: String): PinUnlockResult {
+        val now = System.currentTimeMillis()
+        if (now < pinLockoutUntilMs) {
+            val secs = ((pinLockoutUntilMs - now + 999L) / 1000L).toInt().coerceAtLeast(1)
+            return PinUnlockResult.LockedOut(secs)
+        }
+        val expected = settings.value.appPinCode
+        if (!settings.value.pinLockEnabled || expected.isBlank()) {
+            failedPinAttempts = 0
+            pinLockoutUntilMs = 0L
+            _isSessionUnlocked.value = true
+            return PinUnlockResult.Success
+        }
+        return if (PinSecurityHelper.verifyPin(enteredPin, expected)) {
+            failedPinAttempts = 0
+            pinLockoutUntilMs = 0L
+            _isSessionUnlocked.value = true
+            PinUnlockResult.Success
+        } else {
+            failedPinAttempts++
+            if (failedPinAttempts >= 5) {
+                val backoffSec = minOf(300L, 15L * (1L shl (failedPinAttempts - 5).coerceAtMost(4)))
+                pinLockoutUntilMs = now + backoffSec * 1000L
+                PinUnlockResult.LockedOut(backoffSec.toInt())
+            } else {
+                PinUnlockResult.Invalid
+            }
+        }
+    }
+
+    fun verifyAndUnlockPin(enteredPin: String): Boolean {
+        return verifyPinForUnlock(enteredPin) == PinUnlockResult.Success
     }
 
     fun setVpnTunnelEnabled(enabled: Boolean = !settings.value.vpnTunnelEnabled) {
@@ -751,11 +817,7 @@ class SettingsViewModel(
                 } catch (_: Exception) {
                     XrayIptablesManager.ProxyMode.AUTO
                 }
-                val useTproxy = when (pMode) {
-                    XrayIptablesManager.ProxyMode.TPROXY -> XrayIptablesManager.isTproxySupportedByKernel()
-                    XrayIptablesManager.ProxyMode.REDIRECT -> false
-                    XrayIptablesManager.ProxyMode.AUTO -> false
-                }
+                val useTproxy = XrayIptablesManager.resolveUseTproxy(pMode)
                 _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
 
                 // Flush any leftover iptables rules BEFORE starting & verifying Xray tunnel
@@ -785,6 +847,7 @@ class SettingsViewModel(
                         server = candidate,
                         scope = viewModelScope,
                         useTproxy = useTproxy,
+                        disableIpv6 = currentSettings.disableIpv6OnVpn,
                         verifyEndToEndTunnel = true,
                         onTunnelStalled = {
                             triggerSmartFailover(candidate.id)
@@ -916,7 +979,8 @@ class SettingsViewModel(
         val next = settingsRepository.updateSettings { it.copy(activeProxyServerId = proxyId) }
         configRepository.syncStealthRulesToHooks()
         val srv = next.activeServer ?: return
-        viewModelScope.launch(Dispatchers.IO) {
+        selectServerJob?.cancel()
+        selectServerJob = viewModelScope.launch(Dispatchers.IO) {
             val rtt = XrayEndToEndProber.probeSingleServerRealDelay(app, srv, timeoutMs = 3000)
             val updatedLatency = if (rtt > 0) rtt else -1
             settingsRepository.updateSettings { cur ->

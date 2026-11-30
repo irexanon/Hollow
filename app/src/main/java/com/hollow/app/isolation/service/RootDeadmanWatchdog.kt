@@ -14,6 +14,7 @@ import com.hollow.app.MainActivity
 import com.hollow.app.R
 import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.util.ShellUtils
 import kotlinx.coroutines.CoroutineScope
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
@@ -119,9 +120,10 @@ object RootDeadmanWatchdog {
 
         watchdogScope.launch {
             // Step 1: Kill target process immediately
-            if (MountManager.isRootAvailable()) {
-                MountManager.runAsRoot("am force-stop $packageName")
-                MountManager.runAsRoot("pkill -9 -f $packageName")
+            if (MountManager.isRootAvailable() && ShellUtils.isValidPackageName(packageName)) {
+                val qPkg = ShellUtils.quoteSingle(ShellUtils.validatePackageName(packageName))
+                MountManager.runAsRoot("am force-stop $qPkg")
+                MountManager.runAsRoot("pkill -9 -f $qPkg")
             }
 
             // Step 2: Blackhole network packets via iptables

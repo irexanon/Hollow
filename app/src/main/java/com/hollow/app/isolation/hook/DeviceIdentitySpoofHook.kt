@@ -93,9 +93,6 @@ object DeviceIdentitySpoofHook {
     @Volatile
     private var sysMirrorXPrefs: XSharedPreferences? = null
 
-    @Volatile
-    private var tmpMirrorXPrefs: XSharedPreferences? = null
-
     private val attachedInProcess = AtomicBoolean(false)
     private val isRefreshing = AtomicBoolean(false)
     private val hasLoadedInitial = AtomicBoolean(false)
@@ -170,7 +167,7 @@ object DeviceIdentitySpoofHook {
         }
 
         tryLoadFromLocalFiles(xSharedPrefs)
-        triggerAsyncRefresh(xSharedPrefs)
+        triggerAsyncRefresh(currentPkg, xSharedPrefs)
 
         // ZERO-HOOK GUARD: Inspect rule immediately.
         // If this app is NOT configured or has NO active spoofing features enabled in Hollow,
@@ -235,27 +232,20 @@ object DeviceIdentitySpoofHook {
                 if (tryLoadFromPrefsInstance(sp)) return true
             }
         } catch (_: Throwable) {}
-        try {
-            val tmpFile = File("/data/local/tmp/isovault_rules.xml")
-            if (tmpFile.canRead()) {
-                val sp = tmpMirrorXPrefs ?: XSharedPreferences(tmpFile).also { tmpMirrorXPrefs = it }
-                if (tryLoadFromPrefsInstance(sp)) return true
-            }
-        } catch (_: Throwable) {}
         return false
     }
 
-    private fun tryLoadFromProvider(): Boolean {
+    private fun tryLoadFromProvider(pkg: String): Boolean {
         val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return false
         return try {
             val bundle = app.contentResolver.call(
                 Uri.parse(PROVIDER_URI),
-                "get_stealth_table",
-                null,
+                "get_identity_rule",
+                pkg,
                 null
             )
             if (bundle != null) {
-                val raw = bundle.getString("identityTable")
+                val raw = bundle.getString("identityRule")
                 if (raw != null) {
                     cachedIdentityMap = IsolationRuleManager.parseIdentityTable(raw)
                     hasLoadedInitial.set(true)
@@ -274,12 +264,12 @@ object DeviceIdentitySpoofHook {
     ): IsolationRuleManager.IdentitySpoofRule? {
         if (!hasLoadedInitial.get()) {
             if (!tryLoadFromLocalFiles(xSharedPrefs)) {
-                tryLoadFromProvider()
+                tryLoadFromProvider(pkg)
             }
         }
         val now = System.currentTimeMillis()
         if ((now - lastFetchMs) > 2000L) {
-            triggerAsyncRefresh(xSharedPrefs)
+            triggerAsyncRefresh(pkg, xSharedPrefs)
         }
         val myUserId = android.os.Process.myUid() / 100_000
         val rule = cachedIdentityMap[IsolationRuleManager.instanceKey(pkg, myUserId)]
@@ -289,14 +279,14 @@ object DeviceIdentitySpoofHook {
         return rule
     }
 
-    private fun triggerAsyncRefresh(xSharedPrefs: XSharedPreferences?) {
+    private fun triggerAsyncRefresh(pkg: String, xSharedPrefs: XSharedPreferences?) {
         if (!isRefreshing.compareAndSet(false, true)) return
         lastFetchMs = System.currentTimeMillis()
         try {
             refreshExecutor.execute {
                 try {
                     if (!tryLoadFromLocalFiles(xSharedPrefs)) {
-                        tryLoadFromProvider()
+                        tryLoadFromProvider(pkg)
                     }
                 } catch (_: Throwable) {
                 } finally {
@@ -1624,33 +1614,11 @@ object DeviceIdentitySpoofHook {
                 java.net.ProxySelector::class.java,
                 "select",
                 object : XC_MethodHook() {
-                    @Volatile
-                    private var lastCheckMs = 0L
-                    @Volatile
-                    private var cachedAlive = false
-
-                    private fun isLocalXrayListening(host: String, port: Int): Boolean {
-                        val now = System.currentTimeMillis()
-                        if (now - lastCheckMs < 3000L) return cachedAlive
-                        lastCheckMs = now
-                        val alive = try {
-                            java.net.Socket().use { s ->
-                                s.connect(java.net.InetSocketAddress(host, port), 120)
-                                true
-                            }
-                        } catch (_: Throwable) {
-                            false
-                        }
-                        cachedAlive = alive
-                        return alive
-                    }
-
                     override fun beforeHookedMethod(param: MethodHookParam) {
                         val rule = getRuleForPackage(currentPkg, xSharedPrefs) ?: return
                         if (!rule.vpnProxyEnabled) return
-                        val targetHost = "127.0.0.1"
-                        val targetPort = 10808
-                        if (!isLocalXrayListening(targetHost, targetPort)) return
+                        val targetHost = rule.proxyHost.ifBlank { "127.0.0.1" }
+                        val targetPort = rule.proxyPort.takeIf { it in 1..65535 } ?: 10808
                         val addr = java.net.InetSocketAddress(targetHost, targetPort)
                         param.result = listOf(java.net.Proxy(java.net.Proxy.Type.SOCKS, addr))
                         reportAuditEvent(
@@ -1985,15 +1953,17 @@ object DeviceIdentitySpoofHook {
      * see the spoofed hardware, WebGL, Canvas, AudioContext, WebRTC, and Exit-IP Timezone.
      */
     private fun buildBrowserFingerprintCloakJs(rule: IsolationRuleManager.IdentitySpoofRule): String {
-        val ua = buildEffectiveUserAgent(rule).replace("'", "\\'")
-        val model = rule.model.ifBlank { "Pixel 9 Pro" }.replace("'", "\\'")
-        val glVendor = rule.gpuVendor.ifBlank { "Qualcomm" }.replace("'", "\\'")
-        val glRenderer = rule.gpuRenderer.ifBlank { "Adreno (TM) 750" }.replace("'", "\\'")
+        val uaJson = org.json.JSONObject.quote(buildEffectiveUserAgent(rule))
+        val modelJson = org.json.JSONObject.quote(rule.model.ifBlank { "Pixel 9 Pro" })
+        val glVendorJson = org.json.JSONObject.quote(rule.gpuVendor.ifBlank { "Qualcomm" })
+        val glRendererJson = org.json.JSONObject.quote(rule.gpuRenderer.ifBlank { "Adreno (TM) 750" })
         val cores = rule.cpuCores.coerceIn(2, 16)
         val ram = rule.ramGb.coerceIn(2, 24)
-        val tz = (if (rule.vpnProxyEnabled && rule.matchTimezoneWithIp) rule.proxyTimezoneId else rule.timezoneId)
-            .ifBlank { "America/New_York" }.replace("'", "\\'")
-        val lang = rule.localeTag.ifBlank { "en-US" }.replace("'", "\\'")
+        val tzJson = org.json.JSONObject.quote(
+            (if (rule.vpnProxyEnabled && rule.matchTimezoneWithIp) rule.proxyTimezoneId else rule.timezoneId)
+                .ifBlank { "America/New_York" }
+        )
+        val langJson = org.json.JSONObject.quote(rule.localeTag.ifBlank { "en-US" })
         val screenW = rule.screenResolution.substringBefore("x").toIntOrNull() ?: 1080
         val screenH = rule.screenResolution.substringAfter("x").toIntOrNull() ?: 2400
         val noiseSeed = (rule.androidId.take(6).toIntOrNull(16) ?: 42) % 7 + 1
@@ -2003,11 +1973,11 @@ object DeviceIdentitySpoofHook {
                 if (window.__hollowFpCloaked) return;
                 window.__hollowFpCloaked = true;
                 try {
-                    Object.defineProperty(navigator, 'userAgent', { get: () => '$ua' });
+                    Object.defineProperty(navigator, 'userAgent', { get: () => $uaJson });
                     Object.defineProperty(navigator, 'hardwareConcurrency', { get: () => $cores });
                     Object.defineProperty(navigator, 'deviceMemory', { get: () => $ram });
-                    Object.defineProperty(navigator, 'language', { get: () => '$lang' });
-                    Object.defineProperty(navigator, 'languages', { get: () => ['$lang', 'en'] });
+                    Object.defineProperty(navigator, 'language', { get: () => $langJson });
+                    Object.defineProperty(navigator, 'languages', { get: () => [$langJson, 'en'] });
                     Object.defineProperty(navigator, 'doNotTrack', { get: () => '1' });
                     Object.defineProperty(navigator, 'globalPrivacyControl', { get: () => true });
                     Object.defineProperty(screen, 'width', { get: () => $screenW });
@@ -2021,7 +1991,7 @@ object DeviceIdentitySpoofHook {
                                 getHighEntropyValues: async () => ({
                                     architecture: 'arm',
                                     bitness: '64',
-                                    model: '$model',
+                                    model: $modelJson,
                                     platform: 'Android',
                                     platformVersion: '15.0.0',
                                     uaFullVersion: '131.0.6778.200'
@@ -2032,8 +2002,8 @@ object DeviceIdentitySpoofHook {
                     if (${rule.spoofGpuFingerprint} && window.WebGLRenderingContext) {
                         const origGetParam = WebGLRenderingContext.prototype.getParameter;
                         WebGLRenderingContext.prototype.getParameter = function(p) {
-                            if (p === 37445) return '$glVendor';
-                            if (p === 37446) return '$glRenderer';
+                            if (p === 37445) return $glVendorJson;
+                            if (p === 37446) return $glRendererJson;
                             return origGetParam.apply(this, arguments);
                         };
                     }
@@ -2055,7 +2025,7 @@ object DeviceIdentitySpoofHook {
                     const origResolved = Intl.DateTimeFormat.prototype.resolvedOptions;
                     Intl.DateTimeFormat.prototype.resolvedOptions = function() {
                         const res = origResolved.apply(this, arguments);
-                        res.timeZone = '$tz';
+                        res.timeZone = $tzJson;
                         return res;
                     };
                 } catch (e) {}

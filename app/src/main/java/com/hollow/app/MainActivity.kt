@@ -1,5 +1,7 @@
 package com.hollow.app
 
+import android.app.Activity
+import android.content.Intent
 import android.os.Bundle
 import androidx.activity.ComponentActivity
 import androidx.activity.compose.BackHandler
@@ -23,9 +25,9 @@ import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.layout.widthIn
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
+import androidx.compose.foundation.text.KeyboardActions
 import androidx.compose.foundation.text.KeyboardOptions
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Clear
 import androidx.compose.material.icons.filled.Lock
 import androidx.compose.material.icons.filled.Settings
@@ -47,24 +49,30 @@ import androidx.compose.material3.TextButton
 import androidx.compose.material3.TopAppBar
 import androidx.compose.material3.TopAppBarDefaults
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.platform.LocalContext
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.input.ImeAction
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.feature.about.AboutScreen
 import com.hollow.app.isolation.feature.apphider.AppHiderScreen
@@ -72,6 +80,7 @@ import com.hollow.app.isolation.feature.audit.AuditLogsScreen
 import com.hollow.app.isolation.feature.dashboard.DashboardScreen
 import com.hollow.app.isolation.feature.devicespoofer.DeviceSpooferScreen
 import com.hollow.app.isolation.feature.onboarding.GettingStartedScreen
+import com.hollow.app.isolation.feature.settings.PinUnlockResult
 import com.hollow.app.isolation.feature.settings.SettingsScreen
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
 import com.hollow.app.isolation.feature.terminal.MountTerminalScreen
@@ -100,11 +109,32 @@ class MainActivity : ComponentActivity() {
         fun isLsposedModuleActiveReal(): Boolean {
             return false // Hooked by HollowLsposedEntry on Companion and outer MainActivity
         }
+
+        internal fun resolveDeepLinkDestination(intent: Intent?): NavDestination? {
+            val target = intent?.getStringExtra("navigate_to")?.trim()?.lowercase().orEmpty()
+            return when (target) {
+                "privacy", "audit", "logs" -> NavDestination.AUDIT
+                "vpn", "vpn_proxy", "proxy" -> NavDestination.VPN_PROXY
+                "identity", "device_spoofer" -> NavDestination.DEVICE_SPOOFER
+                "gps", "gps_spoofer" -> NavDestination.GPS_SPOOFER
+                "hide", "app_hider" -> NavDestination.APP_HIDER
+                "settings" -> NavDestination.SETTINGS
+                "system", "mounts", "terminal" -> NavDestination.MOUNTS
+                else -> null
+            }
+        }
     }
+
+    private var deepLinkTrigger by mutableStateOf<Pair<NavDestination, Int>?>(null)
+    private var deepLinkNonce = 0
 
     override fun onCreate(savedInstanceState: Bundle?) {
         super.onCreate(savedInstanceState)
         enableEdgeToEdge()
+        resolveDeepLinkDestination(intent)?.let { dest ->
+            deepLinkNonce++
+            deepLinkTrigger = dest to deepLinkNonce
+        }
         setContent {
             val viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory)
             val settings by viewModel.settings.collectAsState()
@@ -113,21 +143,63 @@ class MainActivity : ComponentActivity() {
                 darkTheme = settings.darkTheme,
                 dynamicColor = settings.dynamicColor
             ) {
-                MainAppContainer(viewModel = viewModel)
+                MainAppContainer(
+                    viewModel = viewModel,
+                    deepLinkTrigger = deepLinkTrigger,
+                    onConsumeDeepLink = { deepLinkTrigger = null }
+                )
             }
+        }
+    }
+
+    override fun onNewIntent(intent: Intent) {
+        super.onNewIntent(intent)
+        setIntent(intent)
+        resolveDeepLinkDestination(intent)?.let { dest ->
+            deepLinkNonce++
+            deepLinkTrigger = dest to deepLinkNonce
         }
     }
 }
 
 @OptIn(ExperimentalMaterial3Api::class)
 @Composable
-fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory)) {
+fun MainAppContainer(
+    viewModel: SettingsViewModel = viewModel(factory = AppViewModelProvider.Factory),
+    deepLinkTrigger: Pair<NavDestination, Int>? = null,
+    onConsumeDeepLink: () -> Unit = {}
+) {
     val scheme = MaterialTheme.colorScheme
-    var currentScreen by remember { mutableStateOf(NavDestination.DASHBOARD) }
+    var currentScreen by rememberSaveable { mutableStateOf(NavDestination.DASHBOARD) }
     val snackbarHostState = remember { SnackbarHostState() }
     val statusMessage by viewModel.statusMessage.collectAsState()
     val settings by viewModel.settings.collectAsState()
     val isSessionUnlocked by viewModel.isSessionUnlocked.collectAsState()
+    val context = LocalContext.current
+    val lifecycleOwner = LocalLifecycleOwner.current
+
+    // Automatically re-lock PIN session when the app leaves the foreground (excluding config changes)
+    DisposableEffect(lifecycleOwner, settings.pinLockEnabled) {
+        val observer = LifecycleEventObserver { _, event ->
+            if (event == Lifecycle.Event.ON_STOP && settings.pinLockEnabled) {
+                val activity = context as? Activity
+                if (activity?.isChangingConfigurations != true) {
+                    viewModel.lockSession()
+                }
+            }
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose {
+            lifecycleOwner.lifecycle.removeObserver(observer)
+        }
+    }
+
+    LaunchedEffect(deepLinkTrigger) {
+        deepLinkTrigger?.let { (dest, _) ->
+            currentScreen = dest
+            onConsumeDeepLink()
+        }
+    }
 
     LaunchedEffect(statusMessage) {
         statusMessage?.let { msg ->
@@ -143,9 +215,8 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
             containerColor = scheme.background
         ) { lockPadding ->
             HollowPinLockScreen(
-                expectedPinLength = settings.appPinCode.length.coerceAtLeast(4),
-                isNumericOnly = settings.appPinCode.all { it.isDigit() },
-                onVerifyPin = { entered -> viewModel.verifyAndUnlockPin(entered) },
+                isNumericOnly = settings.pinIsNumeric,
+                onVerifyPin = { entered -> viewModel.verifyPinForUnlock(entered) },
                 modifier = Modifier
                     .fillMaxSize()
                     .padding(lockPadding)
@@ -304,15 +375,34 @@ fun MainAppContainer(viewModel: SettingsViewModel = viewModel(factory = AppViewM
 
 @Composable
 private fun HollowPinLockScreen(
-    expectedPinLength: Int,
     isNumericOnly: Boolean,
-    onVerifyPin: (String) -> Boolean,
+    onVerifyPin: (String) -> PinUnlockResult,
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
     var enteredPin by remember { mutableStateOf("") }
     var errorText by remember { mutableStateOf<String?>(null) }
     var useTextPasswordMode by remember { mutableStateOf(!isNumericOnly) }
+
+    fun submitCandidate(candidate: String) {
+        if (candidate.isEmpty()) {
+            errorText = if (useTextPasswordMode) "Enter your password or PIN" else "Enter your PIN"
+            return
+        }
+        when (val result = onVerifyPin(candidate)) {
+            PinUnlockResult.Success -> {
+                errorText = null
+            }
+            PinUnlockResult.Invalid -> {
+                errorText = if (useTextPasswordMode) "Incorrect password or PIN" else "Incorrect PIN"
+                enteredPin = ""
+            }
+            is PinUnlockResult.LockedOut -> {
+                errorText = "Too many attempts. Try again in ${result.remainingSeconds}s"
+                enteredPin = ""
+            }
+        }
+    }
 
     Column(
         horizontalAlignment = Alignment.CenterHorizontally,
@@ -347,7 +437,7 @@ private fun HollowPinLockScreen(
         Spacer(modifier = Modifier.height(6.dp))
         Text(
             text = if (useTextPasswordMode) "Enter your password to unlock HollowX"
-            else "Enter your PIN to unlock HollowX",
+            else "Enter your PIN and tap Unlock",
             style = MaterialTheme.typography.bodyMedium,
             color = scheme.onSurfaceVariant,
             textAlign = TextAlign.Center
@@ -365,7 +455,11 @@ private fun HollowPinLockScreen(
                 placeholder = { Text("Password / PIN", color = scheme.onSurfaceVariant, fontFamily = JakartaFontFamily) },
                 singleLine = true,
                 visualTransformation = PasswordVisualTransformation(),
-                keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
+                keyboardOptions = KeyboardOptions(
+                    keyboardType = KeyboardType.Password,
+                    imeAction = ImeAction.Done
+                ),
+                keyboardActions = KeyboardActions(onDone = { submitCandidate(enteredPin) }),
                 shape = RoundedCornerShape(16.dp),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = scheme.primary,
@@ -387,12 +481,7 @@ private fun HollowPinLockScreen(
             }
             Spacer(modifier = Modifier.height(16.dp))
             Button(
-                onClick = {
-                    if (!onVerifyPin(enteredPin)) {
-                        errorText = "Incorrect password or PIN"
-                        enteredPin = ""
-                    }
-                },
+                onClick = { submitCandidate(enteredPin) },
                 shape = RoundedCornerShape(16.dp),
                 colors = ButtonDefaults.buttonColors(
                     containerColor = scheme.onBackground,
@@ -417,17 +506,17 @@ private fun HollowPinLockScreen(
                 }
             }
         } else {
-            // Solid PIN Dots indicator
+            // Fixed-width masked indicator row that does not leak stored PIN length
+            val visibleSlots = maxOf(6, enteredPin.length).coerceAtMost(12)
             Row(
-                horizontalArrangement = Arrangement.spacedBy(14.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 verticalAlignment = Alignment.CenterVertically
             ) {
-                val dotCount = expectedPinLength.coerceIn(4, 8)
-                repeat(dotCount) { idx ->
+                repeat(visibleSlots) { idx ->
                     val filled = idx < enteredPin.length
                     Box(
                         modifier = Modifier
-                            .size(14.dp)
+                            .size(12.dp)
                             .clip(CircleShape)
                             .background(
                                 if (filled) scheme.onBackground
@@ -484,14 +573,7 @@ private fun HollowPinLockScreen(
                                             }
                                             else -> {
                                                 if (enteredPin.length < 12) {
-                                                    val nextPin = enteredPin + key
-                                                    enteredPin = nextPin
-                                                    if (nextPin.length >= expectedPinLength) {
-                                                        if (!onVerifyPin(nextPin)) {
-                                                            errorText = "Incorrect PIN"
-                                                            enteredPin = ""
-                                                        }
-                                                    }
+                                                    enteredPin += key
                                                 }
                                             }
                                         }
@@ -523,6 +605,29 @@ private fun HollowPinLockScreen(
                         }
                     }
                 }
+            }
+
+            Spacer(modifier = Modifier.height(18.dp))
+
+            Button(
+                onClick = { submitCandidate(enteredPin) },
+                enabled = enteredPin.length >= 4,
+                shape = RoundedCornerShape(16.dp),
+                colors = ButtonDefaults.buttonColors(
+                    containerColor = scheme.onBackground,
+                    contentColor = scheme.background
+                ),
+                modifier = Modifier
+                    .width(260.dp)
+                    .height(50.dp)
+                    .testTag("btn_unlock_pin")
+            ) {
+                Text(
+                    text = "Unlock",
+                    fontSize = 15.sp,
+                    fontWeight = FontWeight.Bold,
+                    fontFamily = JakartaFontFamily
+                )
             }
         }
     }

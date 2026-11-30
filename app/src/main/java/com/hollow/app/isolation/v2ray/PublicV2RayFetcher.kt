@@ -389,11 +389,13 @@ object PublicV2RayFetcher {
             }
         }
 
-        // 3. Extract any URI links present directly in the text (even inside JSON strings or comments)
-        val uriRegex = Regex("""(vless|vmess|trojan|ss|socks5|socks)://[^\s"'<>\\]+""", RegexOption.IGNORE_CASE)
-        uriRegex.findAll(trimmed).forEachIndexed { idx, match ->
-            VpnProxyPresets.parseUri(match.value)?.let { srv ->
-                results.add(srv.copy(id = "${srv.id}_$idx"))
+        // 3. Extract any URI links present directly in plaintext/comment feeds when JSON parsing yielded nothing
+        if (results.isEmpty()) {
+            val uriRegex = Regex("""(vless|vmess|trojan|ss|socks5|socks)://[^\s"'<>\\]+""", RegexOption.IGNORE_CASE)
+            uriRegex.findAll(trimmed).forEachIndexed { idx, match ->
+                VpnProxyPresets.parseUri(match.value)?.let { srv ->
+                    results.add(srv.copy(id = "${srv.id}_$idx"))
+                }
             }
         }
 
@@ -420,7 +422,7 @@ object PublicV2RayFetcher {
             }
         }
 
-        return results
+        return results.distinctBy { ProtocolRanker.dedupKey(it) }
     }
 
     private fun parseJsonElement(element: Any?, index: Int, out: MutableList<VpnProxyServer>) {

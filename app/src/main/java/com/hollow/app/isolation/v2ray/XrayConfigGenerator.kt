@@ -4,6 +4,7 @@ import android.content.Context
 import com.hollow.app.isolation.model.VpnProtocol
 import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.util.ShellUtils
 import org.json.JSONArray
 import org.json.JSONObject
 import java.io.File
@@ -72,26 +73,33 @@ object XrayConfigGenerator {
      * that are not directly visible to non-root `File.exists()`.
      */
     fun resolveXrayBinaryPath(context: Context): String? {
+        val qRootDir = ShellUtils.quoteSingle(XrayBinaryDownloader.ROOT_XRAY_DIR)
+        val qRootBin = ShellUtils.quoteSingle(XrayBinaryDownloader.ROOT_XRAY_BIN)
         resolveXrayBinary(context)?.let { localFile ->
             // Prefer /data/adb/hollow/bin/xray when root is available to avoid Android 15 noexec on /data/user/0
             if (MountManager.isRootAvailable()) {
-                val rootBinCheck = MountManager.runAsRoot("[ -x '${XrayBinaryDownloader.ROOT_XRAY_BIN}' ] && echo 'OK'")
+                val rootBinCheck = MountManager.runAsRoot("[ -x $qRootBin ] && echo 'OK'")
                 if (rootBinCheck.output.contains("OK")) {
                     return XrayBinaryDownloader.ROOT_XRAY_BIN
                 }
                 // Copy local downloaded binary to root bin dir so it executes cleanly
                 val srcDir = localFile.parentFile?.absolutePath ?: ""
+                val qLocal = ShellUtils.quoteSingle(localFile.absolutePath)
+                val qSrcGeoIp = ShellUtils.quoteSingle("$srcDir/geoip.dat")
+                val qDstGeoIp = ShellUtils.quoteSingle("${XrayBinaryDownloader.ROOT_XRAY_DIR}/geoip.dat")
+                val qSrcGeoSite = ShellUtils.quoteSingle("$srcDir/geosite.dat")
+                val qDstGeoSite = ShellUtils.quoteSingle("${XrayBinaryDownloader.ROOT_XRAY_DIR}/geosite.dat")
                 MountManager.runAsRoot(
                     """
-                    mkdir -p ${XrayBinaryDownloader.ROOT_XRAY_DIR}
-                    cp -f "${localFile.absolutePath}" "${XrayBinaryDownloader.ROOT_XRAY_BIN}"
-                    [ -f "$srcDir/geoip.dat" ] && cp -f "$srcDir/geoip.dat" "${XrayBinaryDownloader.ROOT_XRAY_DIR}/geoip.dat"
-                    [ -f "$srcDir/geosite.dat" ] && cp -f "$srcDir/geosite.dat" "${XrayBinaryDownloader.ROOT_XRAY_DIR}/geosite.dat"
-                    chmod 755 "${XrayBinaryDownloader.ROOT_XRAY_BIN}"
-                    chcon u:object_r:system_file:s0 "${XrayBinaryDownloader.ROOT_XRAY_BIN}" 2>/dev/null || true
+                    mkdir -p $qRootDir
+                    cp -f $qLocal $qRootBin
+                    [ -f $qSrcGeoIp ] && cp -f $qSrcGeoIp $qDstGeoIp
+                    [ -f $qSrcGeoSite ] && cp -f $qSrcGeoSite $qDstGeoSite
+                    chmod 755 $qRootBin
+                    chcon u:object_r:system_file:s0 $qRootBin 2>/dev/null || true
                     """.trimIndent()
                 )
-                val verifyCopy = MountManager.runAsRoot("[ -x '${XrayBinaryDownloader.ROOT_XRAY_BIN}' ] && echo 'OK'")
+                val verifyCopy = MountManager.runAsRoot("[ -x $qRootBin ] && echo 'OK'")
                 if (verifyCopy.output.contains("OK")) {
                     return XrayBinaryDownloader.ROOT_XRAY_BIN
                 }
@@ -101,7 +109,8 @@ object XrayConfigGenerator {
 
         if (MountManager.isRootAvailable()) {
             for (path in KNOWN_EXTERNAL_XRAY_PATHS) {
-                val res = MountManager.runAsRoot("[ -x '$path' ] && echo 'FOUND'")
+                val qPath = ShellUtils.quoteSingle(path)
+                val res = MountManager.runAsRoot("[ -x $qPath ] && echo 'FOUND'")
                 if (res.output.contains("FOUND")) {
                     return path
                 }
@@ -129,12 +138,14 @@ object XrayConfigGenerator {
     fun generateConfigJson(
         server: VpnProxyServer,
         useTproxy: Boolean = false,
+        disableIpv6: Boolean = false,
         redirectPort: Int = XrayIptablesManager.HOLLOW_REDIRECT_PORT,
         socksPort: Int = XrayIptablesManager.HOLLOW_SOCKS_PORT,
         httpPort: Int = XrayIptablesManager.HOLLOW_HTTP_PORT,
         dnsPort: Int = HOLLOW_DNS_PORT,
         apiPort: Int = HOLLOW_API_PORT
     ): String {
+        val dnsStrategy = if (disableIpv6) "UseIPv4" else "UseIP"
         val root = JSONObject()
 
         // 1. Log configuration
@@ -159,7 +170,7 @@ object XrayConfigGenerator {
                 put("tcp+local://8.8.8.8")
                 put("localhost")
             })
-            put("queryStrategy", "UseIPv4")
+            put("queryStrategy", dnsStrategy)
         })
 
         // 3. Stats + API + Policy for live byte counters
@@ -294,7 +305,7 @@ object XrayConfigGenerator {
             put("tag", "direct")
             put("protocol", "freedom")
             put("settings", JSONObject().apply {
-                put("domainStrategy", "UseIPv4")
+                put("domainStrategy", dnsStrategy)
             })
         })
 
@@ -379,7 +390,7 @@ object XrayConfigGenerator {
         }
     }
 
-    private fun sanitizeRawOutbound(rawObj: JSONObject): JSONObject {
+    private fun sanitizeRawOutbound(rawObj: JSONObject, serverAllowInsecure: Boolean): JSONObject {
         rawObj.put("tag", "proxy")
         // Remove broken dialerProxy / proxySettings chains referencing missing outbound tags
         rawObj.remove("proxySettings")
@@ -396,7 +407,11 @@ object XrayConfigGenerator {
                 }
             }
             stream.optJSONObject("tlsSettings")?.let { tls ->
-                tls.put("allowInsecure", true)
+                if (serverAllowInsecure) {
+                    tls.put("allowInsecure", true)
+                } else if (!tls.has("allowInsecure")) {
+                    tls.put("allowInsecure", false)
+                }
             }
         }
         return rawObj
@@ -405,7 +420,7 @@ object XrayConfigGenerator {
     fun buildProxyOutbound(server: VpnProxyServer): JSONObject {
         if (server.rawOutboundJson.isNotBlank()) {
             try {
-                return sanitizeRawOutbound(JSONObject(server.rawOutboundJson))
+                return sanitizeRawOutbound(JSONObject(server.rawOutboundJson), server.allowInsecure)
             } catch (_: Throwable) {
             }
         }
@@ -482,6 +497,14 @@ object XrayConfigGenerator {
                 servers.put(JSONObject().apply {
                     put("address", server.host)
                     put("port", server.port)
+                    resolveSocksHttpCredentials(server)?.let { (user, pass) ->
+                        put("users", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("user", user)
+                                put("pass", pass)
+                            })
+                        })
+                    }
                 })
                 proxyOutbound.put("settings", JSONObject().apply { put("servers", servers) })
             }
@@ -491,11 +514,35 @@ object XrayConfigGenerator {
                 servers.put(JSONObject().apply {
                     put("address", server.host)
                     put("port", server.port)
+                    resolveSocksHttpCredentials(server)?.let { (user, pass) ->
+                        put("users", JSONArray().apply {
+                            put(JSONObject().apply {
+                                put("user", user)
+                                put("pass", pass)
+                            })
+                        })
+                    }
                 })
                 proxyOutbound.put("settings", JSONObject().apply { put("servers", servers) })
             }
         }
         return proxyOutbound
+    }
+
+    internal fun resolveSocksHttpCredentials(server: VpnProxyServer): Pair<String, String>? {
+        val rawUser = server.usernameOrUuid.trim()
+        if (rawUser.isBlank()) return null
+        val rawPass = server.passwordOrSecurity.trim()
+        return if (rawUser.contains(":")) {
+            rawUser.substringBefore(":") to rawUser.substringAfter(":")
+        } else {
+            val pass = if (
+                rawPass.equals("auto", ignoreCase = true) ||
+                rawPass.equals("none", ignoreCase = true) ||
+                rawPass.equals("tls", ignoreCase = true)
+            ) "" else rawPass
+            rawUser to pass
+        }
     }
 
     private fun buildStreamSettings(server: VpnProxyServer, defaultTls: Boolean = false): JSONObject {
@@ -529,7 +576,7 @@ object XrayConfigGenerator {
                     put("security", "tls")
                     put("tlsSettings", JSONObject().apply {
                         put("serverName", server.sni.ifBlank { server.hostHeader.ifBlank { server.host } })
-                        put("allowInsecure", true)
+                        put("allowInsecure", server.allowInsecure)
                         if (server.fp.isNotBlank()) {
                             put("fingerprint", server.fp)
                         }
@@ -597,10 +644,15 @@ object XrayConfigGenerator {
     /**
      * Writes generated config file to private files directory.
      */
-    fun saveConfigFile(context: Context, server: VpnProxyServer, useTproxy: Boolean = false): File {
+    fun saveConfigFile(
+        context: Context,
+        server: VpnProxyServer,
+        useTproxy: Boolean = false,
+        disableIpv6: Boolean = false
+    ): File {
         val dir = File(context.filesDir, "xray").apply { mkdirs() }
         val configFile = File(dir, "config.json")
-        configFile.writeText(generateConfigJson(server, useTproxy = useTproxy))
+        configFile.writeText(generateConfigJson(server, useTproxy = useTproxy, disableIpv6 = disableIpv6))
         return configFile
     }
 }

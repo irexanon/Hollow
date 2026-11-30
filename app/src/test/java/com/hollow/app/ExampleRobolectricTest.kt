@@ -23,13 +23,14 @@ class ExampleRobolectricTest {
     fun `read string from context`() {
         val context = ApplicationProvider.getApplicationContext<Context>()
         val appName = context.getString(R.string.app_name)
-        assertEquals("Hollow", appName)
+        assertEquals("HollowX", appName)
     }
 
     @Test
     fun `stealth table serializes and parses independent hide and disguise rules`() {
         val configs = listOf(
             AppIsolationConfig(
+                instanceKey = "com.whatsapp",
                 packageName = "com.whatsapp",
                 appName = "WhatsApp",
                 isHiddenOrDisguised = true,
@@ -39,6 +40,7 @@ class ExampleRobolectricTest {
                 hideInSystemUiRecents = true
             ),
             AppIsolationConfig(
+                instanceKey = "com.snapchat.android",
                 packageName = "com.snapchat.android",
                 appName = "Snapchat",
                 isHiddenOrDisguised = true,
@@ -108,5 +110,25 @@ class ExampleRobolectricTest {
             assertEquals("Xray test output: $output", 0, exitCode)
             assertTrue(output.contains("Configuration OK."))
         }
+    }
+
+    @Test
+    fun `onboarding completion persists synchronously and heals missing shared prefs after reboot`() {
+        val context = ApplicationProvider.getApplicationContext<Context>()
+        // Fresh state: onboarding is initially false
+        assertFalse(com.hollow.app.isolation.model.SettingsStore.load(context).hasCompletedOnboarding)
+
+        // Complete onboarding once
+        com.hollow.app.isolation.model.SettingsStore.markOnboardingCompleted(context)
+        assertTrue(com.hollow.app.isolation.model.SettingsStore.load(context).hasCompletedOnboarding)
+
+        // Simulate unclean reboot where SharedPreferences XML wasn't flushed yet, only sentinel survived
+        context.getSharedPreferences("isovault_settings", Context.MODE_PRIVATE).edit().clear().commit()
+        assertTrue(com.hollow.app.isolation.model.SettingsStore.load(context).hasCompletedOnboarding)
+        // Verify SharedPreferences was also healed back to true
+        assertTrue(
+            context.getSharedPreferences("isovault_settings", Context.MODE_PRIVATE)
+                .getBoolean("onboarding_completed_v3", false)
+        )
     }
 }

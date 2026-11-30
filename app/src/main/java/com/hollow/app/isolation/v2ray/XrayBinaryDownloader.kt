@@ -3,6 +3,7 @@ package com.hollow.app.isolation.v2ray
 import android.content.Context
 import android.os.Build
 import com.hollow.app.isolation.mount.MountManager
+import com.hollow.app.isolation.util.ShellUtils
 import kotlinx.coroutines.Dispatchers
 import kotlinx.coroutines.flow.MutableStateFlow
 import kotlinx.coroutines.flow.StateFlow
@@ -13,6 +14,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 import java.util.zip.ZipInputStream
 
 sealed class BinaryDownloadState {
@@ -29,14 +31,14 @@ sealed class BinaryDownloadState {
 }
 
 /**
- * On-demand downloader and installer for the official Xray-core Android native binary.
- * Keeps the APK small by downloading the architecture-matched binary only when the user
- * connects to a proxy/VPN tunnel.
+ * On-demand downloader and SHA-256 verifier for the official Xray-core Android native binary.
  */
 object XrayBinaryDownloader {
 
     const val ROOT_XRAY_DIR = "/data/adb/hollow/bin"
     const val ROOT_XRAY_BIN = "/data/adb/hollow/bin/xray"
+
+    private val SHA256_HEX_REGEX = Regex("\\b([0-9a-fA-F]{64})\\b")
 
     private val _downloadState = MutableStateFlow<BinaryDownloadState>(BinaryDownloadState.Idle)
     val downloadState: StateFlow<BinaryDownloadState> = _downloadState.asStateFlow()
@@ -64,19 +66,58 @@ object XrayBinaryDownloader {
         }
     }
 
+    internal fun parseExpectedSha256FromDgst(dgstText: String): String? {
+        for (line in dgstText.lineSequence()) {
+            val trimmed = line.trim()
+            if (trimmed.isEmpty()) continue
+            if (trimmed.contains("SHA2-256", ignoreCase = true) ||
+                trimmed.contains("SHA256", ignoreCase = true) ||
+                trimmed.startsWith("256")
+            ) {
+                SHA256_HEX_REGEX.find(trimmed)?.groupValues?.getOrNull(1)?.let {
+                    return it.lowercase()
+                }
+            }
+        }
+        return SHA256_HEX_REGEX.find(dgstText)?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
+    internal fun computeSha256Hex(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(64 * 1024).use { input ->
+            val buf = ByteArray(32 * 1024)
+            var read: Int
+            while (input.read(buf).also { read = it } != -1) {
+                md.update(buf, 0, read)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    private fun fetchExpectedSha256(dgstUrl: String): String? {
+        val conn = openFollowingRedirects(dgstUrl)
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val body = conn.inputStream.bufferedReader().use { it.readText() }
+            parseExpectedSha256FromDgst(body)
+        } finally {
+            conn.disconnect()
+        }
+    }
+
     suspend fun downloadAndInstall(context: Context): Boolean = withContext(Dispatchers.IO) {
         val zipName = resolveZipAssetName()
         val urls = listOf(
             "https://github.com/XTLS/Xray-core/releases/latest/download/$zipName",
             "https://github.com/XTLS/Xray-core/releases/download/v25.1.30/$zipName",
-            "https://github.com/XTLS/Xray-core/releases/download/v24.12.18/$zipName",
-            "https://ghfast.top/https://github.com/XTLS/Xray-core/releases/latest/download/$zipName"
+            "https://github.com/XTLS/Xray-core/releases/download/v24.12.18/$zipName"
         )
 
         val binDir = getLocalBinDir(context)
+        val canonicalBinDir = binDir.canonicalPath
         val tempZip = File(context.cacheDir, "xray_download.zip")
         var downloadedOk = false
-        var lastError = "Unable to reach GitHub release servers"
+        var lastError = "Unable to reach official GitHub release servers"
 
         for (urlStr in urls) {
             try {
@@ -84,8 +125,14 @@ object XrayBinaryDownloader {
                     progressPercent = 0,
                     downloadedMb = 0f,
                     totalMb = 0f,
-                    statusText = "Connecting to Xray release server..."
+                    statusText = "Fetching Xray SHA-256 checksum..."
                 )
+
+                val expectedSha256 = fetchExpectedSha256("$urlStr.dgst")
+                if (expectedSha256.isNullOrBlank()) {
+                    lastError = "Release checksum (.dgst) unavailable for verification"
+                    continue
+                }
 
                 val conn = openFollowingRedirects(urlStr)
                 val code = conn.responseCode
@@ -130,24 +177,35 @@ object XrayBinaryDownloader {
                 }
                 conn.disconnect()
 
-                if (tempZip.exists() && tempZip.length() > 1024 * 500) {
-                    downloadedOk = true
-                    break
-                } else {
+                if (!tempZip.exists() || tempZip.length() <= 1024 * 500) {
+                    tempZip.delete()
                     lastError = "Downloaded archive was incomplete"
+                    continue
                 }
+
+                val actualSha256 = computeSha256Hex(tempZip)
+                if (!actualSha256.equals(expectedSha256, ignoreCase = true)) {
+                    tempZip.delete()
+                    lastError = "SHA-256 integrity check failed for $zipName"
+                    continue
+                }
+
+                downloadedOk = true
+                break
             } catch (e: Throwable) {
+                tempZip.delete()
                 lastError = e.localizedMessage ?: e.javaClass.simpleName
             }
         }
 
         if (!downloadedOk) {
+            tempZip.delete()
             _downloadState.value = BinaryDownloadState.Error("Download failed: $lastError")
             return@withContext false
         }
 
         try {
-            _downloadState.value = BinaryDownloadState.Extracting("Extracting Xray engine binary...")
+            _downloadState.value = BinaryDownloadState.Extracting("Extracting verified Xray engine binary...")
             var extractedXray = false
 
             ZipInputStream(BufferedInputStream(tempZip.inputStream())).use { zis ->
@@ -157,6 +215,9 @@ object XrayBinaryDownloader {
                         val name = File(entry.name).name
                         if (name == "xray" || name == "geoip.dat" || name == "geosite.dat") {
                             val outFile = File(binDir, name)
+                            if (!outFile.canonicalPath.startsWith(canonicalBinDir + File.separator)) {
+                                throw SecurityException("Blocked unsafe archive entry: ${entry.name}")
+                            }
                             FileOutputStream(outFile).use { fos ->
                                 val buf = ByteArray(32 * 1024)
                                 var len: Int
@@ -186,19 +247,21 @@ object XrayBinaryDownloader {
 
             _downloadState.value = BinaryDownloadState.Extracting("Configuring permissions & root execution...")
 
-            // If Root is available, also install to /data/adb/hollow/bin/xray with chmod 755
-            // so Android 14/15 noexec / SELinux app_data_file restrictions never block execution.
             if (MountManager.isRootAvailable()) {
-                val srcDir = binDir.absolutePath
+                val qSrcXray = ShellUtils.quoteSingle("${binDir.absolutePath}/xray")
+                val qSrcGeoip = ShellUtils.quoteSingle("${binDir.absolutePath}/geoip.dat")
+                val qSrcGeosite = ShellUtils.quoteSingle("${binDir.absolutePath}/geosite.dat")
+                val qRootDir = ShellUtils.quoteSingle(ROOT_XRAY_DIR)
+                val qRootBin = ShellUtils.quoteSingle(ROOT_XRAY_BIN)
                 MountManager.runAsRoot(
                     """
-                    mkdir -p $ROOT_XRAY_DIR
-                    cp -f "$srcDir/xray" "$ROOT_XRAY_BIN"
-                    [ -f "$srcDir/geoip.dat" ] && cp -f "$srcDir/geoip.dat" "$ROOT_XRAY_DIR/geoip.dat"
-                    [ -f "$srcDir/geosite.dat" ] && cp -f "$srcDir/geosite.dat" "$ROOT_XRAY_DIR/geosite.dat"
-                    chmod 755 "$ROOT_XRAY_BIN"
-                    chmod 644 "$ROOT_XRAY_DIR/"*.dat 2>/dev/null || true
-                    chcon u:object_r:system_file:s0 "$ROOT_XRAY_BIN" 2>/dev/null || true
+                    mkdir -p $qRootDir
+                    cp -f $qSrcXray $qRootBin
+                    [ -f $qSrcGeoip ] && cp -f $qSrcGeoip ${ShellUtils.quoteSingle("$ROOT_XRAY_DIR/geoip.dat")}
+                    [ -f $qSrcGeosite ] && cp -f $qSrcGeosite ${ShellUtils.quoteSingle("$ROOT_XRAY_DIR/geosite.dat")}
+                    chmod 755 $qRootBin
+                    chmod 644 $qRootDir/*.dat 2>/dev/null || true
+                    chcon u:object_r:system_file:s0 $qRootBin 2>/dev/null || true
                     """.trimIndent()
                 )
             }
@@ -211,6 +274,7 @@ object XrayBinaryDownloader {
             )
             true
         } catch (e: Throwable) {
+            tempZip.delete()
             _downloadState.value = BinaryDownloadState.Error(
                 "Extraction failed: ${e.localizedMessage ?: e.javaClass.simpleName}"
             )
@@ -222,10 +286,14 @@ object XrayBinaryDownloader {
         var currentUrl = urlStr
         var redirects = 0
         while (redirects < 6) {
-            val conn = (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+            val parsed = URL(currentUrl)
+            if (!parsed.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Non-HTTPS URL blocked: ${parsed.protocol}")
+            }
+            val conn = (parsed.openConnection() as HttpURLConnection).apply {
                 connectTimeout = 15000
                 readTimeout = 30000
-                instanceFollowRedirects = true
+                instanceFollowRedirects = false
                 setRequestProperty("User-Agent", "Hollow-Android/2.0 (Xray-Downloader)")
                 setRequestProperty("Accept", "*/*")
             }
@@ -234,16 +302,24 @@ object XrayBinaryDownloader {
                 val location = conn.getHeaderField("Location")
                 conn.disconnect()
                 if (location.isNullOrBlank()) break
-                currentUrl = URL(URL(currentUrl), location).toString()
+                val nextUrl = URL(parsed, location)
+                if (!nextUrl.protocol.equals("https", ignoreCase = true)) {
+                    throw SecurityException("Redirect to non-HTTPS URL blocked")
+                }
+                currentUrl = nextUrl.toString()
                 redirects++
             } else {
                 return conn
             }
         }
-        return (URL(currentUrl).openConnection() as HttpURLConnection).apply {
+        val finalParsed = URL(currentUrl)
+        if (!finalParsed.protocol.equals("https", ignoreCase = true)) {
+            throw SecurityException("Non-HTTPS URL blocked")
+        }
+        return (finalParsed.openConnection() as HttpURLConnection).apply {
             connectTimeout = 15000
             readTimeout = 30000
-            instanceFollowRedirects = true
+            instanceFollowRedirects = false
         }
     }
 }

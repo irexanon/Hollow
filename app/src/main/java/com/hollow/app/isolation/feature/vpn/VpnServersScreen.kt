@@ -93,6 +93,8 @@ import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import com.hollow.app.ui.theme.StatusActiveGreen
+import com.hollow.app.ui.theme.StatusWarningAmber
 import com.hollow.app.isolation.model.VpnProtocol
 import com.hollow.app.isolation.model.VpnProxyServer
 import com.hollow.app.isolation.v2ray.PublicFetchState
@@ -979,8 +981,8 @@ fun VpnServersScreen(
                                         else -> "Untested"
                                     }
                                     val pingColor = when {
-                                        bestPing in 1..180 -> Color(0xFF10B981)
-                                        bestPing in 181..400 -> Color(0xFFF59E0B)
+                                        bestPing in 1..180 -> StatusActiveGreen
+                                        bestPing in 181..400 -> StatusWarningAmber
                                         bestPing > 400 || bestPing < 0 -> scheme.error
                                         else -> scheme.onSurfaceVariant
                                     }
@@ -1467,8 +1469,8 @@ private fun ServerListItemCard(
                 val bottomLineColor = when {
                     isTestingThisNode -> scheme.primary
                     hasTraffic -> scheme.onSurfaceVariant
-                    effectiveLatencyMs in 1..180 -> Color(0xFF10B981)
-                    effectiveLatencyMs in 181..400 -> Color(0xFFF59E0B)
+                    effectiveLatencyMs in 1..180 -> StatusActiveGreen
+                    effectiveLatencyMs in 181..400 -> StatusWarningAmber
                     effectiveLatencyMs > 400 -> scheme.error
                     effectiveLatencyMs < 0 -> scheme.error
                     else -> scheme.onSurfaceVariant

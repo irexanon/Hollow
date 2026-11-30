@@ -153,9 +153,6 @@ object SystemStealthHook {
     private var sysMirrorXPrefs: XSharedPreferences? = null
 
     @Volatile
-    private var tmpMirrorXPrefs: XSharedPreferences? = null
-
-    @Volatile
     private var cachedHollowAppId: Int = -1
 
     @Volatile
@@ -613,15 +610,6 @@ object SystemStealthHook {
             val sysFile = File("/data/system/isovault_rules.xml")
             if (sysFile.canRead()) {
                 val sp = sysMirrorXPrefs ?: XSharedPreferences(sysFile).also { sysMirrorXPrefs = it }
-                if (tryLoadFromPrefsInstance(sp)) return true
-            }
-        } catch (_: Throwable) {}
-
-        // 3. Root-mirrored /data/local/tmp/isovault_rules.xml (readable by client apps & launchers)
-        try {
-            val tmpFile = File("/data/local/tmp/isovault_rules.xml")
-            if (tmpFile.canRead()) {
-                val sp = tmpMirrorXPrefs ?: XSharedPreferences(tmpFile).also { tmpMirrorXPrefs = it }
                 if (tryLoadFromPrefsInstance(sp)) return true
             }
         } catch (_: Throwable) {}

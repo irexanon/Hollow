@@ -1,10 +1,17 @@
 package com.hollow.app.isolation.data.entity
 
 import androidx.room.Entity
+import androidx.room.Index
 import androidx.room.PrimaryKey
 import com.hollow.app.isolation.model.AuditAction
 
-@Entity(tableName = "access_audit_logs")
+@Entity(
+    tableName = "access_audit_logs",
+    indices = [
+        Index(value = ["timestamp"]),
+        Index(value = ["packageName", "timestamp"])
+    ]
+)
 data class AccessAuditLog(
     @PrimaryKey(autoGenerate = true)
     val id: Long = 0,

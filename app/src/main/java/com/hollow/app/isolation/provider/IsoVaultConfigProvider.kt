@@ -3,6 +3,9 @@ package com.hollow.app.isolation.provider
 import android.content.ContentProvider
 import android.content.ContentValues
 import android.content.Context
+import android.content.Intent
+import android.content.pm.ApplicationInfo
+import android.content.pm.PackageManager
 import android.database.Cursor
 import android.database.MatrixCursor
 import android.net.Uri
@@ -12,7 +15,6 @@ import android.os.Process
 import android.util.Log
 import com.hollow.app.IsoVaultApp
 import com.hollow.app.isolation.data.entity.AccessAuditLog
-import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.IsolationRuleManager
 import kotlinx.coroutines.launch
@@ -29,6 +31,7 @@ class IsoVaultConfigProvider : ContentProvider() {
 
         const val METHOD_RECORD_AUDIT = "record_audit"
         const val METHOD_GET_STEALTH_TABLE = "get_stealth_table"
+        const val METHOD_GET_IDENTITY_RULE = "get_identity_rule"
         const val METHOD_HEARTBEAT = "heartbeat"
 
         private const val MAX_FIELD_LENGTH = 512
@@ -73,18 +76,53 @@ class IsoVaultConfigProvider : ContentProvider() {
         return MatrixCursor(arrayOf("packageName"))
     }
 
-    /** True when the Binder caller is allowed to query system-wide stealth and disguise rules. */
+    /** True when the Binder caller is self, system/root, SystemUI, Settings, or a privileged/default launcher. */
     private fun callerMayAccessStealthTable(): Boolean {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid() || uid == Process.SYSTEM_UID || uid == 0) return true
         val ctx = context ?: return false
-        val ownedPackages = ctx.packageManager.getPackagesForUid(uid) ?: return false
+        val pm = ctx.packageManager
+        val ownedPackages = pm.getPackagesForUid(uid) ?: return false
+        val defaultHomePkg = try {
+            val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
+            pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+        } catch (_: Throwable) {
+            null
+        }
         for (pkg in ownedPackages) {
             if (pkg.startsWith("com.android.systemui") || pkg == "com.android.settings") return true
-            val intent = android.content.Intent(android.content.Intent.ACTION_MAIN)
-                .addCategory(android.content.Intent.CATEGORY_HOME)
-                .setPackage(pkg)
-            if (ctx.packageManager.queryIntentActivities(intent, 0).isNotEmpty()) return true
+            if (pkg == defaultHomePkg) return true
+            val isSystemApp = try {
+                val ai = pm.getApplicationInfo(pkg, 0)
+                (ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+            } catch (_: Throwable) {
+                false
+            }
+            if (isSystemApp) {
+                val homeIntent = Intent(Intent.ACTION_MAIN)
+                    .addCategory(Intent.CATEGORY_HOME)
+                    .setPackage(pkg)
+                if (pm.queryIntentActivities(homeIntent, 0).isNotEmpty()) return true
+            }
+        }
+        return false
+    }
+
+    private fun callerMayReadDialerCode(): Boolean {
+        val uid = Binder.getCallingUid()
+        if (uid == Process.myUid() || uid == Process.SYSTEM_UID || uid == 0) return true
+        val ctx = context ?: return false
+        val pm = ctx.packageManager
+        val ownedPackages = pm.getPackagesForUid(uid) ?: return false
+        for (pkg in ownedPackages) {
+            if (pkg == "com.android.systemui" ||
+                pkg == "com.android.dialer" ||
+                pkg == "com.google.android.dialer" ||
+                pkg == "com.android.server.telecom" ||
+                pkg == "com.android.phone"
+            ) {
+                return true
+            }
         }
         return false
     }
@@ -104,20 +142,25 @@ class IsoVaultConfigProvider : ContentProvider() {
                 result.putString("error", "denied")
                 return result
             }
+            val uid = Binder.getCallingUid()
             val ctx = context ?: return result
             val prefs = IsolationRuleManager.getReadableSharedPrefs(ctx)
             val rawTable = prefs.getString(IsolationRuleManager.KEY_STEALTH_TABLE, "") ?: ""
-            val rawIdentityTable = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, "") ?: ""
             result.putString("stealthTable", rawTable)
-            result.putString("identityTable", rawIdentityTable)
+            if (uid == Process.myUid() || uid == Process.SYSTEM_UID || uid == 0) {
+                val rawIdentityTable = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, "") ?: ""
+                result.putString("identityTable", rawIdentityTable)
+            }
             result.putBoolean(
                 "systemUiTriggerEnabled",
                 prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
             )
-            result.putString(
-                "customDialerCode",
-                prefs.getString(IsolationRuleManager.KEY_CUSTOM_DIALER_CODE, "") ?: ""
-            )
+            if (callerMayReadDialerCode()) {
+                result.putString(
+                    "customDialerCode",
+                    prefs.getString(IsolationRuleManager.KEY_CUSTOM_DIALER_CODE, "") ?: ""
+                )
+            }
             result.putBoolean(
                 "hideWorkProfileInLauncher",
                 prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
@@ -157,6 +200,21 @@ class IsoVaultConfigProvider : ContentProvider() {
         val callerUserId = Binder.getCallingUid() / 100_000
 
         when (method) {
+            METHOD_GET_IDENTITY_RULE -> {
+                val ctx = context ?: return result
+                val prefs = IsolationRuleManager.getReadableSharedPrefs(ctx)
+                val rawIdentityTable = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, "") ?: ""
+                val exactInstanceKey = IsolationRuleManager.instanceKey(pkg, callerUserId)
+                val matched = rawIdentityTable.lineSequence()
+                    .map { it.trim() }
+                    .filter { line ->
+                        line.startsWith("$exactInstanceKey|") ||
+                            (callerUserId > 0 && line.startsWith("$pkg|"))
+                    }
+                    .joinToString("\n")
+                result.putString("identityRule", matched)
+            }
+
             METHOD_RECORD_AUDIT -> {
                 if (extras == null) return result
                 val app = context?.applicationContext as? IsoVaultApp ?: return result

@@ -1,8 +1,11 @@
 package com.hollow.app.isolation.model
 
 import android.content.Context
+import com.hollow.app.isolation.util.PinSecurityHelper
 import org.json.JSONArray
 import org.json.JSONObject
+import java.io.File
+import java.io.FileOutputStream
 
 /** Manager-wide switches shown in Settings, App Hider, VPN/Proxy Hub, and TopAppBar. */
 data class AppSettings(
@@ -32,8 +35,10 @@ data class AppSettings(
     val hollowIconTheme: HollowIconTheme = HollowIconTheme.DYNAMIC_MATERIAL_YOU,
     /** Require a PIN / password to open Hollow. */
     val pinLockEnabled: Boolean = false,
-    /** Saved PIN / password code for opening Hollow. */
+    /** PBKDF2-HMAC-SHA256 hash of saved PIN / password code for opening Hollow. */
     val appPinCode: String = "",
+    /** Whether the configured PIN consists purely of digits (shows numeric keypad vs full password field). */
+    val pinIsNumeric: Boolean = true,
     // Global V2Ray / Proxy & Network Control Suite
     val vpnTunnelEnabled: Boolean = false,
     val connectWholeDevice: Boolean = false,
@@ -72,6 +77,7 @@ data class AppSettings(
 
 object SettingsStore {
     private const val FILE = "isovault_settings"
+    private const val ONBOARDING_SENTINEL_FILE = ".hollow_onboarding_done_v3"
     private const val K_DARK = "dark_theme_v2"
     private const val K_DYNAMIC = "dynamic_color"
     private const val K_ONBOARDING_COMPLETED = "onboarding_completed_v3"
@@ -86,6 +92,7 @@ object SettingsStore {
     private const val K_HOLLOW_ICON_THEME = "hollow_icon_theme"
     private const val K_PIN_LOCK_ENABLED = "pin_lock_enabled"
     private const val K_APP_PIN_CODE = "app_pin_code"
+    private const val K_PIN_IS_NUMERIC = "pin_is_numeric"
     // VPN / Proxy keys
     private const val K_VPN_ENABLED = "vpn_tunnel_enabled"
     private const val K_CONNECT_WHOLE_DEVICE = "vpn_connect_whole_device"
@@ -141,10 +148,25 @@ object SettingsStore {
         }
         val customServers = decodeCustomServers(p.getString(K_CUSTOM_SERVERS_JSON, "") ?: "")
         val hasAnyServer = (customServers + VpnProxyPresets.defaultServers).isNotEmpty()
+        val rawStoredPin = p.getString(K_APP_PIN_CODE, "") ?: ""
+        val migratedPinHash: String
+        val resolvedPinIsNumeric: Boolean
+        if (rawStoredPin.isNotBlank() && !PinSecurityHelper.isHashedPin(rawStoredPin)) {
+            resolvedPinIsNumeric = rawStoredPin.all { it.isDigit() }
+            migratedPinHash = PinSecurityHelper.hashPin(rawStoredPin)
+            p.edit()
+                .putString(K_APP_PIN_CODE, migratedPinHash)
+                .putBoolean(K_PIN_IS_NUMERIC, resolvedPinIsNumeric)
+                .commit()
+        } else {
+            migratedPinHash = rawStoredPin
+            resolvedPinIsNumeric = p.getBoolean(K_PIN_IS_NUMERIC, true)
+        }
+        val onboardingDone = resolveOnboardingCompleted(context, p)
         return AppSettings(
             darkTheme = p.getBoolean(K_DARK, true),
             dynamicColor = p.getBoolean(K_DYNAMIC, false),
-            hasCompletedOnboarding = p.getBoolean(K_ONBOARDING_COMPLETED, false),
+            hasCompletedOnboarding = onboardingDone,
             hollowVisibilityMode = hollowVis,
             hollowCustomName = p.getString(K_HOLLOW_NAME, "Calculator") ?: "Calculator",
             hollowIconPreset = hollowIcon,
@@ -155,7 +177,8 @@ object SettingsStore {
             customDialerCode = p.getString(K_CUSTOM_DIALER_CODE, "")?.filter { it.isDigit() } ?: "",
             hollowIconTheme = iconTheme,
             pinLockEnabled = p.getBoolean(K_PIN_LOCK_ENABLED, false),
-            appPinCode = p.getString(K_APP_PIN_CODE, "") ?: "",
+            appPinCode = migratedPinHash,
+            pinIsNumeric = resolvedPinIsNumeric,
             vpnTunnelEnabled = hasAnyServer && p.getBoolean(K_VPN_ENABLED, false),
             connectWholeDevice = p.getBoolean(K_CONNECT_WHOLE_DEVICE, false),
             activeProxyServerId = p.getString(K_ACTIVE_PROXY_ID, "") ?: "",
@@ -199,7 +222,15 @@ object SettingsStore {
             .putString(K_CUSTOM_DIALER_CODE, settings.customDialerCode.filter { it.isDigit() })
             .putString(K_HOLLOW_ICON_THEME, settings.hollowIconTheme.name)
             .putBoolean(K_PIN_LOCK_ENABLED, settings.pinLockEnabled)
-            .putString(K_APP_PIN_CODE, settings.appPinCode)
+            .putString(
+                K_APP_PIN_CODE,
+                if (settings.appPinCode.isNotBlank() && !PinSecurityHelper.isHashedPin(settings.appPinCode)) {
+                    PinSecurityHelper.hashPin(settings.appPinCode)
+                } else {
+                    settings.appPinCode
+                }
+            )
+            .putBoolean(K_PIN_IS_NUMERIC, settings.pinIsNumeric)
             .putBoolean(K_VPN_ENABLED, settings.vpnTunnelEnabled)
             .putBoolean(K_CONNECT_WHOLE_DEVICE, settings.connectWholeDevice)
             .putString(K_ACTIVE_PROXY_ID, settings.activeProxyServerId)
@@ -225,7 +256,10 @@ object SettingsStore {
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
             .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
-            .apply()
+            .commit()
+        if (settings.hasCompletedOnboarding) {
+            writeOnboardingSentinel(context)
+        }
         IsolationRuleManager.publishSystemUiTrigger(
             enabled = settings.systemUiTriggerEnabled,
             customDialerCode = settings.customDialerCode.filter { it.isDigit() }
@@ -235,6 +269,71 @@ object SettingsStore {
             removeWorkBadge = settings.removeWorkProfileBadge,
             removeClonedBadge = settings.removeClonedProfileBadge
         )
+    }
+
+    fun markOnboardingCompleted(context: Context) {
+        try {
+            context.getSharedPreferences(FILE, Context.MODE_PRIVATE)
+                .edit()
+                .putBoolean(K_ONBOARDING_COMPLETED, true)
+                .commit()
+        } catch (_: Throwable) {
+        }
+        writeOnboardingSentinel(context)
+    }
+
+    private fun resolveOnboardingCompleted(
+        context: Context,
+        prefs: android.content.SharedPreferences
+    ): Boolean {
+        val fromPrefs = prefs.getBoolean(K_ONBOARDING_COMPLETED, false)
+        val fromSentinel = hasOnboardingSentinel(context)
+        val completed = fromPrefs || fromSentinel
+        if (completed) {
+            if (!fromPrefs) {
+                try {
+                    prefs.edit().putBoolean(K_ONBOARDING_COMPLETED, true).commit()
+                } catch (_: Throwable) {
+                }
+            }
+            if (!fromSentinel) {
+                writeOnboardingSentinel(context)
+            }
+        }
+        return completed
+    }
+
+    private fun onboardingSentinelLocations(context: Context): List<File> {
+        return buildList {
+            try {
+                add(File(context.noBackupFilesDir, ONBOARDING_SENTINEL_FILE))
+            } catch (_: Throwable) {
+            }
+            try {
+                add(File(context.filesDir, ONBOARDING_SENTINEL_FILE))
+            } catch (_: Throwable) {
+            }
+        }
+    }
+
+    private fun hasOnboardingSentinel(context: Context): Boolean {
+        return onboardingSentinelLocations(context).any { it.exists() }
+    }
+
+    private fun writeOnboardingSentinel(context: Context) {
+        onboardingSentinelLocations(context).forEach { file ->
+            try {
+                file.parentFile?.mkdirs()
+                if (!file.exists()) {
+                    FileOutputStream(file).use { out ->
+                        out.write('1'.code)
+                        out.flush()
+                        out.fd.sync()
+                    }
+                }
+            } catch (_: Throwable) {
+            }
+        }
     }
 
     private fun encodeCustomServers(servers: List<VpnProxyServer>): String {

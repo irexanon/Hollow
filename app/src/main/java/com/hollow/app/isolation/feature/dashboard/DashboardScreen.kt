@@ -5,11 +5,9 @@ import androidx.compose.foundation.clickable
 import androidx.compose.foundation.layout.Arrangement
 import androidx.compose.foundation.layout.Box
 import androidx.compose.foundation.layout.Column
-import androidx.compose.foundation.layout.IntrinsicSize
 import androidx.compose.foundation.layout.PaddingValues
 import androidx.compose.foundation.layout.Row
 import androidx.compose.foundation.layout.Spacer
-import androidx.compose.foundation.layout.fillMaxHeight
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
@@ -85,9 +83,11 @@ import com.hollow.app.ui.theme.StatusWarningContainer
 
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.LaunchedEffect
+import androidx.compose.ui.platform.LocalDensity
 import androidx.compose.ui.platform.LocalLifecycleOwner
 import androidx.lifecycle.Lifecycle
 import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.repeatOnLifecycle
 import kotlinx.coroutines.delay
 
 @Composable
@@ -117,6 +117,7 @@ fun DashboardScreen(
     val activeServer = settings.activeServer
     val isVpnOn = settings.vpnTunnelEnabled && activeServer != null
     val routedAppsCount = remember(allApps) { allApps.count { it.vpnProxyEnabled } }
+    val bentoCardHeight = if (LocalDensity.current.fontScale > 1.35f) 176.dp else 152.dp
 
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
 
@@ -134,11 +135,13 @@ fun DashboardScreen(
         }
     }
 
-    // Live Detection 2: Periodic background heartbeat every 6 seconds while Dashboard is visible
-    LaunchedEffect(Unit) {
-        while (true) {
-            delay(6000L)
-            viewModel.refreshDiagnostics()
+    // Live Detection 2: Periodic background heartbeat every 20 seconds only while RESUMED
+    LaunchedEffect(lifecycleOwner) {
+        lifecycleOwner.repeatOnLifecycle(Lifecycle.State.RESUMED) {
+            while (true) {
+                delay(20_000L)
+                viewModel.refreshDiagnostics()
+            }
         }
     }
 
@@ -165,13 +168,11 @@ fun DashboardScreen(
             HollowSectionLabel(text = "MODULES")
         }
 
-        // Bento Row 1: Hide App & Identity (2 equal-size cards side-by-side)
+        // Bento Row 1: Hide App & Identity (2 fixed equal-size cards side-by-side)
         item(key = "bento_row_1") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 BentoModuleTile(
                     title = "Hide App",
@@ -186,7 +187,7 @@ fun DashboardScreen(
                     testTag = "card_hide_disguise_apps",
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .height(bentoCardHeight)
                 )
 
                 BentoModuleTile(
@@ -202,18 +203,16 @@ fun DashboardScreen(
                     testTag = "card_device_spoofer",
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .height(bentoCardHeight)
                 )
             }
         }
 
-        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 equal-size cards side-by-side)
+        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 fixed equal-size cards side-by-side)
         item(key = "bento_row_2") {
             Row(
                 horizontalArrangement = Arrangement.spacedBy(12.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .height(IntrinsicSize.Max)
+                modifier = Modifier.fillMaxWidth()
             ) {
                 BentoModuleTile(
                     title = "GPS",
@@ -228,7 +227,7 @@ fun DashboardScreen(
                     testTag = "card_gps_spoofer",
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .height(bentoCardHeight)
                 )
 
                 BentoModuleTile(
@@ -251,7 +250,7 @@ fun DashboardScreen(
                     testTag = "dashboard_vpn_card",
                     modifier = Modifier
                         .weight(1f)
-                        .fillMaxHeight()
+                        .height(bentoCardHeight)
                 )
             }
         }
@@ -269,6 +268,7 @@ fun DashboardScreen(
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
+                    .height(84.dp)
                     .clip(RoundedCornerShape(24.dp))
                     .clickable { onNavigateToAudit() }
                     .testTag("dashboard_activity_log_card")
@@ -276,8 +276,8 @@ fun DashboardScreen(
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .fillMaxWidth()
-                        .padding(16.dp)
+                        .fillMaxSize()
+                        .padding(horizontal = 16.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
@@ -643,7 +643,6 @@ private fun BentoModuleTile(
         shape = RoundedCornerShape(24.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .heightIn(min = 140.dp)
             .clip(RoundedCornerShape(24.dp))
             .clickable { onClick() }
             .testTag(testTag)
@@ -685,7 +684,9 @@ private fun BentoModuleTile(
                         Text(
                             text = badgeText,
                             style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = badgeAccentColor ?: scheme.onSurfaceVariant
+                            color = badgeAccentColor ?: scheme.onSurfaceVariant,
+                            maxLines = 1,
+                            overflow = TextOverflow.Clip
                         )
                         Spacer(modifier = Modifier.width(3.dp))
                         Icon(
@@ -698,7 +699,7 @@ private fun BentoModuleTile(
                 }
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Column {
                 Text(

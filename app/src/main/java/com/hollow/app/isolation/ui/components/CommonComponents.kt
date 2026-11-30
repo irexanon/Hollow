@@ -50,8 +50,14 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
 import androidx.compose.runtime.Composable
+import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
+import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.setValue
+import androidx.lifecycle.Lifecycle
+import androidx.lifecycle.LifecycleEventObserver
+import androidx.lifecycle.compose.LocalLifecycleOwner
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
@@ -240,9 +246,25 @@ private data class EmblemPalette(
     val coreColor: Color
 )
 
+@Composable
+private fun rememberIsResumed(): Boolean {
+    val lifecycleOwner = LocalLifecycleOwner.current
+    var isResumed by remember(lifecycleOwner) {
+        mutableStateOf(lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED))
+    }
+    DisposableEffect(lifecycleOwner) {
+        val observer = LifecycleEventObserver { _, _ ->
+            isResumed = lifecycleOwner.lifecycle.currentState.isAtLeast(Lifecycle.State.RESUMED)
+        }
+        lifecycleOwner.lifecycle.addObserver(observer)
+        onDispose { lifecycleOwner.lifecycle.removeObserver(observer) }
+    }
+    return isResumed
+}
+
 /**
- * Renders the HTML Demo Hollow Logo:
- * A 28dp white circle with an inner 14dp dashed ring in #09090B spinning continuously every 4s.
+ * Renders the Hollow emblem:
+ * Contrast circle with an inner dashed ring rotating while active in foreground.
  */
 @Composable
 fun HollowDynamicEmblem(
@@ -250,23 +272,28 @@ fun HollowDynamicEmblem(
     size: Dp = 28.dp,
     modifier: Modifier = Modifier
 ) {
-    val infiniteTransition = rememberInfiniteTransition(label = "hollow_logo_spin")
-    val rotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 4000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "logo_spin_deg"
-    )
+    val scheme = MaterialTheme.colorScheme
+    val isResumed = rememberIsResumed()
+    val rotation = if (isResumed) {
+        val infiniteTransition = rememberInfiniteTransition(label = "hollow_logo_spin")
+        val animated by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 4000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "logo_spin_deg"
+        )
+        animated
+    } else 0f
 
     Box(
         contentAlignment = Alignment.Center,
         modifier = modifier
             .size(size)
             .clip(CircleShape)
-            .background(Color.White)
+            .background(scheme.onBackground)
     ) {
         Canvas(
             modifier = Modifier
@@ -280,7 +307,7 @@ fun HollowDynamicEmblem(
                 phase = 0f
             )
             drawCircle(
-                color = Color(0xFF09090B),
+                color = scheme.background,
                 radius = radius,
                 style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
             )
@@ -309,25 +336,35 @@ fun PulseConnectionDot(
         ConnectionDotStatus.OFFLINE -> scheme.error
     }
 
-    val infiniteTransition = rememberInfiniteTransition(label = "pulse_ring_anim")
-    val scale by infiniteTransition.animateFloat(
-        initialValue = 1f,
-        targetValue = 2.6f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "scale"
-    )
-    val alpha by infiniteTransition.animateFloat(
-        initialValue = 0.5f,
-        targetValue = 0f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(1400, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "alpha"
-    )
+    val isResumed = rememberIsResumed()
+    val scale: Float
+    val alpha: Float
+    if (isResumed) {
+        val infiniteTransition = rememberInfiniteTransition(label = "pulse_ring_anim")
+        val animScale by infiniteTransition.animateFloat(
+            initialValue = 1f,
+            targetValue = 2.6f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "scale"
+        )
+        val animAlpha by infiniteTransition.animateFloat(
+            initialValue = 0.5f,
+            targetValue = 0f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(1400, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "alpha"
+        )
+        scale = animScale
+        alpha = animAlpha
+    } else {
+        scale = 1f
+        alpha = 0f
+    }
 
     Box(
         contentAlignment = Alignment.Center,
@@ -471,26 +508,36 @@ fun LsposedStatusBanner(
     modifier: Modifier = Modifier
 ) {
     val isFullyActive = isLsposedActive && isRootActive
+    val isResumed = rememberIsResumed()
 
-    val infiniteTransition = rememberInfiniteTransition(label = "hero_banner_anim")
-    val wavePhase by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = (2f * Math.PI).toFloat(),
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 3200, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "dot_wave_phase"
-    )
-    val ringRotation by infiniteTransition.animateFloat(
-        initialValue = 0f,
-        targetValue = 360f,
-        animationSpec = infiniteRepeatable(
-            animation = tween(durationMillis = 6000, easing = LinearEasing),
-            repeatMode = RepeatMode.Restart
-        ),
-        label = "ring_spin_deg"
-    )
+    val wavePhase: Float
+    val ringRotation: Float
+    if (isResumed) {
+        val infiniteTransition = rememberInfiniteTransition(label = "hero_banner_anim")
+        val animWave by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = (2f * Math.PI).toFloat(),
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 3200, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "dot_wave_phase"
+        )
+        val animRing by infiniteTransition.animateFloat(
+            initialValue = 0f,
+            targetValue = 360f,
+            animationSpec = infiniteRepeatable(
+                animation = tween(durationMillis = 6000, easing = LinearEasing),
+                repeatMode = RepeatMode.Restart
+            ),
+            label = "ring_spin_deg"
+        )
+        wavePhase = animWave
+        ringRotation = animRing
+    } else {
+        wavePhase = 0f
+        ringRotation = 0f
+    }
 
     val scheme = MaterialTheme.colorScheme
     val cardBgColor = scheme.surface
@@ -537,7 +584,7 @@ fun LsposedStatusBanner(
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 142.dp)
+                .height(144.dp)
         ) {
             // 05 — Pattern Dots Background with Diagonal Cut & Animated White Dot Matrix
             Canvas(modifier = Modifier.matchParentSize()) {
@@ -561,9 +608,9 @@ fun LsposedStatusBanner(
                 drawLine(
                     brush = Brush.linearGradient(
                         colors = listOf(
-                            Color.White.copy(alpha = 0.02f),
-                            Color.White.copy(alpha = 0.08f),
-                            Color.White.copy(alpha = 0.02f)
+                            scheme.onSurface.copy(alpha = 0.02f),
+                            scheme.onSurface.copy(alpha = 0.08f),
+                            scheme.onSurface.copy(alpha = 0.02f)
                         ),
                         start = Offset(w * 0.56f, 0f),
                         end = Offset(w * 0.42f, h)
@@ -573,7 +620,7 @@ fun LsposedStatusBanner(
                     strokeWidth = 1.dp.toPx()
                 )
 
-                // Animated White Dot Pattern across the right half
+                // Animated Dot Pattern across the right half
                 val spacing = 11.dp.toPx()
                 val baseDotRadius = 1.25.dp.toPx()
                 val startX = w * 0.44f
@@ -599,7 +646,7 @@ fun LsposedStatusBanner(
                             val radiusScale = 0.85f + 0.35f * pulse
 
                             drawCircle(
-                                color = Color.White.copy(alpha = dotAlpha),
+                                color = scheme.onSurface.copy(alpha = dotAlpha),
                                 radius = baseDotRadius * radiusScale,
                                 center = Offset(x, y)
                             )
@@ -627,12 +674,16 @@ fun LsposedStatusBanner(
                     Text(
                         text = titleLine1,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = scheme.onSurface
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = titleLine2,
                         style = MaterialTheme.typography.headlineSmall,
-                        color = scheme.onSurface
+                        color = scheme.onSurface,
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
 
@@ -658,7 +709,7 @@ fun LsposedStatusBanner(
                                 phase = 0f
                             )
                             drawCircle(
-                                color = Color.White.copy(alpha = 0.28f),
+                                color = scheme.onSurface.copy(alpha = 0.28f),
                                 radius = radius,
                                 style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
                             )

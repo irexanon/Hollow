@@ -59,6 +59,7 @@ import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableStateOf
 import androidx.compose.runtime.remember
+import androidx.compose.runtime.saveable.rememberSaveable
 import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
@@ -102,14 +103,18 @@ fun GpsSpooferScreen(
     val allApps by viewModel.allInstalledApps.collectAsState()
     val spoofedCount by viewModel.locationSpoofedCount.collectAsState()
 
-    var searchQuery by remember { mutableStateOf("") }
-    var showAllAppsMode by remember { mutableStateOf(false) }
-    var editingApp by remember { mutableStateOf<InstalledAppInfo?>(null) }
-    var showQuickTeleportDialog by remember { mutableStateOf(false) }
+    var searchQuery by rememberSaveable { mutableStateOf("") }
+    var showAllAppsMode by rememberSaveable { mutableStateOf(false) }
+    var editingAppKey by rememberSaveable { mutableStateOf<String?>(null) }
+    var showQuickTeleportDialog by rememberSaveable { mutableStateOf(false) }
+
+    val editingApp = remember(allApps, editingAppKey) {
+        editingAppKey?.let { key -> allApps.firstOrNull { it.instanceKey == key } }
+    }
 
     BackHandler {
         when {
-            editingApp != null -> editingApp = null
+            editingAppKey != null -> editingAppKey = null
             showAllAppsMode -> {
                 showAllAppsMode = false
                 searchQuery = ""
@@ -367,7 +372,7 @@ fun GpsSpooferScreen(
                     GpsAppItemRow(
                         appInfo = appInfo,
                         onToggle = { enabled -> viewModel.toggleAppGps(appInfo, enabled) },
-                        onConfigure = { editingApp = appInfo }
+                        onConfigure = { editingAppKey = appInfo.instanceKey }
                     )
                 }
             }
@@ -378,7 +383,7 @@ fun GpsSpooferScreen(
     editingApp?.let { target ->
         EditAppGpsBottomSheet(
             appInfo = target,
-            onDismiss = { editingApp = null },
+            onDismiss = { editingAppKey = null },
             onSave = { lat, lng, hideMock, autoTz, tz, locale ->
                 viewModel.saveAppGpsConfig(
                     appInfo = target,
@@ -390,7 +395,7 @@ fun GpsSpooferScreen(
                     timezoneId = tz,
                     localeTag = locale
                 )
-                editingApp = null
+                editingAppKey = null
             }
         )
     }
@@ -576,12 +581,13 @@ private fun EditAppGpsBottomSheet(
 ) {
     val scheme = MaterialTheme.colorScheme
     val sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true)
-    var latitudeText by remember { mutableStateOf(appInfo.spoofLatitude.toString()) }
-    var longitudeText by remember { mutableStateOf(appInfo.spoofLongitude.toString()) }
-    var hideMockLocation by remember { mutableStateOf(appInfo.hideMockLocation) }
-    var autoSyncTimezone by remember { mutableStateOf(appInfo.autoSyncTimezone) }
-    var timezoneId by remember { mutableStateOf(appInfo.spoofTimezoneId.ifBlank { "America/New_York" }) }
-    var localeTag by remember { mutableStateOf(appInfo.spoofLocaleTag.ifBlank { "en-US" }) }
+    var latitudeText by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.spoofLatitude.toString()) }
+    var longitudeText by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.spoofLongitude.toString()) }
+    var hideMockLocation by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.hideMockLocation) }
+    var autoSyncTimezone by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.autoSyncTimezone) }
+    var timezoneId by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.spoofTimezoneId.ifBlank { "America/New_York" }) }
+    var localeTag by rememberSaveable(appInfo.instanceKey) { mutableStateOf(appInfo.spoofLocaleTag.ifBlank { "en-US" }) }
+    var coordError by rememberSaveable(appInfo.instanceKey) { mutableStateOf<String?>(null) }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
@@ -694,6 +700,7 @@ private fun EditAppGpsBottomSheet(
                                 longitudeText = city.lng.toString()
                                 timezoneId = city.tz
                                 localeTag = city.locale
+                                coordError = null
                             }
                     ) {
                         Row(
@@ -737,14 +744,29 @@ private fun EditAppGpsBottomSheet(
                         SolidGpsInput(
                             label = "Latitude",
                             value = latitudeText,
-                            onValueChange = { latitudeText = it },
+                            onValueChange = {
+                                latitudeText = it
+                                coordError = null
+                            },
                             modifier = Modifier.weight(1f)
                         )
                         SolidGpsInput(
                             label = "Longitude",
                             value = longitudeText,
-                            onValueChange = { longitudeText = it },
+                            onValueChange = {
+                                longitudeText = it
+                                coordError = null
+                            },
                             modifier = Modifier.weight(1f)
+                        )
+                    }
+
+                    coordError?.let { err ->
+                        Text(
+                            text = err,
+                            color = scheme.error,
+                            style = MaterialTheme.typography.bodySmall,
+                            modifier = Modifier.testTag("gps_coord_error")
                         )
                     }
 
@@ -812,9 +834,27 @@ private fun EditAppGpsBottomSheet(
 
                 Button(
                     onClick = {
-                        val lat = latitudeText.toDoubleOrNull() ?: 40.7128
-                        val lng = longitudeText.toDoubleOrNull() ?: -74.0060
-                        onSave(lat, lng, hideMockLocation, autoSyncTimezone, timezoneId, localeTag)
+                        val lat = latitudeText.trim().toDoubleOrNull()
+                        val lng = longitudeText.trim().toDoubleOrNull()
+                        when {
+                            lat == null || !lat.isFinite() || lat !in -90.0..90.0 -> {
+                                coordError = "Latitude must be between -90 and 90"
+                            }
+                            lng == null || !lng.isFinite() || lng !in -180.0..180.0 -> {
+                                coordError = "Longitude must be between -180 and 180"
+                            }
+                            else -> {
+                                coordError = null
+                                onSave(
+                                    lat,
+                                    lng,
+                                    hideMockLocation,
+                                    autoSyncTimezone,
+                                    timezoneId.trim(),
+                                    localeTag.trim()
+                                )
+                            }
+                        }
                     },
                     shape = RoundedCornerShape(50),
                     colors = ButtonDefaults.buttonColors(

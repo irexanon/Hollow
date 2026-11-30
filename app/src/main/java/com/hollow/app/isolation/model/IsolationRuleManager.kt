@@ -303,6 +303,12 @@ object IsolationRuleManager {
         }
     }
 
+    internal fun sanitizeField(value: String, replacement: String = " "): String =
+        value.replace("|", replacement)
+            .replace("\r", replacement)
+            .replace("\n", replacement)
+            .trim()
+
     /**
      * Serializes all active app stealth rules + Hollow's own stealth settings + Device Identity & VPN rules
      * into world-readable SharedPreferences.
@@ -322,7 +328,7 @@ object IsolationRuleManager {
             val rawLabel = settings.hollowCustomName.ifBlank {
                 settings.hollowIconPreset.suggestedName.ifBlank { "Calculator" }
             }
-            val safeLabel = rawLabel.replace("|", " ").replace("\n", " ").trim()
+            val safeLabel = sanitizeField(rawLabel)
             val (donorSrc, donorRes) = resolveDonorResourceInfo(
                 app,
                 settings.hollowIconPreset,
@@ -337,8 +343,8 @@ object IsolationRuleManager {
                     safeLabel,
                     "0",
                     if (settings.hollowSpoofInSettings) "1" else "0",
-                    settings.hollowCustomIconDonorPkg.replace("|", ""),
-                    donorSrc.replace("|", ""),
+                    sanitizeField(settings.hollowCustomIconDonorPkg, ""),
+                    sanitizeField(donorSrc, ""),
                     donorRes.toString()
                 ).joinToString("|")
             )
@@ -361,10 +367,10 @@ object IsolationRuleManager {
         for (cfg in configs) {
             val active = (cfg.isHiddenOrDisguised && cfg.launcherVisibilityMode != LauncherVisibilityMode.VISIBLE) ||
                     cfg.hideFromPlayStore
-            val key = cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }
+            val key = sanitizeField(cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }, "")
             val iconKey = customIconKey(key)
             if (active) {
-                val safeLabel = cfg.customLauncherLabel.replace("|", " ").replace("\n", " ").trim()
+                val safeLabel = sanitizeField(cfg.customLauncherLabel)
                 val (donorSrc, donorRes) = resolveDonorResourceInfo(
                     app,
                     cfg.disguiseIconPreset,
@@ -379,8 +385,8 @@ object IsolationRuleManager {
                         safeLabel,
                         if (cfg.hideFromPlayStore) "1" else "0",
                         if (cfg.spoofInSettings) "1" else "0",
-                        cfg.customIconDonorPkg.replace("|", ""),
-                        donorSrc.replace("|", ""),
+                        sanitizeField(cfg.customIconDonorPkg, ""),
+                        sanitizeField(donorSrc, ""),
                         donorRes.toString()
                     ).joinToString("|")
                 )
@@ -422,30 +428,30 @@ object IsolationRuleManager {
             if (hasActivePrivacy) {
                 val preset = cfg.deviceProfilePreset
                 val useRealBase = preset == DeviceProfilePreset.REAL_HARDWARE
-                val brand = cfg.spoofBrand.ifBlank { if (useRealBase) realHw.brand else preset.brand }.replace("|", " ").trim()
-                val manufacturer = cfg.spoofManufacturer.ifBlank {
+                val brand = sanitizeField(cfg.spoofBrand.ifBlank { if (useRealBase) realHw.brand else preset.brand })
+                val manufacturer = sanitizeField(cfg.spoofManufacturer.ifBlank {
                     if (cfg.spoofBrand.isNotBlank()) cfg.spoofBrand else if (useRealBase) realHw.manufacturer else preset.manufacturer
-                }.replace("|", " ").trim()
-                val model = cfg.spoofModel.ifBlank { if (useRealBase) realHw.model else preset.model }.replace("|", " ").trim()
-                val device = cfg.spoofDevice.ifBlank { if (useRealBase) realHw.device else preset.device }.replace("|", " ").trim()
-                val product = cfg.spoofProduct.ifBlank { if (useRealBase) realHw.product else preset.product }.replace("|", " ").trim()
-                val board = cfg.spoofBoard.ifBlank { if (useRealBase) realHw.board else preset.board }.replace("|", " ").trim()
-                val fingerprint = cfg.spoofFingerprint.ifBlank { if (useRealBase) realHw.fingerprint else preset.fingerprint }.replace("|", " ").trim()
-                val androidId = cfg.spoofAndroidId.ifBlank { realHw.androidId }.replace("|", "").trim()
-                val imei = cfg.spoofImei.ifBlank { generateLuhnImei() }.replace("|", "").trim()
-                val adId = cfg.spoofAdvertisingId.ifBlank { generateAdvertisingId() }.replace("|", "").trim()
-                val mac = cfg.spoofMacAddress.ifBlank { generateMacAddress() }.replace("|", "").trim()
-                val carrier = cfg.spoofCarrierName.ifBlank { realHw.carrierName }.replace("|", " ").trim()
-                val simOp = cfg.spoofSimOperator.ifBlank { realHw.simOperator }.replace("|", "").trim()
-                val serial = cfg.spoofSerial.ifBlank { realHw.serial }.replace("|", "").trim()
+                })
+                val model = sanitizeField(cfg.spoofModel.ifBlank { if (useRealBase) realHw.model else preset.model })
+                val device = sanitizeField(cfg.spoofDevice.ifBlank { if (useRealBase) realHw.device else preset.device })
+                val product = sanitizeField(cfg.spoofProduct.ifBlank { if (useRealBase) realHw.product else preset.product })
+                val board = sanitizeField(cfg.spoofBoard.ifBlank { if (useRealBase) realHw.board else preset.board })
+                val fingerprint = sanitizeField(cfg.spoofFingerprint.ifBlank { if (useRealBase) realHw.fingerprint else preset.fingerprint })
+                val androidId = sanitizeField(cfg.spoofAndroidId.ifBlank { realHw.androidId }, "")
+                val imei = sanitizeField(cfg.spoofImei.ifBlank { generateLuhnImei() }, "")
+                val adId = sanitizeField(cfg.spoofAdvertisingId.ifBlank { generateAdvertisingId() }, "")
+                val mac = sanitizeField(cfg.spoofMacAddress.ifBlank { generateMacAddress() }, "")
+                val carrier = sanitizeField(cfg.spoofCarrierName.ifBlank { realHw.carrierName })
+                val simOp = sanitizeField(cfg.spoofSimOperator.ifBlank { realHw.simOperator }, "")
+                val serial = sanitizeField(cfg.spoofSerial.ifBlank { realHw.serial }, "")
 
-                val hardware = cfg.spoofHardware.ifBlank { if (useRealBase) realHw.hardware else board }.replace("|", " ").trim()
-                val bootloader = cfg.spoofBootloader.ifBlank { realHw.bootloader }.replace("|", " ").trim()
-                val gpuVendor = cfg.spoofGpuVendor.ifBlank { if (useRealBase) realHw.glVendor else preset.glVendor }.replace("|", " ").trim()
-                val gpuRenderer = cfg.spoofGpuRenderer.ifBlank { if (useRealBase) realHw.glRenderer else preset.glRenderer }.replace("|", " ").trim()
+                val hardware = sanitizeField(cfg.spoofHardware.ifBlank { if (useRealBase) realHw.hardware else board })
+                val bootloader = sanitizeField(cfg.spoofBootloader.ifBlank { realHw.bootloader })
+                val gpuVendor = sanitizeField(cfg.spoofGpuVendor.ifBlank { if (useRealBase) realHw.glVendor else preset.glVendor })
+                val gpuRenderer = sanitizeField(cfg.spoofGpuRenderer.ifBlank { if (useRealBase) realHw.glRenderer else preset.glRenderer })
                 val cpuCores = if (cfg.spoofCpuCores > 0) cfg.spoofCpuCores else realHw.cpuCores
                 val ramGb = if (cfg.spoofRamGb > 0) cfg.spoofRamGb else realHw.ramGb
-                val screenRes = cfg.spoofScreenResolution.ifBlank { realHw.screenResolution }.replace("|", "").trim()
+                val screenRes = sanitizeField(cfg.spoofScreenResolution.ifBlank { realHw.screenResolution }, "")
                 val screenDpi = if (cfg.spoofScreenDpi > 0) cfg.spoofScreenDpi else realHw.screenDpi
 
                 val server = VpnProxyPresets.findById(
@@ -453,18 +459,18 @@ object IsolationRuleManager {
                     settings.customProxyServers
                 )
                 val effectiveVpnActive = cfg.vpnProxyEnabled && settings.vpnTunnelEnabled && server != null
-                val tzId = when {
+                val tzId = sanitizeField(when {
                     effectiveVpnActive && cfg.matchTimezoneWithIp && server != null -> server.timezoneId
                     cfg.spoofTimezoneId.isNotBlank() -> cfg.spoofTimezoneId
                     else -> realHw.timezoneId
-                }.replace("|", "").trim()
-                val localeTag = when {
+                }, "")
+                val localeTag = sanitizeField(when {
                     effectiveVpnActive && cfg.matchTimezoneWithIp && server != null -> server.localeTag
                     cfg.spoofLocaleTag.isNotBlank() -> cfg.spoofLocaleTag
                     else -> realHw.localeTag
-                }.replace("|", "").trim()
+                }, "")
 
-                val instKey = cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }
+                val instKey = sanitizeField(cfg.instanceKey.ifBlank { instanceKey(cfg.packageName, cfg.userId) }, "")
                 identityEntries.add(
                     listOf(
                         instKey,                                            // 0
@@ -514,7 +520,7 @@ object IsolationRuleManager {
                         screenDpi.toString(),                               // 44
                         tzId,                                               // 45
                         localeTag,                                          // 46
-                        cfg.customUserAgent.replace("|", " ").replace("\n", " ").trim(), // 47
+                        sanitizeField(cfg.customUserAgent),                 // 47
                         if (cfg.spoofWebRtc) "1" else "0",                  // 48
                         if (cfg.spoofCanvasNoise) "1" else "0",             // 49
                         if (cfg.spoofAudioContext) "1" else "0",            // 50
@@ -524,24 +530,24 @@ object IsolationRuleManager {
                         "127.0.0.1",                                        // 54 (Local Xray SOCKS5/HTTP host)
                         "10808",                                            // 55 (Local Xray SOCKS5 port)
                         "SOCKS5",                                           // 56 (Local Xray inbound protocol)
-                        server?.exitIp?.replace("|", "") ?: "",             // 57
-                        server?.timezoneId?.replace("|", "") ?: "",         // 58
+                        sanitizeField(server?.exitIp ?: "", ""),            // 57
+                        sanitizeField(server?.timezoneId ?: "", ""),        // 58
                         if (cfg.requireVpnForNetwork || (cfg.vpnProxyEnabled && settings.vpnKillSwitchEnabled && !settings.vpnTunnelEnabled)) "1" else "0", // 59
                         if (cfg.matchTimezoneWithIp) "1" else "0",          // 60
                         if (cfg.webViewProxyEnabled && settings.webViewProxyEnabled) "1" else "0", // 61
                         if (cfg.trustAllCerts || settings.trustAllCertificates) "1" else "0",      // 62
-                        cfg.privacyProfileId.replace("|", ""),                                     // 63
+                        sanitizeField(cfg.privacyProfileId, ""),                                   // 63
                         if (cfg.deadmanSwitchEnabled) "1" else "0",                                // 64
                         if (cfg.spoofDrmWidevine) "1" else "0",                                    // 65
                         if (cfg.sensorBiasNeutralizer) "1" else "0",                               // 66
                         if (cfg.spoofWifiBssid) "1" else "0",                                      // 67
-                        cfg.spoofNetworkType.ifBlank { "REAL" },                                   // 68
-                        cfg.spoofWifiSsid.replace("|", " ").trim(),                                // 69
-                        cfg.spoofWifiBssidValue.replace("|", "").trim(),                            // 70
+                        sanitizeField(cfg.spoofNetworkType.ifBlank { "REAL" }, ""),                // 68
+                        sanitizeField(cfg.spoofWifiSsid),                                          // 69
+                        sanitizeField(cfg.spoofWifiBssidValue, ""),                                // 70
                         cfg.spoofWifiRssi.toString(),                                              // 71
                         cfg.spoofWifiLinkSpeed.toString(),                                         // 72
-                        cfg.spoofNetworkCountryIso.ifBlank { "us" }.replace("|", "").trim(),       // 73
-                        cfg.spoofNetworkOperatorNumeric.ifBlank { "310260" }.replace("|", "").trim(), // 74
+                        sanitizeField(cfg.spoofNetworkCountryIso.ifBlank { "us" }, ""),            // 73
+                        sanitizeField(cfg.spoofNetworkOperatorNumeric.ifBlank { "310260" }, ""),   // 74
                         if (cfg.hideCloneEnvironment) "1" else "0"                                 // 75
                     ).joinToString("|")
                 )

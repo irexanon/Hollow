@@ -3,6 +3,7 @@ package com.hollow.app.isolation.util
 import android.content.Context
 import android.content.Intent
 import android.net.Uri
+import android.os.Build
 import com.hollow.app.BuildConfig
 import com.hollow.app.isolation.mount.MountManager
 import kotlinx.coroutines.Dispatchers
@@ -12,6 +13,7 @@ import java.io.File
 import java.io.FileOutputStream
 import java.net.HttpURLConnection
 import java.net.URL
+import java.security.MessageDigest
 
 data class GithubReleaseInfo(
     val tagName: String,
@@ -23,7 +25,9 @@ data class GithubReleaseInfo(
     val apkDownloadUrl: String,
     val apkFileName: String,
     val apkSizeBytes: Long,
-    val isUpdateAvailable: Boolean
+    val isUpdateAvailable: Boolean,
+    val apkSha256Url: String = "",
+    val expectedSha256: String = ""
 )
 
 sealed interface ReleaseUpdateState {
@@ -42,6 +46,8 @@ object GithubReleaseUpdater {
     const val PUBLIC_REPO_URL = "https://github.com/$PUBLIC_REPO_SLUG"
     const val PUBLIC_RELEASES_URL = "$PUBLIC_REPO_URL/releases"
     private const val LATEST_API_URL = "https://api.github.com/repos/$PUBLIC_REPO_SLUG/releases/latest"
+
+    private val SHA256_REGEX = Regex("\\b([0-9a-fA-F]{64})\\b")
 
     fun currentVersionName(): String = BuildConfig.VERSION_NAME
 
@@ -76,6 +82,102 @@ object GithubReleaseUpdater {
             .joinToString("\n")
     }
 
+    internal fun sanitizeApkFileName(raw: String, fallbackTag: String): String {
+        val base = File(raw.trim()).name
+            .replace(Regex("[^A-Za-z0-9._-]"), "_")
+            .trim('.')
+        val candidate = if (base.endsWith(".apk", ignoreCase = true) && base.length > 4) {
+            base
+        } else {
+            val safeTag = fallbackTag.replace(Regex("[^A-Za-z0-9._-]"), "_").ifBlank { "update" }
+            "HollowX-$safeTag.apk"
+        }
+        return candidate.take(120)
+    }
+
+    internal fun parseSha256Text(raw: String, expectedFileName: String? = null): String? {
+        if (raw.isBlank()) return null
+        val cleanName = expectedFileName?.takeIf { it.isNotBlank() }
+        if (cleanName != null) {
+            for (line in raw.lineSequence()) {
+                if (line.contains(cleanName, ignoreCase = true)) {
+                    SHA256_REGEX.find(line)?.groupValues?.getOrNull(1)?.let { return it.lowercase() }
+                }
+            }
+        }
+        return SHA256_REGEX.find(raw)?.groupValues?.getOrNull(1)?.lowercase()
+    }
+
+    internal fun computeSha256Hex(file: File): String {
+        val md = MessageDigest.getInstance("SHA-256")
+        file.inputStream().buffered(32 * 1024).use { input ->
+            val buf = ByteArray(16 * 1024)
+            var read: Int
+            while (input.read(buf).also { read = it } != -1) {
+                md.update(buf, 0, read)
+            }
+        }
+        return md.digest().joinToString("") { "%02x".format(it) }
+    }
+
+    internal fun parseReleaseJson(body: String, localVersion: String = BuildConfig.VERSION_NAME): GithubReleaseInfo {
+        val json = JSONObject(body)
+        val tagName = json.optString("tag_name", "").trim()
+        if (tagName.isBlank()) {
+            throw IllegalStateException("Release metadata is missing a version tag.")
+        }
+        val cleanRemote = normalizeVersion(tagName)
+        val cleanLocal = normalizeVersion(localVersion)
+        val releaseName = json.optString("name", "HollowX $tagName").ifBlank { "HollowX $tagName" }
+        val rawBody = json.optString("body", "").trim()
+        val releaseNotes = cleanPlainNotes(rawBody)
+        val publishedAt = json.optString("published_at", "").take(10)
+        val htmlUrl = json.optString("html_url", PUBLIC_RELEASES_URL).ifBlank { PUBLIC_RELEASES_URL }
+
+        var apkUrl = ""
+        var apkName = ""
+        var apkSize = 0L
+        var sha256Url = ""
+        val assets = json.optJSONArray("assets")
+        if (assets != null) {
+            for (i in 0 until assets.length()) {
+                val asset = assets.optJSONObject(i) ?: continue
+                val name = asset.optString("name", "")
+                if (apkUrl.isEmpty() && name.endsWith(".apk", ignoreCase = true)) {
+                    apkUrl = asset.optString("browser_download_url", "")
+                    apkName = name
+                    apkSize = asset.optLong("size", 0L)
+                } else if (
+                    sha256Url.isEmpty() &&
+                    (name.endsWith(".sha256", ignoreCase = true) ||
+                        name.endsWith(".sha256sum", ignoreCase = true) ||
+                        name.equals("checksums.txt", ignoreCase = true) ||
+                        name.equals("SHA256SUMS", ignoreCase = true))
+                ) {
+                    sha256Url = asset.optString("browser_download_url", "")
+                }
+            }
+        }
+
+        val sanitizedName = sanitizeApkFileName(apkName, tagName)
+        val bodyExpectedSha = parseSha256Text(rawBody, sanitizedName).orEmpty()
+        val isNewer = compareVersions(cleanRemote, cleanLocal) > 0
+        return GithubReleaseInfo(
+            tagName = tagName,
+            cleanVersion = cleanRemote,
+            releaseName = releaseName,
+            releaseNotes = releaseNotes,
+            publishedAt = publishedAt,
+            htmlUrl = htmlUrl,
+            apkDownloadUrl = apkUrl,
+            apkFileName = sanitizedName,
+            apkSizeBytes = apkSize,
+            isUpdateAvailable = isNewer,
+            apkSha256Url = sha256Url,
+            expectedSha256 = bodyExpectedSha
+        )
+    }
+
     suspend fun checkLatestRelease(): Result<GithubReleaseInfo> = withContext(Dispatchers.IO) {
         runCatching {
             val conn = (URL(LATEST_API_URL).openConnection() as HttpURLConnection).apply {
@@ -88,54 +190,39 @@ object GithubReleaseUpdater {
             try {
                 val code = conn.responseCode
                 if (code !in 200..299) {
-                    return@runCatching upToDateFallback()
+                    val reason = when (code) {
+                        403, 429 -> "GitHub API rate limit exceeded (HTTP $code). Please try again later."
+                        404 -> "No published GitHub releases found yet (HTTP 404)."
+                        else -> "Update check failed with HTTP $code."
+                    }
+                    throw IllegalStateException(reason)
                 }
                 val body = conn.inputStream.bufferedReader().use { it.readText() }
-                val json = JSONObject(body)
-                val tagName = json.optString("tag_name", "").trim()
-                if (tagName.isBlank()) {
-                    return@runCatching upToDateFallback()
-                }
-                val cleanRemote = normalizeVersion(tagName)
-                val cleanLocal = normalizeVersion(BuildConfig.VERSION_NAME)
-                val releaseName = json.optString("name", "HollowX $tagName").ifBlank { "HollowX $tagName" }
-                val releaseNotes = cleanPlainNotes(json.optString("body", "").trim())
-                val publishedAt = json.optString("published_at", "").take(10)
-                val htmlUrl = json.optString("html_url", PUBLIC_RELEASES_URL).ifBlank { PUBLIC_RELEASES_URL }
-
-                var apkUrl = ""
-                var apkName = ""
-                var apkSize = 0L
-                val assets = json.optJSONArray("assets")
-                if (assets != null) {
-                    for (i in 0 until assets.length()) {
-                        val asset = assets.optJSONObject(i) ?: continue
-                        val name = asset.optString("name", "")
-                        if (name.endsWith(".apk", ignoreCase = true)) {
-                            apkUrl = asset.optString("browser_download_url", "")
-                            apkName = name
-                            apkSize = asset.optLong("size", 0L)
-                            break
-                        }
-                    }
-                }
-
-                val isNewer = compareVersions(cleanRemote, cleanLocal) > 0
-                GithubReleaseInfo(
-                    tagName = tagName,
-                    cleanVersion = cleanRemote,
-                    releaseName = releaseName,
-                    releaseNotes = releaseNotes,
-                    publishedAt = publishedAt,
-                    htmlUrl = htmlUrl,
-                    apkDownloadUrl = apkUrl,
-                    apkFileName = apkName.ifBlank { "HollowX-$tagName.apk" },
-                    apkSizeBytes = apkSize,
-                    isUpdateAvailable = isNewer
-                )
+                parseReleaseJson(body, BuildConfig.VERSION_NAME)
             } finally {
                 conn.disconnect()
             }
+        }
+    }
+
+    private fun fetchSha256Sidecar(urlStr: String, fileName: String): String? {
+        if (urlStr.isBlank()) return null
+        val parsed = URL(urlStr)
+        if (!parsed.protocol.equals("https", ignoreCase = true)) {
+            throw SecurityException("Non-HTTPS checksum URL rejected")
+        }
+        val conn = (parsed.openConnection() as HttpURLConnection).apply {
+            instanceFollowRedirects = true
+            connectTimeout = 10_000
+            readTimeout = 12_000
+            setRequestProperty("User-Agent", "HollowX-Android/${BuildConfig.VERSION_NAME}")
+        }
+        return try {
+            if (conn.responseCode !in 200..299) return null
+            val text = conn.inputStream.bufferedReader().use { it.readText() }
+            parseSha256Text(text, fileName)
+        } finally {
+            conn.disconnect()
         }
     }
 
@@ -145,16 +232,31 @@ object GithubReleaseUpdater {
         onProgress: (Int) -> Unit
     ): Result<String> = withContext(Dispatchers.IO) {
         runCatching {
-            val downloadUrl = info.apkDownloadUrl
+            val downloadUrl = info.apkDownloadUrl.trim()
             if (downloadUrl.isBlank()) {
                 throw IllegalStateException("No APK asset attached to release ${info.tagName}")
             }
+            val parsedUrl = URL(downloadUrl)
+            if (!parsedUrl.protocol.equals("https", ignoreCase = true)) {
+                throw SecurityException("Update URL must use HTTPS")
+            }
 
             val updatesDir = File(context.cacheDir, "updates").apply { mkdirs() }
-            val outFile = File(updatesDir, info.apkFileName.ifBlank { "HollowX-update.apk" })
+            val safeFileName = sanitizeApkFileName(info.apkFileName, info.tagName)
+            val outFile = File(updatesDir, safeFileName)
+            if (!outFile.canonicalPath.startsWith(updatesDir.canonicalPath + File.separator)) {
+                throw SecurityException("Invalid update file path")
+            }
             if (outFile.exists()) outFile.delete()
 
-            val conn = (URL(downloadUrl).openConnection() as HttpURLConnection).apply {
+            val sidecarSha = if (info.apkSha256Url.isNotBlank()) {
+                fetchSha256Sidecar(info.apkSha256Url, safeFileName)
+                    ?: throw SecurityException("Release SHA-256 checksum asset could not be verified")
+            } else {
+                info.expectedSha256.takeIf { it.length == 64 }
+            }
+
+            val conn = (parsedUrl.openConnection() as HttpURLConnection).apply {
                 instanceFollowRedirects = true
                 connectTimeout = 15_000
                 readTimeout = 30_000
@@ -191,25 +293,48 @@ object GithubReleaseUpdater {
                 conn.disconnect()
             }
 
-            // If Root is available, perform seamless root pm install -r
+            if (sidecarSha != null) {
+                val actualSha = computeSha256Hex(outFile)
+                if (!actualSha.equals(sidecarSha, ignoreCase = true)) {
+                    outFile.delete()
+                    throw SecurityException("APK SHA-256 mismatch — aborted installation")
+                }
+            }
+
+            @Suppress("DEPRECATION")
+            val archiveInfo = if (Build.VERSION.SDK_INT >= Build.VERSION_CODES.TIRAMISU) {
+                context.packageManager.getPackageArchiveInfo(
+                    outFile.absolutePath,
+                    android.content.pm.PackageManager.PackageInfoFlags.of(0L)
+                )
+            } else {
+                context.packageManager.getPackageArchiveInfo(outFile.absolutePath, 0)
+            }
+            if (archiveInfo == null || archiveInfo.packageName != context.packageName) {
+                outFile.delete()
+                throw SecurityException("Downloaded APK package mismatch or corrupted archive")
+            }
+
             if (MountManager.isRootAvailable()) {
                 val tmpRootApk = "/data/local/tmp/hollowx_update.apk"
+                val qOut = ShellUtils.quoteSingle(outFile.absolutePath)
+                val qTmp = ShellUtils.quoteSingle(tmpRootApk)
                 val res = MountManager.runAsRoot(
-                    "cp '${outFile.absolutePath}' '$tmpRootApk' && chmod 644 '$tmpRootApk' && pm install -r '$tmpRootApk'; rm -f '$tmpRootApk'"
+                    "cp -f $qOut $qTmp && chmod 644 $qTmp && pm install -r $qTmp; rm -f $qTmp"
                 )
+                outFile.delete()
                 if (res.exitCode == 0 && res.output.contains("Success", ignoreCase = true)) {
                     return@runCatching "Installed ${info.tagName} via Root Package Manager"
                 }
             }
 
-            // Fallback: open browser download URL directly so Android system installer handles it
             withContext(Dispatchers.Main) {
                 val intent = Intent(Intent.ACTION_VIEW, Uri.parse(downloadUrl)).apply {
                     addFlags(Intent.FLAG_ACTIVITY_NEW_TASK)
                 }
                 context.startActivity(intent)
             }
-            "Opened ${info.apkFileName} installer"
+            "Opened $safeFileName installer"
         }
     }
 
