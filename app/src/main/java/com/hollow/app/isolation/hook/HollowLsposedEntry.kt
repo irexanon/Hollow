@@ -97,8 +97,8 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                     )
                 } catch (_: Throwable) {}
             }
+            val bridgeCls = "com.hollow.app.isolation.hook.IsoVaultHookBridge"
             try {
-                val bridgeCls = "com.hollow.app.isolation.hook.IsoVaultHookBridge"
                 XposedHelpers.findAndHookMethod(
                     bridgeCls,
                     lpparam.classLoader,
@@ -109,6 +109,8 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                         }
                     }
                 )
+            } catch (_: Throwable) {}
+            try {
                 XposedHelpers.findAndHookMethod(
                     bridgeCls,
                     lpparam.classLoader,
@@ -119,6 +121,8 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
                         }
                     }
                 )
+            } catch (_: Throwable) {}
+            try {
                 XposedHelpers.findAndHookMethod(
                     bridgeCls,
                     lpparam.classLoader,

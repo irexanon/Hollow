@@ -6,10 +6,22 @@
 -dontobfuscate
 -keepattributes SourceFile,LineNumberTable,Signature,InnerClasses,EnclosingMethod,*Annotation*
 
-# Keep LSPosed / Xposed Hook entry points & bridge classes
+# Keep LSPosed / Xposed Hook entry points & bridge classes (prevent R8 inlining / dead-code stripping)
 -dontwarn de.robv.android.xposed.**
 -keep class de.robv.android.xposed.** { *; }
 -keep class com.hollow.app.isolation.hook.** { *; }
+-keepclassmembers class com.hollow.app.isolation.hook.IsoVaultHookBridge {
+    public static boolean isHookActive();
+    public static int getHookVersion();
+    public static long getHeartbeatTimestamp();
+    *;
+}
+-keepclassmembers class com.hollow.app.MainActivity {
+    public static boolean isLsposedModuleActiveReal();
+}
+-keepclassmembers class com.hollow.app.MainActivity$Companion {
+    public boolean isLsposedModuleActiveReal();
+}
 
 # Keep Room entities & database classes
 -keep class com.hollow.app.isolation.data.entity.** { *; }

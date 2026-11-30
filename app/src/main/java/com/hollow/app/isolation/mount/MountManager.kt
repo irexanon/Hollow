@@ -50,19 +50,30 @@ object MountManager {
         return mounts
     }
 
-    /** "Enforcing", "Permissive" or "Unknown" (apps are normally not allowed to read the flag). */
+    /** "Enforcing", "Permissive" or "Unknown" (queries getenforce via root if direct read is blocked). */
     fun getSelinuxStatus(): String {
-        return try {
+        try {
             val file = File("/sys/fs/selinux/enforce")
-            if (!file.canRead()) return "Unknown"
-            when (file.readText().trim()) {
-                "1" -> "Enforcing"
-                "0" -> "Permissive"
-                else -> "Unknown"
+            if (file.canRead()) {
+                when (file.readText().trim()) {
+                    "1" -> return "Enforcing"
+                    "0" -> return "Permissive"
+                }
             }
         } catch (_: Exception) {
-            "Unknown"
         }
+        if (cachedRootAvailable == true) {
+            val res = runAsRoot("getenforce 2>/dev/null || cat /sys/fs/selinux/enforce 2>/dev/null", timeoutSeconds = 2)
+            if (res.exitCode == 0) {
+                val out = res.output.lines().firstOrNull()?.trim().orEmpty()
+                when {
+                    out.equals("Enforcing", ignoreCase = true) || out == "1" -> return "Enforcing"
+                    out.equals("Permissive", ignoreCase = true) || out == "0" -> return "Permissive"
+                    out.equals("Disabled", ignoreCase = true) -> return "Disabled"
+                }
+            }
+        }
+        return "Unknown"
     }
 
     // ---- Root execution --------------------------------------------------------------------

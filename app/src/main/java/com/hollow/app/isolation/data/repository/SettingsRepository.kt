@@ -136,8 +136,6 @@ class SettingsRepository(
                 _isLsposedActive.value = status.isHookActive ||
                     MainActivity.isLsposedModuleActiveReal() ||
                     IsolationRuleManager.isXSharedPrefsHooked(context)
-                _systemMounts.value = MountManager.readSystemMounts()
-                _selinuxStatus.value = MountManager.getSelinuxStatus()
                 val rootOk = MountManager.isRootAvailable(forceRefresh = forceRefresh)
                 _isRootActive.value = rootOk
                 _rootStatus.value = if (rootOk) {
@@ -145,6 +143,8 @@ class SettingsRepository(
                 } else {
                     "No root access (Grant in Magisk / KernelSU)"
                 }
+                _systemMounts.value = MountManager.readSystemMounts()
+                _selinuxStatus.value = MountManager.getSelinuxStatus()
             }
             _isCheckingDiagnostics.value = false
         }
