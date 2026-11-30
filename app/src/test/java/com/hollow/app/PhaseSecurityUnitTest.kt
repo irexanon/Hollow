@@ -12,6 +12,7 @@ import com.hollow.app.isolation.util.ShellUtils
 import com.hollow.app.isolation.v2ray.ProtocolRanker
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
 import com.hollow.app.isolation.v2ray.XrayConfigGenerator
+import com.hollow.app.isolation.v2ray.XrayIptablesManager
 import org.junit.Assert.assertEquals
 import org.junit.Assert.assertFalse
 import org.junit.Assert.assertNotEquals
@@ -189,5 +190,44 @@ class PhaseSecurityUnitTest {
         val parsed = IsolationRuleManager.parseStealthTable(row)
         assertEquals(1, parsed.size)
         assertEquals("Calc Pro Fake", parsed["com.example"]?.customLabel)
+    }
+
+    @Test
+    fun xrayIptablesScriptsHaveValidPosixShellSyntax() {
+        val scripts = listOf(
+            XrayIptablesManager.buildRoutingScript(
+                myUid = 10200,
+                serverIps = listOf("54.169.200.246"),
+                targetUids = listOf(10250, 10251),
+                effectiveWholeDevice = false,
+                useTproxy = false,
+                disableIpv6 = false,
+                proxyTethering = true
+            ),
+            XrayIptablesManager.buildRoutingScript(
+                myUid = 10200,
+                serverIps = listOf("54.169.200.246"),
+                targetUids = listOf(10250),
+                effectiveWholeDevice = true,
+                useTproxy = true,
+                disableIpv6 = true,
+                proxyTethering = true
+            ),
+            XrayIptablesManager.buildFlushScript()
+        )
+        val shBin = File("/bin/sh")
+        scripts.forEach { script ->
+            assertFalse("Stray Kotlin dollar-escape found in shell script", script.contains("\${'\$'}"))
+            assertTrue(script.contains("PREV_V6") || script.contains("disable_ipv6"))
+            if (shBin.canExecute()) {
+                val proc = ProcessBuilder("/bin/sh", "-n")
+                    .redirectErrorStream(true)
+                    .start()
+                proc.outputStream.use { it.write(script.toByteArray()) }
+                val out = proc.inputStream.bufferedReader().readText()
+                val exit = proc.waitFor()
+                assertEquals("POSIX sh -n failed: $out", 0, exit)
+            }
+        }
     }
 }

@@ -190,7 +190,44 @@ object XrayIptablesManager {
         val useTproxy = resolveUseTproxy(proxyMode)
         val effectiveModeStr = if (useTproxy) "TPROXY (TCP+UDP)" else "REDIRECT (TCP+DNS)"
 
-        val script = buildString {
+        val script = buildRoutingScript(
+            myUid = myUid,
+            serverIps = serverIps,
+            targetUids = targetUids,
+            effectiveWholeDevice = effectiveWholeDevice,
+            useTproxy = useTproxy,
+            dnsLeakProtection = dnsLeakProtection,
+            bypassLan = bypassLan,
+            enableTcpBbr = enableTcpBbr,
+            appFilterMode = appFilterMode,
+            blockQuic = blockQuic,
+            proxyTethering = proxyTethering,
+            disableIpv6 = disableIpv6,
+            applyOemFix = applyOemFix
+        )
+
+        val res = MountManager.runAsRoot(script, timeoutSeconds = 10)
+        val ok = res.exitCode == 0 && res.output.contains("NETPROXY_HOLLOW_IPTABLES_OK")
+        Log.i(TAG, "Applied NetProxy-grade routing ($effectiveModeStr, ok=$ok): ${res.output}")
+        return RoutingResult(ok, res.output, true, effectiveModeStr)
+    }
+
+    internal fun buildRoutingScript(
+        myUid: Int,
+        serverIps: List<String>,
+        targetUids: List<Int>,
+        effectiveWholeDevice: Boolean,
+        useTproxy: Boolean,
+        dnsLeakProtection: Boolean = true,
+        bypassLan: Boolean = true,
+        enableTcpBbr: Boolean = false,
+        appFilterMode: AppFilterMode = AppFilterMode.WHITELIST,
+        blockQuic: Boolean = true,
+        proxyTethering: Boolean = false,
+        disableIpv6: Boolean = false,
+        applyOemFix: Boolean = true
+    ): String {
+        return buildString {
             appendLine("#!/system/bin/sh")
             appendLine("set -e")
 
@@ -242,7 +279,7 @@ object XrayIptablesManager {
             } else {
                 appendLine("if [ -f $PREV_IPV6_DISABLE_FILE ]; then")
                 appendLine("  PREV_V6=\$(cat $PREV_IPV6_DISABLE_FILE 2>/dev/null | tr -dc '01')")
-                appendLine("  [ -n \"\${'$'}PREV_V6\" ] && echo \"\${'$'}PREV_V6\" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true")
+                appendLine("  [ -n \"\$PREV_V6\" ] && echo \"\$PREV_V6\" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true")
                 appendLine("  rm -f $PREV_IPV6_DISABLE_FILE 2>/dev/null || true")
                 appendLine("fi")
             }
@@ -423,11 +460,6 @@ object XrayIptablesManager {
 
             appendLine("echo 'NETPROXY_HOLLOW_IPTABLES_OK'")
         }
-
-        val res = MountManager.runAsRoot(script, timeoutSeconds = 10)
-        val ok = res.exitCode == 0 && res.output.contains("NETPROXY_HOLLOW_IPTABLES_OK")
-        Log.i(TAG, "Applied NetProxy-grade routing ($effectiveModeStr, ok=$ok): ${res.output}")
-        return RoutingResult(ok, res.output, true, effectiveModeStr)
     }
 
     /**
@@ -438,48 +470,48 @@ object XrayIptablesManager {
             return RoutingResult(true, "Root not available, no rules to flush", false)
         }
 
-        val script = """
-            #!/system/bin/sh
-            iptables -t mangle -D PREROUTING -j $CHAIN_MANGLE_PRE 2>/dev/null || true
-            iptables -t mangle -D OUTPUT -j $CHAIN_MANGLE_OUT 2>/dev/null || true
-            iptables -t mangle -F $CHAIN_MANGLE_PRE 2>/dev/null || true
-            iptables -t mangle -X $CHAIN_MANGLE_PRE 2>/dev/null || true
-            iptables -t mangle -F $CHAIN_MANGLE_OUT 2>/dev/null || true
-            iptables -t mangle -X $CHAIN_MANGLE_OUT 2>/dev/null || true
-            iptables -t mangle -F $CHAIN_MANGLE_BYPASS 2>/dev/null || true
-            iptables -t mangle -X $CHAIN_MANGLE_BYPASS 2>/dev/null || true
-
-            iptables -t nat -D PREROUTING -j $CHAIN_NAT_PRE 2>/dev/null || true
-            iptables -t nat -D OUTPUT -j $CHAIN_NAT_OUT 2>/dev/null || true
-            iptables -t nat -D OUTPUT -p tcp -j $CHAIN_NAT_OUT 2>/dev/null || true
-            iptables -t nat -F $CHAIN_NAT_PRE 2>/dev/null || true
-            iptables -t nat -X $CHAIN_NAT_PRE 2>/dev/null || true
-            iptables -t nat -F $CHAIN_NAT_OUT 2>/dev/null || true
-            iptables -t nat -X $CHAIN_NAT_OUT 2>/dev/null || true
-
-            iptables -D OUTPUT -j $CHAIN_KILL_SWITCH 2>/dev/null || true
-            iptables -F $CHAIN_KILL_SWITCH 2>/dev/null || true
-            iptables -X $CHAIN_KILL_SWITCH 2>/dev/null || true
-
-            iptables -D OUTPUT -p udp --dport 443 -j REJECT 2>/dev/null || true
-
-            ip rule del fwmark $MARK_VALUE table $TABLE_ID pref $TABLE_ID 2>/dev/null || true
-            ip route del local 0.0.0.0/0 dev lo table $TABLE_ID 2>/dev/null || true
-
-            if [ -f $PREV_IPV6_DISABLE_FILE ]; then
-              PREV_V6=${'$'}(cat $PREV_IPV6_DISABLE_FILE 2>/dev/null | tr -dc '01')
-              [ -n "${'$'}PREV_V6" ] && echo "${'$'}PREV_V6" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
-              rm -f $PREV_IPV6_DISABLE_FILE 2>/dev/null || true
-            fi
-
-            echo 'NETPROXY_HOLLOW_IPTABLES_FLUSHED'
-        """.trimIndent()
-
-        val res = MountManager.runAsRoot(script, timeoutSeconds = 6)
+        val res = MountManager.runAsRoot(buildFlushScript(), timeoutSeconds = 6)
         val ok = res.exitCode == 0
         Log.i(TAG, "Flushed NetProxy iptables rules (ok=$ok): ${res.output}")
         return RoutingResult(ok, res.output, true)
     }
+
+    internal fun buildFlushScript(): String = """
+        #!/system/bin/sh
+        iptables -t mangle -D PREROUTING -j $CHAIN_MANGLE_PRE 2>/dev/null || true
+        iptables -t mangle -D OUTPUT -j $CHAIN_MANGLE_OUT 2>/dev/null || true
+        iptables -t mangle -F $CHAIN_MANGLE_PRE 2>/dev/null || true
+        iptables -t mangle -X $CHAIN_MANGLE_PRE 2>/dev/null || true
+        iptables -t mangle -F $CHAIN_MANGLE_OUT 2>/dev/null || true
+        iptables -t mangle -X $CHAIN_MANGLE_OUT 2>/dev/null || true
+        iptables -t mangle -F $CHAIN_MANGLE_BYPASS 2>/dev/null || true
+        iptables -t mangle -X $CHAIN_MANGLE_BYPASS 2>/dev/null || true
+
+        iptables -t nat -D PREROUTING -j $CHAIN_NAT_PRE 2>/dev/null || true
+        iptables -t nat -D OUTPUT -j $CHAIN_NAT_OUT 2>/dev/null || true
+        iptables -t nat -D OUTPUT -p tcp -j $CHAIN_NAT_OUT 2>/dev/null || true
+        iptables -t nat -F $CHAIN_NAT_PRE 2>/dev/null || true
+        iptables -t nat -X $CHAIN_NAT_PRE 2>/dev/null || true
+        iptables -t nat -F $CHAIN_NAT_OUT 2>/dev/null || true
+        iptables -t nat -X $CHAIN_NAT_OUT 2>/dev/null || true
+
+        iptables -D OUTPUT -j $CHAIN_KILL_SWITCH 2>/dev/null || true
+        iptables -F $CHAIN_KILL_SWITCH 2>/dev/null || true
+        iptables -X $CHAIN_KILL_SWITCH 2>/dev/null || true
+
+        iptables -D OUTPUT -p udp --dport 443 -j REJECT 2>/dev/null || true
+
+        ip rule del fwmark $MARK_VALUE table $TABLE_ID pref $TABLE_ID 2>/dev/null || true
+        ip route del local 0.0.0.0/0 dev lo table $TABLE_ID 2>/dev/null || true
+
+        if [ -f $PREV_IPV6_DISABLE_FILE ]; then
+          PREV_V6=${'$'}(cat $PREV_IPV6_DISABLE_FILE 2>/dev/null | tr -dc '01')
+          [ -n "${'$'}PREV_V6" ] && echo "${'$'}PREV_V6" > /proc/sys/net/ipv6/conf/all/disable_ipv6 2>/dev/null || true
+          rm -f $PREV_IPV6_DISABLE_FILE 2>/dev/null || true
+        fi
+
+        echo 'NETPROXY_HOLLOW_IPTABLES_FLUSHED'
+    """.trimIndent()
 
     /**
      * Executes the OnePlus ColorOS and REDMAGIC/ZTE multi-device firewall fix on demand.
