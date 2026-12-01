@@ -31,11 +31,9 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
     private var xSharedPrefs: XSharedPreferences? = null
 
     override fun initZygote(startupParam: IXposedHookZygoteInit.StartupParam?) {
-        try {
-            xSharedPrefs = XSharedPreferences(MODULE_PKG, IsolationRuleManager.PREFS_NAME).apply {
-                makeWorldReadable()
-            }
-        } catch (_: Throwable) {}
+        // Do NOT construct XSharedPreferences in initZygote: during early boot / FBE before
+        // storage unlocks, a pre-created instance can bind to an unreadable path and block
+        // lazy recovery in hooked processes. Each process opens XSharedPreferences lazily.
         Log.i(TAG, "[Hollow] Zygote initialized on LSPosed / Vector.")
     }
 
@@ -143,8 +141,8 @@ class HollowLsposedEntry : IXposedHookLoadPackage, IXposedHookZygoteInit {
         } catch (_: Throwable) {}
 
         // Strictly block app-level identity hooks from attaching inside system_server,
-        // SystemUI, shared UID 1000 sub-packages, or core system packages.
-        if (isCoreSystemProcessOrPackage(lpparam, pkg)) {
+        // SystemUI, Home Launchers, shared UID 1000 sub-packages, or core system packages.
+        if (isCoreSystemProcessOrPackage(lpparam, pkg) || SystemStealthHook.isLauncherPackage(pkg)) {
             return
         }
 

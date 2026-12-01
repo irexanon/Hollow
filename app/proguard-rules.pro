@@ -23,6 +23,9 @@
     public boolean isLsposedModuleActiveReal();
 }
 
+# Keep isolation model classes & enums referenced by LSPosed hooks
+-keep class com.hollow.app.isolation.model.** { *; }
+
 # Keep Room entities & database classes
 -keep class com.hollow.app.isolation.data.entity.** { *; }
 -keep class * extends androidx.room.RoomDatabase { *; }

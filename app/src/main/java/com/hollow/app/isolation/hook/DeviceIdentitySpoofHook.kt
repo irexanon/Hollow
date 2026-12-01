@@ -191,9 +191,33 @@ object DeviceIdentitySpoofHook {
         attachDeadmanSwitchHooks(lpparam, currentPkg, xSharedPrefs)
     }
 
-    private fun obtainXPrefs(passed: XSharedPreferences?): XSharedPreferences? {
-        if (passed != null) return passed
-        val existing = fallbackXPrefs
+    @Volatile
+    private var lastProviderAttemptMs: Long = 0L
+
+    @Volatile
+    private var lastXPrefsRecreateMs: Long = 0L
+
+    @Volatile
+    private var bootCompletedCached: Boolean = false
+
+    private fun isSystemBootCompleted(): Boolean {
+        if (bootCompletedCached) return true
+        val completed = try {
+            val spCls = XposedHelpers.findClassIfExists("android.os.SystemProperties", null)
+            val boot = spCls?.let {
+                XposedHelpers.callStaticMethod(it, "get", "sys.boot_completed") as? String
+            }
+            boot == "1"
+        } catch (_: Throwable) {
+            false
+        }
+        if (completed) bootCompletedCached = true
+        return completed
+    }
+
+    private fun obtainXPrefs(passed: XSharedPreferences?, forceRecreate: Boolean = false): XSharedPreferences? {
+        if (!forceRecreate && passed != null) return passed
+        val existing = if (forceRecreate) null else fallbackXPrefs
         if (existing != null) return existing
         return try {
             XSharedPreferences(MODULE_PKG, IsolationRuleManager.PREFS_NAME).also {
@@ -210,7 +234,11 @@ object DeviceIdentitySpoofHook {
             if (prefs.hasFileChanged()) {
                 prefs.reload()
             }
-            val raw = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, null)
+            var raw = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, null)
+            if (raw == null && !hasLoadedInitial.get()) {
+                prefs.reload()
+                raw = prefs.getString(IsolationRuleManager.KEY_IDENTITY_TABLE, null)
+            }
             if (raw != null) {
                 cachedIdentityMap = IsolationRuleManager.parseIdentityTable(raw)
                 hasLoadedInitial.set(true)
@@ -224,7 +252,15 @@ object DeviceIdentitySpoofHook {
     }
 
     private fun tryLoadFromLocalFiles(xSharedPrefs: XSharedPreferences?): Boolean {
-        if (tryLoadFromPrefsInstance(obtainXPrefs(xSharedPrefs))) return true
+        val shouldRecreate = !hasLoadedInitial.get() &&
+            (System.currentTimeMillis() - lastXPrefsRecreateMs) > 3_000L
+        val prefs = obtainXPrefs(xSharedPrefs, forceRecreate = false)
+        if (tryLoadFromPrefsInstance(prefs)) return true
+        if (shouldRecreate) {
+            lastXPrefsRecreateMs = System.currentTimeMillis()
+            val fresh = obtainXPrefs(null, forceRecreate = true)
+            if (fresh !== prefs && tryLoadFromPrefsInstance(fresh)) return true
+        }
         try {
             val sysFile = File("/data/system/isovault_rules.xml")
             if (sysFile.canRead()) {
@@ -236,6 +272,10 @@ object DeviceIdentitySpoofHook {
     }
 
     private fun tryLoadFromProvider(pkg: String): Boolean {
+        if (!isSystemBootCompleted()) return false
+        val now = System.currentTimeMillis()
+        if ((now - lastProviderAttemptMs) < 5_000L) return false
+        lastProviderAttemptMs = now
         val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return false
         return try {
             val bundle = app.contentResolver.call(
@@ -263,12 +303,20 @@ object DeviceIdentitySpoofHook {
         xSharedPrefs: XSharedPreferences?
     ): IsolationRuleManager.IdentitySpoofRule? {
         if (!hasLoadedInitial.get()) {
-            if (!tryLoadFromLocalFiles(xSharedPrefs)) {
-                tryLoadFromProvider(pkg)
+            val loadedLocal = tryLoadFromLocalFiles(xSharedPrefs)
+            if (!loadedLocal && isSystemBootCompleted()) {
+                val isMainThread = try {
+                    android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!isMainThread) {
+                    tryLoadFromProvider(pkg)
+                }
             }
         }
         val now = System.currentTimeMillis()
-        if ((now - lastFetchMs) > 2000L) {
+        if ((now - lastFetchMs) > 3_000L) {
             triggerAsyncRefresh(pkg, xSharedPrefs)
         }
         val myUserId = android.os.Process.myUid() / 100_000
@@ -285,12 +333,12 @@ object DeviceIdentitySpoofHook {
         try {
             refreshExecutor.execute {
                 try {
-                    if (!tryLoadFromLocalFiles(xSharedPrefs)) {
+                    if (!tryLoadFromLocalFiles(xSharedPrefs) && isSystemBootCompleted()) {
                         tryLoadFromProvider(pkg)
                     }
                 } catch (_: Throwable) {
                 } finally {
-                    lastFetchMs = if (hasLoadedInitial.get()) System.currentTimeMillis() else 0L
+                    lastFetchMs = System.currentTimeMillis()
                     isRefreshing.set(false)
                 }
             }

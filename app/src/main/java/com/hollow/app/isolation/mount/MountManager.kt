@@ -205,6 +205,7 @@ object MountManager {
                 "com.miui.home",
                 "com.sec.android.app.launcher",
                 "com.oppo.launcher",
+                "com.oplus.launcher",
                 "com.android.launcher",
                 "net.oneplus.launcher",
                 "com.nothing.launcher",
@@ -225,8 +226,12 @@ object MountManager {
 
         sb.appendLine("chmod 755 $qDataPath $qPrefsDir 2>/dev/null || true")
         sb.appendLine("chmod 644 $qPrefsXml 2>/dev/null || true")
-        sb.appendLine("if [ -f $qPrefsXml ]; then")
-        sb.appendLine("  cp -f $qPrefsXml /data/system/isovault_rules.xml 2>/dev/null || true")
+        sb.appendLine("SRC_XML=''")
+        sb.appendLine("for candidate in /data/misc/*/prefs/$modPkg/isovault_rules.xml $qPrefsXml; do")
+        sb.appendLine("  if [ -f \"\$candidate\" ]; then SRC_XML=\"\$candidate\"; break; fi")
+        sb.appendLine("done")
+        sb.appendLine("if [ -n \"\$SRC_XML\" ]; then")
+        sb.appendLine("  cp -f \"\$SRC_XML\" /data/system/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("  chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("  chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true")
         sb.appendLine("fi")
@@ -268,8 +273,12 @@ object MountManager {
                 val script = """
                     chmod 755 $qDataPath $qPrefsDir 2>/dev/null || true
                     chmod 644 $qPrefsXml 2>/dev/null || true
-                    if [ -f $qPrefsXml ]; then
-                      cp -f $qPrefsXml /data/system/isovault_rules.xml 2>/dev/null || true
+                    SRC_XML=''
+                    for candidate in /data/misc/*/prefs/$modPkg/isovault_rules.xml $qPrefsXml; do
+                      if [ -f "${'$'}candidate" ]; then SRC_XML="${'$'}candidate"; break; fi
+                    done
+                    if [ -n "${'$'}SRC_XML" ]; then
+                      cp -f "${'$'}SRC_XML" /data/system/isovault_rules.xml 2>/dev/null || true
                       chown 1000:1000 /data/system/isovault_rules.xml 2>/dev/null || true
                       chmod 644 /data/system/isovault_rules.xml 2>/dev/null || true
                     fi

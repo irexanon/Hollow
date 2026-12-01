@@ -76,22 +76,71 @@ class IsoVaultConfigProvider : ContentProvider() {
         return MatrixCursor(arrayOf("packageName"))
     }
 
+    private val verifiedStealthCallerUids = java.util.concurrent.ConcurrentHashMap<Int, Long>()
+
+    private val knownSystemLauncherPackages = setOf(
+        "com.android.launcher",
+        "com.android.launcher3",
+        "net.oneplus.launcher",
+        "com.oppo.launcher",
+        "com.oplus.launcher",
+        "com.google.android.apps.nexuslauncher",
+        "com.miui.home",
+        "com.mi.android.globallauncher",
+        "com.sec.android.app.launcher",
+        "com.nothing.launcher",
+        "com.bbk.launcher2"
+    )
+
     /** True when the Binder caller is self, system/root, SystemUI, Settings, or a privileged/default launcher. */
     private fun callerMayAccessStealthTable(): Boolean {
         val uid = Binder.getCallingUid()
         if (uid == Process.myUid() || uid == Process.SYSTEM_UID || uid == 0) return true
+        val now = System.currentTimeMillis()
+        val cachedUntil = verifiedStealthCallerUids[uid]
+        if (cachedUntil != null && now < cachedUntil) return true
+
         val ctx = context ?: return false
         val pm = ctx.packageManager
         val ownedPackages = pm.getPackagesForUid(uid) ?: return false
+
+        // Fast path: SystemUI, Settings, or known stock OEM launcher with FLAG_SYSTEM
+        // (avoids calling back into PackageManagerService.resolveActivity(CATEGORY_HOME) during boot!)
+        for (pkg in ownedPackages) {
+            if (pkg.startsWith("com.android.systemui") || pkg == "com.android.settings") {
+                verifiedStealthCallerUids[uid] = now + 30_000L
+                return true
+            }
+            if (pkg in knownSystemLauncherPackages) {
+                val isSystemApp = try {
+                    val ai = pm.getApplicationInfo(pkg, 0)
+                    (ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
+                } catch (_: Throwable) {
+                    false
+                }
+                if (isSystemApp) {
+                    verifiedStealthCallerUids[uid] = now + 30_000L
+                    return true
+                }
+            }
+        }
+
+        val homeQueryFlags = PackageManager.MATCH_DEFAULT_ONLY or
+            PackageManager.MATCH_DIRECT_BOOT_AWARE or
+            PackageManager.MATCH_DIRECT_BOOT_UNAWARE
         val defaultHomePkg = try {
             val homeIntent = Intent(Intent.ACTION_MAIN).addCategory(Intent.CATEGORY_HOME)
-            pm.resolveActivity(homeIntent, PackageManager.MATCH_DEFAULT_ONLY)?.activityInfo?.packageName
+            pm.resolveActivity(homeIntent, homeQueryFlags)?.activityInfo?.packageName
         } catch (_: Throwable) {
             null
         }
+        val directBootFlags = PackageManager.MATCH_DIRECT_BOOT_AWARE or
+            PackageManager.MATCH_DIRECT_BOOT_UNAWARE
         for (pkg in ownedPackages) {
-            if (pkg.startsWith("com.android.systemui") || pkg == "com.android.settings") return true
-            if (pkg == defaultHomePkg) return true
+            if (pkg == defaultHomePkg) {
+                verifiedStealthCallerUids[uid] = now + 30_000L
+                return true
+            }
             val isSystemApp = try {
                 val ai = pm.getApplicationInfo(pkg, 0)
                 (ai.flags and (ApplicationInfo.FLAG_SYSTEM or ApplicationInfo.FLAG_UPDATED_SYSTEM_APP)) != 0
@@ -102,7 +151,10 @@ class IsoVaultConfigProvider : ContentProvider() {
                 val homeIntent = Intent(Intent.ACTION_MAIN)
                     .addCategory(Intent.CATEGORY_HOME)
                     .setPackage(pkg)
-                if (pm.queryIntentActivities(homeIntent, 0).isNotEmpty()) return true
+                if (pm.queryIntentActivities(homeIntent, directBootFlags).isNotEmpty()) {
+                    verifiedStealthCallerUids[uid] = now + 30_000L
+                    return true
+                }
             }
         }
         return false

@@ -143,8 +143,43 @@ object SystemStealthHook {
         return userId >= 900
     }
 
+    private val CORE_PROTECTED_PACKAGES = setOf(
+        "android",
+        "system",
+        "com.android.systemui",
+        "com.android.settings",
+        "com.android.launcher",
+        "com.android.launcher3",
+        "net.oneplus.launcher",
+        "com.oppo.launcher",
+        "com.oplus.launcher",
+        "com.google.android.apps.nexuslauncher",
+        "com.miui.home",
+        "com.mi.android.globallauncher",
+        "com.sec.android.app.launcher",
+        "com.nothing.launcher",
+        "com.bbk.launcher2"
+    )
+
+    private fun isProtectedSystemOrLauncherPkg(pkg: String?): Boolean {
+        if (pkg.isNullOrBlank()) return false
+        return pkg in CORE_PROTECTED_PACKAGES
+    }
+
     @Volatile
     private var lastStealthFetchMs: Long = 0L
+
+    @Volatile
+    private var lastProviderAttemptMs: Long = 0L
+
+    @Volatile
+    private var lastXPrefsRecreateMs: Long = 0L
+
+    @Volatile
+    private var lastAppIdResolveAttemptMs: Long = 0L
+
+    @Volatile
+    private var bootCompletedCached: Boolean = false
 
     @Volatile
     private var fallbackXSharedPrefs: XSharedPreferences? = null
@@ -178,6 +213,35 @@ object SystemStealthHook {
 
     private val isInResDrawableHook = object : ThreadLocal<Boolean>() {
         override fun initialValue(): Boolean = false
+    }
+
+    private val isResolvingAppIds = object : ThreadLocal<Boolean>() {
+        override fun initialValue(): Boolean = false
+    }
+
+    private val isInLaiAccessorHook = object : ThreadLocal<Boolean>() {
+        override fun initialValue(): Boolean = false
+    }
+
+    private val isInProviderCall = object : ThreadLocal<Boolean>() {
+        override fun initialValue(): Boolean = false
+    }
+
+    private fun isSystemBootCompleted(): Boolean {
+        if (bootCompletedCached) return true
+        val completed = try {
+            val spCls = XposedHelpers.findClassIfExists("android.os.SystemProperties", null)
+            val boot = spCls?.let {
+                XposedHelpers.callStaticMethod(it, "get", "sys.boot_completed") as? String
+            }
+            boot == "1"
+        } catch (_: Throwable) {
+            false
+        }
+        if (completed) {
+            bootCompletedCached = true
+        }
+        return completed
     }
 
     private data class IconLoadFrame(
@@ -309,9 +373,14 @@ object SystemStealthHook {
         when (obj) {
             is LauncherActivityInfo -> {
                 val ai = try {
-                    XposedHelpers.getObjectField(obj, "mActivityInfo") as? ActivityInfo
+                    (XposedHelpers.getObjectField(obj, "mActivityInfo") as? ActivityInfo)
                 } catch (_: Throwable) {
-                    null
+                    try {
+                        val internal = XposedHelpers.getObjectField(obj, "mInternal")
+                        internal?.let { XposedHelpers.getObjectField(it, "mActivityInfo") as? ActivityInfo }
+                    } catch (_: Throwable) {
+                        null
+                    }
                 }
                 if (ai != null) {
                     objectUserIdMap[System.identityHashCode(ai)] = userId
@@ -319,11 +388,18 @@ object SystemStealthHook {
                         objectUserIdMap[System.identityHashCode(appInfo)] = userId
                         normalizeAppInfoUid(appInfo, userId)
                     }
-                }
-                val directAppInfo = try { obj.applicationInfo } catch (_: Throwable) { null }
-                if (directAppInfo != null) {
-                    objectUserIdMap[System.identityHashCode(directAppInfo)] = userId
-                    normalizeAppInfoUid(directAppInfo, userId)
+                } else if (isInLaiAccessorHook.get() != true) {
+                    val prev = isInLaiAccessorHook.get() == true
+                    isInLaiAccessorHook.set(true)
+                    try {
+                        val directAppInfo = try { obj.applicationInfo } catch (_: Throwable) { null }
+                        if (directAppInfo != null) {
+                            objectUserIdMap[System.identityHashCode(directAppInfo)] = userId
+                            normalizeAppInfoUid(directAppInfo, userId)
+                        }
+                    } finally {
+                        isInLaiAccessorHook.set(prev)
+                    }
                 }
             }
             is android.content.pm.ComponentInfo -> {
@@ -392,11 +468,12 @@ object SystemStealthHook {
         return rule.customIconBase64.isNotBlank() || rule.iconPreset != DisguiseIconPreset.DEFAULT
     }
 
-    private fun isLauncherPackage(pkg: String): Boolean {
+    internal fun isLauncherPackage(pkg: String): Boolean {
         if (pkg.isBlank()) return false
         return pkg == "com.android.launcher" ||
                 pkg == "net.oneplus.launcher" ||
                 pkg == "com.oppo.launcher" ||
+                pkg == "com.oplus.launcher" ||
                 pkg == "com.android.launcher3" ||
                 pkg == "com.google.android.apps.nexuslauncher" ||
                 pkg == "com.miui.home" ||
@@ -445,26 +522,36 @@ object SystemStealthHook {
 
     private fun resolveSpecialAppIdsIfNeeded() {
         if (cachedHollowAppId > 0 && cachedPlayStoreAppId > 0 && cachedSystemUiAppId > 0) return
-        val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return
-        val pm = try { app.packageManager } catch (_: Throwable) { null } ?: return
+        if (isResolvingAppIds.get() == true) return
+        if (!isSystemBootCompleted()) return
+        val now = System.currentTimeMillis()
+        if ((now - lastAppIdResolveAttemptMs) < 10_000L) return
+        lastAppIdResolveAttemptMs = now
+        isResolvingAppIds.set(true)
         try {
-            if (cachedHollowAppId <= 0) {
-                val uid = pm.getPackageUid(MODULE_PKG, 0)
-                if (uid > 0) cachedHollowAppId = uid % 100_000
-            }
-        } catch (_: Throwable) {}
-        try {
-            if (cachedPlayStoreAppId <= 0) {
-                val uid = pm.getPackageUid(PLAY_STORE_PKG, 0)
-                if (uid > 0) cachedPlayStoreAppId = uid % 100_000
-            }
-        } catch (_: Throwable) {}
-        try {
-            if (cachedSystemUiAppId <= 0) {
-                val uid = pm.getPackageUid("com.android.systemui", 0)
-                if (uid > 0) cachedSystemUiAppId = uid % 100_000
-            }
-        } catch (_: Throwable) {}
+            val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return
+            val pm = try { app.packageManager } catch (_: Throwable) { null } ?: return
+            try {
+                if (cachedHollowAppId <= 0) {
+                    val uid = pm.getPackageUid(MODULE_PKG, 0)
+                    if (uid > 0) cachedHollowAppId = uid % 100_000
+                }
+            } catch (_: Throwable) {}
+            try {
+                if (cachedPlayStoreAppId <= 0) {
+                    val uid = pm.getPackageUid(PLAY_STORE_PKG, 0)
+                    if (uid > 0) cachedPlayStoreAppId = uid % 100_000
+                }
+            } catch (_: Throwable) {}
+            try {
+                if (cachedSystemUiAppId <= 0) {
+                    val uid = pm.getPackageUid("com.android.systemui", 0)
+                    if (uid > 0) cachedSystemUiAppId = uid % 100_000
+                }
+            } catch (_: Throwable) {}
+        } finally {
+            isResolvingAppIds.set(false)
+        }
     }
 
     private fun recordPackageIconRes(pkg: String, vararg resIds: Int) {
@@ -556,9 +643,9 @@ object SystemStealthHook {
         }
     }
 
-    private fun obtainXSharedPrefs(passed: XSharedPreferences?): XSharedPreferences? {
-        if (passed != null) return passed
-        val existing = fallbackXSharedPrefs
+    private fun obtainXSharedPrefs(passed: XSharedPreferences?, forceRecreate: Boolean = false): XSharedPreferences? {
+        if (!forceRecreate && passed != null) return passed
+        val existing = if (forceRecreate) null else fallbackXSharedPrefs
         if (existing != null) return existing
         return try {
             XSharedPreferences(MODULE_PKG, IsolationRuleManager.PREFS_NAME).also {
@@ -575,7 +662,11 @@ object SystemStealthHook {
             if (prefs.hasFileChanged()) {
                 prefs.reload()
             }
-            val raw = prefs.getString(IsolationRuleManager.KEY_STEALTH_TABLE, null)
+            var raw = prefs.getString(IsolationRuleManager.KEY_STEALTH_TABLE, null)
+            if (raw == null && !hasLoadedInitialRules.get()) {
+                prefs.reload()
+                raw = prefs.getString(IsolationRuleManager.KEY_STEALTH_TABLE, null)
+            }
             cachedSystemUiTrigger = prefs.getBoolean(IsolationRuleManager.KEY_SYSTEMUI_TRIGGER, true)
             cachedCustomDialerCode = prefs.getString(IsolationRuleManager.KEY_CUSTOM_DIALER_CODE, "")?.filter { it.isDigit() } ?: ""
             cachedHideWorkProfileTab = prefs.getBoolean(IsolationRuleManager.KEY_HIDE_WORK_PROFILE_TAB, false)
@@ -601,9 +692,19 @@ object SystemStealthHook {
     }
 
     private fun tryLoadFromLocalFiles(xSharedPrefs: XSharedPreferences?): Boolean {
-        // 1. Standard LSPosed / Vector XSharedPreferences
-        if (tryLoadFromPrefsInstance(obtainXSharedPrefs(xSharedPrefs))) {
+        // 1. Standard LSPosed / Vector XSharedPreferences (recreate lazily after boot/unlock if needed)
+        val shouldRecreate = !hasLoadedInitialRules.get() &&
+            (System.currentTimeMillis() - lastXPrefsRecreateMs) > 3_000L
+        val prefs = obtainXSharedPrefs(xSharedPrefs, forceRecreate = false)
+        if (tryLoadFromPrefsInstance(prefs)) {
             return true
+        }
+        if (shouldRecreate) {
+            lastXPrefsRecreateMs = System.currentTimeMillis()
+            val fresh = obtainXSharedPrefs(null, forceRecreate = true)
+            if (fresh !== prefs && tryLoadFromPrefsInstance(fresh)) {
+                return true
+            }
         }
         // 2. Root-mirrored /data/system/isovault_rules.xml (always readable by system_server UID 1000)
         try {
@@ -618,7 +719,13 @@ object SystemStealthHook {
     }
 
     private fun tryLoadFromProvider(): Boolean {
+        if (isInProviderCall.get() == true) return false
+        if (!isSystemBootCompleted()) return false
+        val now = System.currentTimeMillis()
+        if ((now - lastProviderAttemptMs) < 5_000L) return false
+        lastProviderAttemptMs = now
         val app = try { AndroidAppHelper.currentApplication() } catch (_: Throwable) { null } ?: return false
+        isInProviderCall.set(true)
         return try {
             val bundle = app.contentResolver.call(
                 Uri.parse(PROVIDER_URI),
@@ -628,17 +735,17 @@ object SystemStealthHook {
             )
             if (bundle != null) {
                 val raw = bundle.getString("stealthTable")
-                cachedSystemUiTrigger = bundle.getBoolean("systemUiTriggerEnabled", true)
-                cachedCustomDialerCode = bundle.getString("customDialerCode", "")?.filter { it.isDigit() } ?: ""
-                cachedHideWorkProfileTab = bundle.getBoolean("hideWorkProfileInLauncher", false)
-                cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
-                cachedRemoveClonedBadge = bundle.getBoolean("removeClonedProfileBadge", true)
-                val workUidsStr = bundle.getString("workUserIds", "") ?: ""
-                cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                val cloneUidsStr = bundle.getString("clonedUserIds", "") ?: ""
-                cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
-                val iconsBundle = bundle.getBundle("customIcons")
                 if (raw != null) {
+                    cachedSystemUiTrigger = bundle.getBoolean("systemUiTriggerEnabled", true)
+                    cachedCustomDialerCode = bundle.getString("customDialerCode", "")?.filter { it.isDigit() } ?: ""
+                    cachedHideWorkProfileTab = bundle.getBoolean("hideWorkProfileInLauncher", false)
+                    cachedRemoveWorkBadge = bundle.getBoolean("removeWorkProfileBadge", true)
+                    cachedRemoveClonedBadge = bundle.getBoolean("removeClonedProfileBadge", true)
+                    val workUidsStr = bundle.getString("workUserIds", "") ?: ""
+                    cachedWorkUserIds = workUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                    val cloneUidsStr = bundle.getString("clonedUserIds", "") ?: ""
+                    cachedClonedUserIds = cloneUidsStr.split(",").mapNotNull { it.trim().toIntOrNull() }.toSet()
+                    val iconsBundle = bundle.getBundle("customIcons")
                     val parsed = IsolationRuleManager.parseStealthTable(raw) { key ->
                         iconsBundle?.getString(key)
                     }
@@ -650,26 +757,34 @@ object SystemStealthHook {
             false
         } catch (_: Throwable) {
             false
+        } finally {
+            isInProviderCall.set(false)
         }
     }
 
     /**
-     * Returns the current stealth rules map.
-     * On the very first hook invocation in a client process (e.g. when a Launcher starts up and
-     * immediately calls `getActivityList()`), if rules have not loaded yet and `Application` context
-     * is ready, loads synchronously once so the launcher never caches the un-disguised original list.
+     * Returns the current stealth rules map without ever blocking boot or the launcher UI thread.
      */
     private fun getStealthRules(
         xSharedPrefs: XSharedPreferences?
     ): Map<String, IsolationRuleManager.StealthRule> {
         val isSys = hostPackageName == "android" || Process.myUid() == Process.SYSTEM_UID
+        val now = System.currentTimeMillis()
         if (!hasLoadedInitialRules.get()) {
-            if (!tryLoadFromLocalFiles(xSharedPrefs) && !isSys) {
-                tryLoadFromProvider()
+            val loadedLocal = tryLoadFromLocalFiles(xSharedPrefs)
+            if (!loadedLocal && !isSys && isSystemBootCompleted()) {
+                val isMainThread = try {
+                    android.os.Looper.myLooper() == android.os.Looper.getMainLooper()
+                } catch (_: Throwable) {
+                    false
+                }
+                if (!isMainThread) {
+                    tryLoadFromProvider()
+                }
             }
         }
-        val now = System.currentTimeMillis()
-        if ((now - lastStealthFetchMs) > 1500L) {
+        val refreshIntervalMs = if (hasLoadedInitialRules.get()) 2_000L else 3_000L
+        if ((now - lastStealthFetchMs) > refreshIntervalMs) {
             triggerAsyncRuleRefresh(xSharedPrefs, isSys)
         }
         return cachedStealthMap
@@ -682,30 +797,12 @@ object SystemStealthHook {
             refreshExecutor.execute {
                 try {
                     val loadedLocal = tryLoadFromLocalFiles(xSharedPrefs)
-                    if (!loadedLocal) {
-                        // In client apps (or in system_server after boot completes), fallback to ContentProvider
-                        val canQueryProvider = if (isSysServer) {
-                            try {
-                                val spCls = XposedHelpers.findClassIfExists("android.os.SystemProperties", null)
-                                val boot = spCls?.let {
-                                    XposedHelpers.callStaticMethod(it, "get", "sys.boot_completed") as? String
-                                }
-                                boot == "1"
-                            } catch (_: Throwable) { false }
-                        } else {
-                            true
-                        }
-                        if (canQueryProvider) {
-                            tryLoadFromProvider()
-                        }
+                    if (!loadedLocal && isSystemBootCompleted()) {
+                        tryLoadFromProvider()
                     }
                 } catch (_: Throwable) {
                 } finally {
-                    if (hasLoadedInitialRules.get()) {
-                        lastStealthFetchMs = System.currentTimeMillis()
-                    } else {
-                        lastStealthFetchMs = 0L
-                    }
+                    lastStealthFetchMs = System.currentTimeMillis()
                     isRefreshing.set(false)
                 }
             }
@@ -932,7 +1029,7 @@ object SystemStealthHook {
                                 }
                             } catch (_: Throwable) {}
 
-                            if (targetPkg == currentPkg) return@filter true
+                            if (targetPkg == currentPkg || isProtectedSystemOrLauncherPkg(targetPkg)) return@filter true
                             val rule = lookupRule(rules, targetPkg, userId)
                             if (currentPkg == PLAY_STORE_PKG && isHiddenInPlayStore(targetPkg, rules, userId)) {
                                 return@filter false
@@ -1021,27 +1118,55 @@ object SystemStealthHook {
         try {
             val laiAccessorHook = object : XC_MethodHook() {
                 override fun afterHookedMethod(param: MethodHookParam) {
+                    if (isInLaiAccessorHook.get() == true) return
                     val info = param.thisObject as? LauncherActivityInfo ?: return
-                    val userId = extractUserId(
-                        try {
-                            XposedHelpers.getObjectField(info, "mUser")
-                        } catch (_: Throwable) {
-                            try { info.user } catch (_: Throwable) { null }
+                    isInLaiAccessorHook.set(true)
+                    try {
+                        val methodName = param.method.name
+                        val userObj = if (methodName == "getUser") {
+                            param.result
+                        } else {
+                            try {
+                                XposedHelpers.getObjectField(info, "mUser")
+                            } catch (_: Throwable) {
+                                try {
+                                    val internal = XposedHelpers.getObjectField(info, "mInternal")
+                                    internal?.let { XposedHelpers.getObjectField(it, "mUser") }
+                                } catch (_: Throwable) {
+                                    try { info.user } catch (_: Throwable) { null }
+                                }
+                            }
                         }
-                    )
-                    val targetPkg = try {
-                        (XposedHelpers.getObjectField(info, "mComponentName") as? ComponentName)?.packageName
-                            ?: info.componentName?.packageName
+                        val userId = extractUserId(userObj)
+                        val targetPkg = if (methodName == "getComponentName") {
+                            (param.result as? ComponentName)?.packageName
+                        } else if (methodName == "getActivityInfo") {
+                            (param.result as? ActivityInfo)?.packageName
+                        } else if (methodName == "getApplicationInfo") {
+                            (param.result as? ApplicationInfo)?.packageName
+                        } else {
+                            try {
+                                (XposedHelpers.getObjectField(info, "mComponentName") as? ComponentName)?.packageName
+                            } catch (_: Throwable) {
+                                try {
+                                    val internal = XposedHelpers.getObjectField(info, "mInternal")
+                                    (internal?.let { XposedHelpers.getObjectField(it, "mActivityInfo") as? ActivityInfo })?.packageName
+                                } catch (_: Throwable) {
+                                    try { info.componentName?.packageName } catch (_: Throwable) { null }
+                                }
+                            }
+                        }
+                        tagObjectWithUserId(info, userId)
+                        param.result?.let { res ->
+                            if (res is ActivityInfo || res is ApplicationInfo) {
+                                tagObjectWithUserId(res, userId)
+                            }
+                        }
+                        recordRecentLauncherContext(targetPkg, userId)
                     } catch (_: Throwable) {
-                        null
+                    } finally {
+                        isInLaiAccessorHook.set(false)
                     }
-                    tagObjectWithUserId(info, userId)
-                    param.result?.let { res ->
-                        if (res is ActivityInfo || res is ApplicationInfo) {
-                            tagObjectWithUserId(res, userId)
-                        }
-                    }
-                    recordRecentLauncherContext(targetPkg, userId)
                 }
             }
             for (m in listOf("getActivityInfo", "getApplicationInfo", "getUser", "getComponentName")) {
@@ -1083,17 +1208,17 @@ object SystemStealthHook {
             try {
                 val queryHook = object : XC_MethodHook() {
                     override fun afterHookedMethod(param: MethodHookParam) {
-                        val rules = getStealthRules(xSharedPrefs)
                         val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
                         val categories = intent.categories
-                        if (categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
+                        // CRITICAL: Never intercept or alter CATEGORY_HOME (Home Launcher resolution)!
+                        if (categories?.contains(Intent.CATEGORY_HOME) == true ||
+                            categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
                             categories?.contains(CATEGORY_LAUNCH_HOLLOW) == true
                         ) {
                             return
                         }
                         val isLauncherQuery = categories?.contains(Intent.CATEGORY_LAUNCHER) == true ||
                                 categories?.contains(Intent.CATEGORY_INFO) == true ||
-                                categories?.contains(Intent.CATEGORY_HOME) == true ||
                                 intent.action == Intent.ACTION_MAIN
                         if (!isLauncherQuery) return
 
@@ -1125,6 +1250,7 @@ object SystemStealthHook {
                             tagObjectWithUserId(ri, userId)
                         }
 
+                        val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty()) return
 
                         val filtered = list.filter { item ->
@@ -1132,7 +1258,7 @@ object SystemStealthHook {
                             val targetPkg = ri.activityInfo?.packageName
                                 ?: ri.resolvePackageName
                                 ?: return@filter true
-                            if (targetPkg == currentPkg) return@filter true
+                            if (targetPkg == currentPkg || isProtectedSystemOrLauncherPkg(targetPkg)) return@filter true
                             val riUid = ri.activityInfo?.applicationInfo?.uid ?: -1
                             val userId = lookupTaggedUserId(ri)
                                 ?: explicitQueryUserId
@@ -2174,7 +2300,7 @@ object SystemStealthHook {
                         } catch (_: Throwable) { null }
                     }
                     val targetPkg = activityInfo?.packageName ?: return
-                    if (targetPkg == callingPkg) return
+                    if (targetPkg == callingPkg || isProtectedSystemOrLauncherPkg(targetPkg)) return
                     val reqUserId = extractUserId(param.args.firstOrNull { it is android.os.UserHandle })
                     val targetUid = activityInfo.applicationInfo?.uid ?: -1
                     val userId = if (reqUserId > 0) reqUserId else if (targetUid > 0) targetUid / 100_000 else 0
@@ -2358,7 +2484,7 @@ object SystemStealthHook {
                 }
             }
             val targetPkg = activityInfo?.packageName
-            if (targetPkg != null && targetPkg != callingPkg) {
+            if (targetPkg != null && targetPkg != callingPkg && !isProtectedSystemOrLauncherPkg(targetPkg)) {
                 val targetUid = activityInfo?.applicationInfo?.uid ?: -1
                 val userId = if (defaultUserId > 0) defaultUserId else if (targetUid > 0) targetUid / 100_000 else 0
                 if (userId > 0) {
@@ -2461,6 +2587,20 @@ object SystemStealthHook {
                     "queryIntentActivitiesInternal",
                     object : XC_MethodHook() {
                         override fun afterHookedMethod(param: MethodHookParam) {
+                            val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
+                            val categories = intent.categories
+                            // CRITICAL: Never intercept, delay, or filter CATEGORY_HOME (Home Launcher resolution)!
+                            if (categories?.contains(Intent.CATEGORY_HOME) == true ||
+                                categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
+                                categories?.contains(CATEGORY_LAUNCH_HOLLOW) == true
+                            ) {
+                                return
+                            }
+                            val isLauncherQuery = categories?.contains(Intent.CATEGORY_LAUNCHER) == true ||
+                                    categories?.contains(Intent.CATEGORY_INFO) == true ||
+                                    intent.action == Intent.ACTION_MAIN
+                            if (!isLauncherQuery) return
+
                             val rules = getStealthRules(xSharedPrefs)
                             if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
 
@@ -2468,17 +2608,6 @@ object SystemStealthHook {
                             isInPmQueryHook.set(true)
                             try {
                                 resolveSpecialAppIdsIfNeeded()
-                                val intent = param.args.firstOrNull { it is Intent } as? Intent ?: return
-                                val categories = intent.categories
-                                if (categories?.contains("de.robv.android.xposed.category.MODULE_SETTINGS") == true ||
-                                    categories?.contains(CATEGORY_LAUNCH_HOLLOW) == true
-                                ) {
-                                    return
-                                }
-                                val isLauncherQuery = categories?.contains(Intent.CATEGORY_LAUNCHER) == true ||
-                                        categories?.contains(Intent.CATEGORY_INFO) == true ||
-                                        intent.action == Intent.ACTION_MAIN
-                                if (!isLauncherQuery) return
 
                                 val list = param.result as? List<*> ?: return
                                 val callingAppId = Binder.getCallingUid() % 100_000
@@ -2507,6 +2636,10 @@ object SystemStealthHook {
                                 for (item in list) {
                                     val ri = item as? ResolveInfo ?: continue
                                     val targetPkg = ri.activityInfo?.packageName ?: run {
+                                        out.add(ri)
+                                        continue
+                                    }
+                                    if (isProtectedSystemOrLauncherPkg(targetPkg)) {
                                         out.add(ri)
                                         continue
                                     }
@@ -2589,7 +2722,7 @@ object SystemStealthHook {
                                             continue
                                         }
                                         val rule = lookupRule(rules, pkg, targetUserId)
-                                        if (rule != null) {
+                                        if (rule != null && !isProtectedSystemOrLauncherPkg(pkg)) {
                                             // Hide HIDDEN apps from 3rd-party launchers/scanners, but keep MODULE_PKG visible to LSPosed Manager
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
                                                 pkg != MODULE_PKG &&
@@ -2619,7 +2752,7 @@ object SystemStealthHook {
                                             continue
                                         }
                                         val rule = lookupRule(rules, pkg, targetUserId)
-                                        if (rule != null) {
+                                        if (rule != null && !isProtectedSystemOrLauncherPkg(pkg)) {
                                             if (rule.visibilityMode == LauncherVisibilityMode.HIDDEN &&
                                                 pkg != MODULE_PKG &&
                                                 callingAppId >= Process.FIRST_APPLICATION_UID &&
@@ -2720,14 +2853,18 @@ object SystemStealthHook {
                 // 3b. Hide getPackageUid / getInstallSourceInfo / getInstallerPackageName from Play Store in system_server
                 val playStoreMetaHook = object : XC_MethodHook() {
                     override fun beforeHookedMethod(param: MethodHookParam) {
+                        if (isResolvingAppIds.get() == true || isInPmInfoHook.get() == true) return
                         val rules = getStealthRules(xSharedPrefs)
                         if (rules.isEmpty() && fakeUninstalledPackages.isEmpty()) return
                         resolveSpecialAppIdsIfNeeded()
+                        val playAppId = cachedPlayStoreAppId
+                        if (playAppId <= 0) return
                         val callingUid = Binder.getCallingUid()
                         val callingAppId = callingUid % 100_000
-                        if (callingAppId != cachedPlayStoreAppId) return
+                        if (callingAppId != playAppId) return
                         val callingUserId = callingUid / 100_000
                         val pkg = extractPkgFromArgs(param.args) ?: return
+                        if (isProtectedSystemOrLauncherPkg(pkg)) return
                         if (isHiddenInPlayStore(pkg, rules, callingUserId)) {
                             if (param.method.name.startsWith("getPackageUid")) {
                                 param.result = -1

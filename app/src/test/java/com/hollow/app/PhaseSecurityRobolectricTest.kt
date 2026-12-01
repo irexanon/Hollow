@@ -110,6 +110,24 @@ class PhaseSecurityRobolectricTest {
             val stealthRes = provider.call(IsoVaultConfigProvider.METHOD_GET_STEALTH_TABLE, null, null)
             assertEquals("denied", stealthRes.getString("error"))
             assertFalse(stealthRes.containsKey("stealthTable"))
+
+            // Stock OEM system launcher (e.g. OnePlus/OxygenOS com.android.launcher) must succeed on fast path
+            val launcherUid = 10112
+            val launcherAppInfo = android.content.pm.ApplicationInfo().apply {
+                packageName = "com.android.launcher"
+                flags = android.content.pm.ApplicationInfo.FLAG_SYSTEM
+            }
+            val launcherPkgInfo = android.content.pm.PackageInfo().apply {
+                packageName = "com.android.launcher"
+                applicationInfo = launcherAppInfo
+            }
+            shadowOf(ctx.packageManager).installPackage(launcherPkgInfo)
+            shadowOf(ctx.packageManager).setPackagesForUid(launcherUid, "com.android.launcher")
+            ShadowBinder.setCallingUid(launcherUid)
+
+            val launcherRes = provider.call(IsoVaultConfigProvider.METHOD_GET_STEALTH_TABLE, null, null)
+            assertFalse(launcherRes.containsKey("error"))
+            assertTrue(launcherRes.containsKey("stealthTable"))
         } finally {
             ShadowBinder.setCallingUid(Process.myUid())
         }
