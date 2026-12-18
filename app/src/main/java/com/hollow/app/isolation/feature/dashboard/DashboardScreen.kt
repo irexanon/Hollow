@@ -60,6 +60,7 @@ import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontFamily
@@ -68,6 +69,8 @@ import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
 import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
+import androidx.compose.animation.core.tween
 import androidx.compose.animation.fadeIn
 import androidx.compose.animation.fadeOut
 import androidx.compose.animation.scaleIn
@@ -106,6 +109,7 @@ fun DashboardScreen(
     onNavigateToVpnProxy: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     val isLsposedActive by viewModel.isLsposedActive.collectAsState()
     val isRootActive by viewModel.isRootActive.collectAsState()
     val isCheckingDiagnostics by viewModel.isCheckingDiagnostics.collectAsState()
@@ -151,6 +155,7 @@ fun DashboardScreen(
     }
 
     LazyColumn(
+        contentPadding = PaddingValues(top = 4.dp, bottom = 24.dp),
         modifier = Modifier
             .fillMaxSize()
             .padding(horizontal = 16.dp)
@@ -158,7 +163,6 @@ fun DashboardScreen(
         verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "lsposed_banner") {
-            Spacer(modifier = Modifier.height(2.dp))
             LsposedStatusBanner(
                 isLsposedActive = isLsposedActive,
                 isRootActive = isRootActive,
@@ -249,7 +253,9 @@ fun DashboardScreen(
                     },
                     badgeText = if (isVpnOn) "ON" else "OFF",
                     badgeAccentColor = if (isVpnOn) StatusActiveGreen else null,
-                    badgeContainerColor = if (isVpnOn) StatusActiveContainer else null,
+                    badgeContainerColor = if (isVpnOn) {
+                        if (isDark) StatusActiveContainer else StatusActiveGreen.copy(alpha = 0.14f)
+                    } else null,
                     icon = Icons.Default.Public,
                     onClick = onNavigateToVpnProxy,
                     testTag = "dashboard_vpn_card",
@@ -349,10 +355,6 @@ fun DashboardScreen(
                 }
             }
         }
-
-        item(key = "bottom_spacer") {
-            Spacer(modifier = Modifier.height(20.dp))
-        }
     }
 
     if (showDiagnosticsSheet) {
@@ -388,6 +390,7 @@ private fun LsposedDiagnosticsBottomSheet(
     onDismiss: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     val isFullyActive = isLsposedActive && isRootActive
     val isPartialActive = isLsposedActive || isRootActive
 
@@ -402,16 +405,16 @@ private fun LsposedDiagnosticsBottomSheet(
         else -> StatusErrorRed
     }
     val headerIconBg = when {
-        isFullyActive -> StatusActiveContainer
-        isPartialActive -> StatusWarningContainer
-        else -> StatusErrorContainer
+        isFullyActive -> if (isDark) StatusActiveContainer else StatusActiveGreen.copy(alpha = 0.14f)
+        isPartialActive -> if (isDark) StatusWarningContainer else StatusWarningAmber.copy(alpha = 0.14f)
+        else -> if (isDark) StatusErrorContainer else StatusErrorRed.copy(alpha = 0.14f)
     }
 
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = scheme.surface,
-        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp)
     ) {
         Column(
             modifier = Modifier
@@ -634,6 +637,22 @@ private fun BentoModuleTile(
     badgeContainerColor: Color? = null
 ) {
     val scheme = MaterialTheme.colorScheme
+    val animatedBadgeContainer by animateColorAsState(
+        targetValue = badgeContainerColor ?: scheme.surfaceContainerHigh,
+        animationSpec = tween(240),
+        label = "tile_badge_bg_$testTag"
+    )
+    val animatedBadgeContent by animateColorAsState(
+        targetValue = badgeAccentColor ?: scheme.onSurfaceVariant,
+        animationSpec = tween(240),
+        label = "tile_badge_fg_$testTag"
+    )
+    val animatedIconTint by animateColorAsState(
+        targetValue = badgeAccentColor ?: scheme.onSurface,
+        animationSpec = tween(240),
+        label = "tile_icon_tint_$testTag"
+    )
+
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
         shape = RoundedCornerShape(16.dp),
@@ -665,13 +684,13 @@ private fun BentoModuleTile(
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
-                        tint = badgeAccentColor ?: scheme.onSurface,
+                        tint = animatedIconTint,
                         modifier = Modifier.size(18.dp)
                     )
                 }
 
                 Surface(
-                    color = badgeContainerColor ?: scheme.surfaceContainerHigh,
+                    color = animatedBadgeContainer,
                     shape = RoundedCornerShape(50)
                 ) {
                     Row(
@@ -688,7 +707,7 @@ private fun BentoModuleTile(
                             Text(
                                 text = value,
                                 style = MaterialTheme.typography.labelSmall,
-                                color = badgeAccentColor ?: scheme.onSurfaceVariant,
+                                color = animatedBadgeContent,
                                 maxLines = 1,
                                 overflow = TextOverflow.Clip
                             )
@@ -697,7 +716,7 @@ private fun BentoModuleTile(
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
-                            tint = badgeAccentColor ?: scheme.onSurfaceVariant,
+                            tint = animatedBadgeContent,
                             modifier = Modifier.size(12.dp)
                         )
                     }

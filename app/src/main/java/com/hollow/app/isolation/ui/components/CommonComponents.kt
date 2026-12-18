@@ -2,12 +2,18 @@ package com.hollow.app.isolation.ui.components
 
 import android.graphics.drawable.Drawable
 import android.util.LruCache
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.LinearEasing
 import androidx.compose.animation.core.RepeatMode
 import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Canvas
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -43,12 +49,15 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
+import androidx.compose.material3.FilledTonalIconButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.IconButtonDefaults
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.ui.graphics.luminance
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.DisposableEffect
 import androidx.compose.runtime.getValue
@@ -123,28 +132,21 @@ fun HollowScreenHeader(
             modifier = Modifier.weight(1f)
         ) {
             if (onBack != null) {
-                Box(
-                    contentAlignment = Alignment.Center,
+                FilledTonalIconButton(
+                    onClick = onBack,
+                    colors = IconButtonDefaults.filledTonalIconButtonColors(
+                        containerColor = scheme.surfaceContainer,
+                        contentColor = scheme.onSurface
+                    ),
                     modifier = Modifier
-                        .size(48.dp)
-                        .clip(CircleShape)
-                        .clickable { onBack() }
+                        .m3eSpringPress(pressedScale = 0.92f)
                         .testTag(backTestTag)
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(36.dp)
-                            .clip(CircleShape)
-                            .background(scheme.surfaceContainer)
-                    ) {
-                        Icon(
-                            imageVector = Icons.AutoMirrored.Filled.ArrowBack,
-                            contentDescription = "Back",
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(18.dp)
-                        )
-                    }
+                    Icon(
+                        imageVector = Icons.AutoMirrored.Filled.ArrowBack,
+                        contentDescription = "Back",
+                        modifier = Modifier.size(19.dp)
+                    )
                 }
                 Spacer(modifier = Modifier.width(6.dp))
             }
@@ -534,6 +536,7 @@ fun LsposedStatusBanner(
     }
 
     val scheme = MaterialTheme.colorScheme
+    val isDark = scheme.background.luminance() < 0.5f
     val cardBgColor = scheme.surface
 
     val (headline, subline) = when {
@@ -552,18 +555,28 @@ fun LsposedStatusBanner(
         isPartial -> "Partial"
         else -> "Inactive"
     }
-    val pillBgColor = when {
+    val targetPillBgColor = when {
         isChecking -> scheme.surfaceContainerHigh
-        isFullyActive -> StatusActiveContainer
-        isPartial -> StatusWarningContainer
-        else -> StatusErrorContainer
+        isFullyActive -> if (isDark) StatusActiveContainer else StatusActiveGreen.copy(alpha = 0.14f)
+        isPartial -> if (isDark) StatusWarningContainer else StatusWarningAmber.copy(alpha = 0.14f)
+        else -> if (isDark) StatusErrorContainer else StatusErrorRed.copy(alpha = 0.14f)
     }
-    val pillTextColor = when {
+    val targetPillTextColor = when {
         isChecking -> scheme.onSurfaceVariant
         isFullyActive -> StatusActiveGreen
         isPartial -> StatusWarningAmber
         else -> StatusErrorRed
     }
+    val pillBgColor by animateColorAsState(
+        targetValue = targetPillBgColor,
+        animationSpec = tween(240),
+        label = "banner_pill_bg"
+    )
+    val pillTextColor by animateColorAsState(
+        targetValue = targetPillTextColor,
+        animationSpec = tween(240),
+        label = "banner_pill_fg"
+    )
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBgColor),
@@ -660,32 +673,39 @@ fun LsposedStatusBanner(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
                 ) {
-                    Text(
-                        text = headline,
-                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
-                        color = scheme.onSurface,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
-                    Spacer(modifier = Modifier.height(2.dp))
-                    Text(
-                        text = subline,
-                        style = MaterialTheme.typography.bodySmall,
-                        color = scheme.onSurfaceVariant,
-                        maxLines = 1,
-                        overflow = TextOverflow.Ellipsis
-                    )
+                    AnimatedContent(
+                        targetState = headline to subline,
+                        transitionSpec = {
+                            fadeIn(tween(220)).togetherWith(fadeOut(tween(150)))
+                        },
+                        label = "banner_copy"
+                    ) { (head, sub) ->
+                        Column {
+                            Text(
+                                text = head,
+                                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                            Spacer(modifier = Modifier.height(2.dp))
+                            Text(
+                                text = sub,
+                                style = MaterialTheme.typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Ellipsis
+                            )
+                        }
+                    }
                     Spacer(modifier = Modifier.height(8.dp))
                     Surface(
                         color = pillBgColor,
-                        shape = RoundedCornerShape(50),
-                        modifier = Modifier
-                            .clip(RoundedCornerShape(50))
-                            .clickable { onToggle() }
+                        shape = RoundedCornerShape(50)
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
                         ) {
                             if (isChecking) {
                                 M3eLoadingIndicator(
@@ -700,12 +720,21 @@ fun LsposedStatusBanner(
                                         .background(pillTextColor)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(5.dp))
-                            Text(
-                                text = pillText,
-                                style = MaterialTheme.typography.labelMedium,
-                                color = pillTextColor
-                            )
+                            Spacer(modifier = Modifier.width(6.dp))
+                            AnimatedContent(
+                                targetState = pillText,
+                                transitionSpec = {
+                                    (fadeIn(tween(180)) + scaleIn(initialScale = 0.92f))
+                                        .togetherWith(fadeOut(tween(120)))
+                                },
+                                label = "banner_pill_text"
+                            ) { label ->
+                                Text(
+                                    text = label,
+                                    style = MaterialTheme.typography.labelMedium,
+                                    color = pillTextColor
+                                )
+                            }
                         }
                     }
                 }

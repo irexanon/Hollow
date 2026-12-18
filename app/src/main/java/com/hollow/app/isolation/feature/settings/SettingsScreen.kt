@@ -35,6 +35,8 @@ import androidx.compose.material.icons.filled.Refresh
 import androidx.compose.material.icons.filled.Settings
 import androidx.compose.material.icons.filled.Shield
 import androidx.compose.material.icons.filled.Tune
+import androidx.compose.animation.AnimatedVisibility
+import androidx.compose.material.icons.filled.Visibility
 import androidx.compose.material.icons.filled.VisibilityOff
 import androidx.compose.material3.AlertDialog
 import androidx.compose.material3.Button
@@ -44,8 +46,10 @@ import androidx.compose.material3.CardDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
+import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
+import androidx.compose.material3.OutlinedTextFieldDefaults
 import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
@@ -68,6 +72,8 @@ import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.input.KeyboardType
 import androidx.compose.ui.text.input.PasswordVisualTransformation
+import androidx.compose.ui.text.input.VisualTransformation
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
@@ -891,25 +897,41 @@ private fun DialerCodeSetupDialog(
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         containerColor = scheme.surface,
-        title = {
-            Column {
-                Text(
-                    text = if (hasExisting) "Custom Dialer Code" else "Set Dialer Code",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = scheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Choose your own numeric code (3–12 digits). Dial *#*#CODE#*#* in the Phone app to open Hollow when hidden.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.PhoneAndroid,
+                        contentDescription = null,
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
         },
+        title = {
+            Text(
+                text = if (hasExisting) "Custom Dialer Code" else "Set Dialer Code",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+                textAlign = TextAlign.Center
+            )
+        },
         text = {
-            Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+            Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Text(
+                    text = "Choose a 3–12 digit code. Dial *#*#CODE#*#* in the Phone app to open HollowX when hidden.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
                 OutlinedTextField(
                     value = codeInput,
                     onValueChange = { raw ->
@@ -933,23 +955,27 @@ private fun DialerCodeSetupDialog(
                         )
                     },
                     singleLine = true,
+                    isError = errorMsg != null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Number),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = scheme.primary,
+                        unfocusedBorderColor = scheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_custom_dialer_code")
                 )
 
-                if (errorMsg != null) {
+                AnimatedVisibility(visible = errorMsg != null) {
                     Text(
-                        text = errorMsg!!,
+                        text = errorMsg.orEmpty(),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.error
                     )
                 }
 
                 if (hasExisting) {
-                    Spacer(modifier = Modifier.height(2.dp))
                     FilledTonalButton(
                         onClick = onClearCode,
                         shape = RoundedCornerShape(50),
@@ -1005,29 +1031,52 @@ private fun PinSetupDialog(
     var oldPinInput by remember { mutableStateOf("") }
     var newPinInput by remember { mutableStateOf("") }
     var confirmPinInput by remember { mutableStateOf("") }
+    var showPasswords by remember { mutableStateOf(false) }
     var errorMsg by remember { mutableStateOf<String?>(null) }
+
+    val visualTransform = if (showPasswords) {
+        VisualTransformation.None
+    } else {
+        PasswordVisualTransformation()
+    }
 
     AlertDialog(
         onDismissRequest = onDismiss,
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(28.dp),
         containerColor = scheme.surface,
-        title = {
-            Column {
-                Text(
-                    text = if (isPinCurrentlyEnabled) "Manage Password / PIN" else "Set Password / PIN",
-                    style = MaterialTheme.typography.titleLarge,
-                    color = scheme.onSurface
-                )
-                Spacer(modifier = Modifier.height(4.dp))
-                Text(
-                    text = "Require a 4–12 character PIN or password every time Hollow opens.",
-                    style = MaterialTheme.typography.bodySmall,
-                    color = scheme.onSurfaceVariant
-                )
+        icon = {
+            Surface(
+                shape = RoundedCornerShape(14.dp),
+                color = scheme.surfaceContainerHigh,
+                modifier = Modifier.size(44.dp)
+            ) {
+                Box(contentAlignment = Alignment.Center) {
+                    Icon(
+                        imageVector = Icons.Default.Lock,
+                        contentDescription = null,
+                        tint = scheme.onSurface,
+                        modifier = Modifier.size(22.dp)
+                    )
+                }
             }
+        },
+        title = {
+            Text(
+                text = if (isPinCurrentlyEnabled) "Manage App Lock" else "Set App Lock",
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface,
+                textAlign = TextAlign.Center
+            )
         },
         text = {
             Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Text(
+                    text = "Require a 4–12 character PIN or password every time HollowX opens.",
+                    style = MaterialTheme.typography.bodySmall,
+                    color = scheme.onSurfaceVariant,
+                    textAlign = TextAlign.Center
+                )
+
                 if (isPinCurrentlyEnabled) {
                     OutlinedTextField(
                         value = oldPinInput,
@@ -1037,9 +1086,21 @@ private fun PinSetupDialog(
                         },
                         label = { Text("Current PIN / Password", style = MaterialTheme.typography.bodyMedium) },
                         singleLine = true,
-                        visualTransformation = PasswordVisualTransformation(),
+                        visualTransformation = visualTransform,
+                        trailingIcon = {
+                            IconButton(onClick = { showPasswords = !showPasswords }) {
+                                Icon(
+                                    imageVector = if (showPasswords) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showPasswords) "Hide PIN" else "Show PIN"
+                                )
+                            }
+                        },
                         keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                        shape = RoundedCornerShape(14.dp),
+                        shape = RoundedCornerShape(16.dp),
+                        colors = OutlinedTextFieldDefaults.colors(
+                            focusedBorderColor = scheme.primary,
+                            unfocusedBorderColor = scheme.outlineVariant
+                        ),
                         modifier = Modifier
                             .fillMaxWidth()
                             .testTag("input_current_pin")
@@ -1052,11 +1113,25 @@ private fun PinSetupDialog(
                         newPinInput = it
                         errorMsg = null
                     },
-                    label = { Text("New PIN / Password (min 4 chars)", style = MaterialTheme.typography.bodyMedium) },
+                    label = { Text("New PIN / Password (min 4)", style = MaterialTheme.typography.bodyMedium) },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = visualTransform,
+                    trailingIcon = if (!isPinCurrentlyEnabled) {
+                        {
+                            IconButton(onClick = { showPasswords = !showPasswords }) {
+                                Icon(
+                                    imageVector = if (showPasswords) Icons.Default.VisibilityOff else Icons.Default.Visibility,
+                                    contentDescription = if (showPasswords) "Hide PIN" else "Show PIN"
+                                )
+                            }
+                        }
+                    } else null,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = scheme.primary,
+                        unfocusedBorderColor = scheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_new_pin")
@@ -1070,24 +1145,27 @@ private fun PinSetupDialog(
                     },
                     label = { Text("Confirm New PIN / Password", style = MaterialTheme.typography.bodyMedium) },
                     singleLine = true,
-                    visualTransformation = PasswordVisualTransformation(),
+                    visualTransformation = visualTransform,
                     keyboardOptions = KeyboardOptions(keyboardType = KeyboardType.Password),
-                    shape = RoundedCornerShape(14.dp),
+                    shape = RoundedCornerShape(16.dp),
+                    colors = OutlinedTextFieldDefaults.colors(
+                        focusedBorderColor = scheme.primary,
+                        unfocusedBorderColor = scheme.outlineVariant
+                    ),
                     modifier = Modifier
                         .fillMaxWidth()
                         .testTag("input_confirm_pin")
                 )
 
-                if (errorMsg != null) {
+                AnimatedVisibility(visible = errorMsg != null) {
                     Text(
-                        text = errorMsg!!,
+                        text = errorMsg.orEmpty(),
                         style = MaterialTheme.typography.labelMedium,
                         color = scheme.error
                     )
                 }
 
                 if (isPinCurrentlyEnabled) {
-                    Spacer(modifier = Modifier.height(2.dp))
                     FilledTonalButton(
                         onClick = {
                             if (!onVerifyCurrentPin(oldPinInput)) {
@@ -1106,7 +1184,7 @@ private fun PinSetupDialog(
                             .testTag("btn_disable_pin")
                     ) {
                         Text(
-                            text = "Remove PIN / Password Lock",
+                            text = "Remove App Lock",
                             style = MaterialTheme.typography.labelLarge
                         )
                     }
