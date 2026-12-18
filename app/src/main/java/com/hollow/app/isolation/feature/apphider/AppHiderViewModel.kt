@@ -14,6 +14,7 @@ import com.hollow.app.isolation.data.repository.SettingsRepository
 import com.hollow.app.isolation.model.AppSettings
 import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.HideScope
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.mount.MountManager
@@ -106,7 +107,9 @@ class AppHiderViewModel(
         hideFromPlayStore: Boolean = false,
         spoofInSettings: Boolean = true,
         customIconBase64: String = "",
-        customIconDonorPkg: String = ""
+        customIconDonorPkg: String = "",
+        hideScopesMask: Int = appInfo.hideScopesMask,
+        hideScopeCustomized: Boolean = appInfo.hideScopeCustomized
     ) {
         viewModelScope.launch(Dispatchers.IO) {
             val existing = configRepository.getConfigForInstance(appInfo.packageName, appInfo.userId)
@@ -130,6 +133,7 @@ class AppHiderViewModel(
                 }
             }
             val isStealthActive = visibilityMode != LauncherVisibilityMode.VISIBLE || hideFromPlayStore
+            val cleanMask = hideScopesMask and HideScope.ALL
             val updated = existing.copy(
                 isHiddenOrDisguised = isStealthActive,
                 launcherVisibilityMode = visibilityMode,
@@ -140,6 +144,8 @@ class AppHiderViewModel(
                 spoofInSettings = spoofInSettings,
                 customIconBase64 = resolvedBase64,
                 customIconDonorPkg = customIconDonorPkg,
+                hideScopesMask = cleanMask,
+                hideScopeCustomized = hideScopeCustomized,
                 lastAccessedTimestamp = System.currentTimeMillis()
             )
             configRepository.insertOrUpdateConfig(updated)
@@ -152,7 +158,7 @@ class AppHiderViewModel(
             )
 
             val summary = when (visibilityMode) {
-                LauncherVisibilityMode.HIDDEN -> "Hidden from launcher"
+                LauncherVisibilityMode.HIDDEN -> "Hidden (${HideScope.countEnabled(cleanMask)}/9 surfaces)"
                 LauncherVisibilityMode.DISGUISED -> "Disguised as ${customLabel.ifBlank { iconPreset.suggestedName.ifBlank { appInfo.appName } }}"
                 LauncherVisibilityMode.VISIBLE -> if (hideFromPlayStore) "Hidden from Play Store" else "Restored normal visibility"
             }
@@ -183,13 +189,15 @@ class AppHiderViewModel(
             hideFromPlayStore = false,
             spoofInSettings = false,
             customIconBase64 = "",
-            customIconDonorPkg = ""
+            customIconDonorPkg = "",
+            hideScopesMask = HideScope.DEFAULT_HIDDEN_MASK,
+            hideScopeCustomized = false
         )
     }
 
     fun launchAppFromHollow(appInfo: InstalledAppInfo) {
         viewModelScope.launch(Dispatchers.IO) {
-            if ((appInfo.isWorkProfileApp || appInfo.isClonedApp) && appInfo.userId > 0) {
+            if ((appInfo.isWorkProfileApp || appInfo.isClonedApp || appInfo.isPrivateSpaceApp) && appInfo.userId > 0) {
                 var launchedSecondary = false
                 try {
                     val launcherApps = app.getSystemService(LauncherApps::class.java)
@@ -212,7 +220,11 @@ class AppHiderViewModel(
                     launchedSecondary = MountManager.launchAppAsRoot(appInfo.packageName, appInfo.userId)
                 }
                 if (launchedSecondary) {
-                    val tag = if (appInfo.isClonedApp) "Cloned App" else "Work Profile"
+                    val tag = when {
+                        appInfo.isPrivateSpaceApp -> "Private Space"
+                        appInfo.isClonedApp -> "Cloned App"
+                        else -> "Work Profile"
+                    }
                     settingsRepository.postStatusMessage("Launched ${appInfo.appName} ($tag)")
                     return@launch
                 }

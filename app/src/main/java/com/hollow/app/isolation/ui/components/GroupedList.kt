@@ -26,7 +26,7 @@ import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.unit.Dp
 import androidx.compose.ui.unit.dp
 
-/** Signature look: rows in one stack, 2dp gap, outer corners 24dp, inner 6dp. */
+/** Signature M3E grouped stack: rows in one stack, 2dp gap, outer corners 18dp, inner 4dp. */
 class GroupedListScope {
     internal val items = mutableListOf<Pair<Boolean, @Composable () -> Unit>>()
     fun add(visible: Boolean = true, content: @Composable () -> Unit) {
@@ -37,12 +37,14 @@ class GroupedListScope {
 @Composable
 fun GroupedList(
     modifier: Modifier = Modifier,
-    horizontalPadding: Dp = 16.dp,
+    horizontalPadding: Dp = 0.dp,
+    containerColor: androidx.compose.ui.graphics.Color? = null,
     content: GroupedListScope.() -> Unit
 ) {
     val items = GroupedListScope().apply(content).items
     if (items.isEmpty()) return
     val visibleIdx = items.mapIndexedNotNull { i, item -> if (item.first) i else null }
+    val rowColor = containerColor ?: MaterialTheme.colorScheme.surface
     Column(modifier = modifier.fillMaxWidth().padding(horizontal = horizontalPadding)) {
         items.forEachIndexed { index, (visible, body) ->
             val pos = visibleIdx.indexOf(index)
@@ -56,12 +58,14 @@ fun GroupedList(
                 Column {
                     Surface(
                         shape = shape,
-                        color = MaterialTheme.colorScheme.surfaceContainer,
+                        color = rowColor,
                         modifier = Modifier.fillMaxWidth()
                     ) {
                         body()
                     }
-                    Spacer(Modifier.height(2.dp))
+                    if (pos >= 0 && pos < visibleIdx.lastIndex) {
+                        Spacer(Modifier.height(2.dp))
+                    }
                 }
             }
         }
@@ -71,12 +75,12 @@ fun GroupedList(
 @Composable
 private fun animateShape(first: Boolean, last: Boolean): State<Shape> {
     val top by animateDpAsState(
-        targetValue = if (first) 24.dp else 6.dp,
+        targetValue = if (first) 18.dp else 4.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "top"
     )
     val bottom by animateDpAsState(
-        targetValue = if (last) 24.dp else 6.dp,
+        targetValue = if (last) 18.dp else 4.dp,
         animationSpec = spring(stiffness = Spring.StiffnessMediumLow),
         label = "bottom"
     )

@@ -14,19 +14,18 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
-import androidx.compose.foundation.layout.heightIn
+import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.rememberScrollState
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.foundation.text.BasicTextField
 import androidx.compose.foundation.verticalScroll
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.Clear
@@ -46,6 +45,7 @@ import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
+import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
@@ -53,6 +53,7 @@ import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -65,27 +66,24 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
-import androidx.compose.foundation.layout.navigationBarsPadding
-import androidx.compose.material3.MaterialTheme
-import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
-import com.hollow.app.ui.theme.JakartaFontFamily
 import com.hollow.app.ui.theme.StatusActiveGreen
 import com.hollow.app.ui.theme.StatusErrorContainer
 import com.hollow.app.ui.theme.StatusErrorRed
+import com.hollow.app.ui.theme.groupedRowShape
 
 private fun countryCodeToFlagEmoji(countryCode: String): String {
     if (countryCode.length != 2) return "📍"
@@ -173,7 +171,7 @@ fun GpsSpooferScreen(
                             containerColor = scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurface
                         ),
-                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 12.dp, vertical = 8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("btn_teleport_all")
@@ -196,7 +194,7 @@ fun GpsSpooferScreen(
                             containerColor = scheme.primary,
                             contentColor = scheme.onPrimary
                         ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("btn_add_gps_app")
@@ -223,7 +221,7 @@ fun GpsSpooferScreen(
                             containerColor = scheme.surfaceContainerHigh,
                             contentColor = scheme.onSurface
                         ),
-                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                        contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                         modifier = Modifier
                             .minimumInteractiveComponentSize()
                             .testTag("btn_done_gps_select")
@@ -243,9 +241,8 @@ fun GpsSpooferScreen(
             }
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Search bar (Solid Bento style)
         Card(
             colors = CardDefaults.cardColors(containerColor = scheme.surface),
             shape = RoundedCornerShape(50),
@@ -268,13 +265,11 @@ fun GpsSpooferScreen(
                     value = searchQuery,
                     onValueChange = { searchQuery = it },
                     singleLine = true,
-                    textStyle = TextStyle(
-                        color = scheme.onSurface,
-                        fontSize = 13.5.sp,
-                        fontFamily = JakartaFontFamily
-                    ),
+                    textStyle = MaterialTheme.typography.bodyMedium.copy(color = scheme.onSurface),
                     cursorBrush = SolidColor(scheme.onSurface),
-                    modifier = Modifier.weight(1f).testTag("gps_search_input"),
+                    modifier = Modifier
+                        .weight(1f)
+                        .testTag("gps_search_input"),
                     decorationBox = { innerTextField ->
                         if (searchQuery.isEmpty()) {
                             Text(
@@ -302,7 +297,7 @@ fun GpsSpooferScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (displayedApps.isEmpty()) {
             Box(
@@ -310,54 +305,63 @@ fun GpsSpooferScreen(
                 modifier = Modifier
                     .weight(1f)
                     .fillMaxWidth()
-                    .padding(24.dp)
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = scheme.surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(64.dp)
-                            .clip(RoundedCornerShape(18.dp))
-                            .background(scheme.surface)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.GpsFixed,
-                            contentDescription = null,
-                            tint = scheme.onSurface,
-                            modifier = Modifier.size(30.dp)
-                        )
-                    }
-                    Text(
-                        text = if (showAllAppsMode) "No apps match your search" else "No Teleported Apps",
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                        color = scheme.onSurface
-                    )
-                    Text(
-                        text = if (showAllAppsMode) {
-                            "Try searching by app name or package"
-                        } else {
-                            "Tap 'Add' to choose apps and spoof their physical location & timezone"
-                        },
-                        style = MaterialTheme.typography.bodyMedium,
-                        color = scheme.onSurfaceVariant
-                    )
-                    if (!showAllAppsMode) {
-                        Spacer(modifier = Modifier.height(4.dp))
-                        Button(
-                            onClick = { showAllAppsMode = true },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.buttonColors(
-                                containerColor = scheme.primary,
-                                contentColor = scheme.onPrimary
-                            ),
-                            contentPadding = PaddingValues(horizontal = 20.dp, vertical = 12.dp)
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(scheme.primaryContainer)
                         ) {
-                            Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
-                            Spacer(modifier = Modifier.width(6.dp))
-                            Text("Add App to GPS Spoofer", style = MaterialTheme.typography.labelLarge)
+                            Icon(
+                                imageVector = Icons.Default.GpsFixed,
+                                contentDescription = null,
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(26.dp)
+                            )
+                        }
+                        Text(
+                            text = if (showAllAppsMode) "No apps match your search" else "No Teleported Apps",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Text(
+                            text = if (showAllAppsMode) {
+                                "Try searching by app name or package"
+                            } else {
+                                "Tap 'Add' to choose apps and spoof their physical location & timezone"
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!showAllAppsMode) {
+                            Spacer(modifier = Modifier.height(4.dp))
+                            Button(
+                                onClick = { showAllAppsMode = true },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.buttonColors(
+                                    containerColor = scheme.primary,
+                                    contentColor = scheme.onPrimary
+                                ),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(Icons.Default.Add, contentDescription = null, modifier = Modifier.size(16.dp))
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text("Add App to GPS Spoofer", style = MaterialTheme.typography.labelLarge)
+                            }
                         }
                     }
                 }
@@ -365,12 +369,16 @@ fun GpsSpooferScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(10.dp),
-                contentPadding = PaddingValues(bottom = 28.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(displayedApps, key = { it.instanceKey }) { appInfo ->
+                itemsIndexed(displayedApps, key = { _, app -> app.instanceKey }) { index, appInfo ->
                     GpsAppItemRow(
                         appInfo = appInfo,
+                        shape = groupedRowShape(
+                            isTop = index == 0,
+                            isBottom = index == displayedApps.lastIndex
+                        ),
                         onToggle = { enabled -> viewModel.toggleAppGps(appInfo, enabled) },
                         onConfigure = { editingAppKey = appInfo.instanceKey }
                     )
@@ -379,7 +387,6 @@ fun GpsSpooferScreen(
         }
     }
 
-    // Modal Sheet for Editing App GPS
     editingApp?.let { target ->
         EditAppGpsBottomSheet(
             appInfo = target,
@@ -418,17 +425,20 @@ fun GpsSpooferScreen(
 @Composable
 private fun GpsAppItemRow(
     appInfo: InstalledAppInfo,
+    shape: Shape,
     onToggle: (Boolean) -> Unit,
     onConfigure: () -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(
+            containerColor = if (appInfo.spoofLocationEnabled) scheme.surfaceContainerHigh else scheme.surface
+        ),
+        shape = shape,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .clickable { onConfigure() }
             .testTag("gps_app_item_${appInfo.instanceKey}")
     ) {
@@ -436,7 +446,7 @@ private fun GpsAppItemRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 16.dp, vertical = 14.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
             if (iconBitmap != null) {
@@ -444,27 +454,27 @@ private fun GpsAppItemRow(
                     bitmap = iconBitmap,
                     contentDescription = appInfo.appName,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                 )
             } else {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(scheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         imageVector = Icons.Default.GpsFixed,
                         contentDescription = null,
                         tint = scheme.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -473,7 +483,7 @@ private fun GpsAppItemRow(
                 ) {
                     Text(
                         text = appInfo.appName,
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -485,19 +495,17 @@ private fun GpsAppItemRow(
                             modifier = Modifier
                                 .clip(RoundedCornerShape(6.dp))
                                 .background(scheme.surfaceContainerHigh)
-                                .padding(horizontal = 6.dp, vertical = 2.dp)
+                                .padding(horizontal = 5.dp, vertical = 1.dp)
                         ) {
                             Text(
                                 text = badgeLabel,
-                                fontSize = 9.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
-                                fontFamily = JakartaFontFamily
+                                style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                color = scheme.onSurface
                             )
                         }
                     }
                 }
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(1.dp))
                 if (appInfo.spoofLocationEnabled) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -511,19 +519,19 @@ private fun GpsAppItemRow(
                         )
                         Text(
                             text = "${appInfo.spoofLatitude}, ${appInfo.spoofLongitude}",
-                            fontSize = 11.5.sp,
+                            style = MaterialTheme.typography.bodySmall.copy(
+                                fontFamily = FontFamily.Monospace,
+                                fontWeight = FontWeight.SemiBold
+                            ),
                             color = StatusActiveGreen,
-                            fontWeight = FontWeight.SemiBold,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = FontFamily.Monospace
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     if (appInfo.spoofTimezoneId.isNotBlank()) {
-                        Spacer(modifier = Modifier.height(1.dp))
                         Text(
                             text = "TZ: ${appInfo.spoofTimezoneId} • ${appInfo.spoofLocaleTag}",
-                            style = MaterialTheme.typography.labelMedium,
+                            style = MaterialTheme.typography.labelSmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis
@@ -540,7 +548,7 @@ private fun GpsAppItemRow(
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             IconButton(
                 onClick = onConfigure,
@@ -553,8 +561,6 @@ private fun GpsAppItemRow(
                     modifier = Modifier.size(18.dp)
                 )
             }
-
-            Spacer(modifier = Modifier.width(4.dp))
 
             Switch(
                 checked = appInfo.spoofLocationEnabled,
@@ -592,13 +598,13 @@ private fun EditAppGpsBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = scheme.surface,
+        containerColor = scheme.background,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 38.dp, height = 4.dp)
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(scheme.outlineVariant)
             )
@@ -608,9 +614,9 @@ private fun EditAppGpsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Header
             Row(
@@ -623,22 +629,22 @@ private fun EditAppGpsBottomSheet(
                         bitmap = iconBitmap,
                         contentDescription = appInfo.appName,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
                     )
                 } else {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(scheme.surfaceContainerHigh)
                     ) {
                         Icon(
                             imageVector = Icons.Default.GpsFixed,
                             contentDescription = null,
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -648,10 +654,9 @@ private fun EditAppGpsBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Teleport Location",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = appInfo.appName,
                         style = MaterialTheme.typography.bodySmall,
@@ -677,8 +682,9 @@ private fun EditAppGpsBottomSheet(
             // Section 1: Quick City Presets
             Text(
                 text = "QUICK CITY TELEPORT",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
             Row(
@@ -691,9 +697,10 @@ private fun EditAppGpsBottomSheet(
                     val isSelected = latitudeText == city.lat.toString() && longitudeText == city.lng.toString()
                     val flag = countryCodeToFlagEmoji(city.code)
                     Surface(
-                        color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
+                        color = if (isSelected) scheme.primary else scheme.surface,
                         shape = RoundedCornerShape(50),
                         modifier = Modifier
+                            .minimumInteractiveComponentSize()
                             .clip(RoundedCornerShape(50))
                             .clickable {
                                 latitudeText = city.lat.toString()
@@ -705,14 +712,14 @@ private fun EditAppGpsBottomSheet(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 8.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            Text(text = flag, fontSize = 14.sp)
+                            Text(text = flag, style = MaterialTheme.typography.bodyMedium)
                             Spacer(modifier = Modifier.width(6.dp))
                             Text(
                                 text = city.label,
-                                style = MaterialTheme.typography.bodySmall.copy(
-                                    fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium
+                                style = MaterialTheme.typography.labelMedium.copy(
+                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
                                 ),
                                 color = if (isSelected) scheme.onPrimary else scheme.onSurface
                             )
@@ -724,18 +731,19 @@ private fun EditAppGpsBottomSheet(
             // Section 2: Custom Coordinates & Timezone Card
             Text(
                 text = "COORDINATES & TIMEZONE",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    modifier = Modifier.padding(16.dp),
-                    verticalArrangement = Arrangement.spacedBy(12.dp)
+                    modifier = Modifier.padding(14.dp),
+                    verticalArrangement = Arrangement.spacedBy(10.dp)
                 ) {
                     Row(
                         modifier = Modifier.fillMaxWidth(),
@@ -789,31 +797,36 @@ private fun EditAppGpsBottomSheet(
             // Section 3: Stealth & Protection Toggles
             Text(
                 text = "SYSTEM STEALTH & PROTECTION",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
-            SolidGpsToggleCard(
-                icon = Icons.Default.Shield,
-                title = "Hide Mock Location Flag",
-                subtitle = "Location.isFromMockProvider() returns false system-wide.",
-                checked = hideMockLocation,
-                onCheckedChange = { hideMockLocation = it }
-            )
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                SolidGpsToggleCard(
+                    icon = Icons.Default.Shield,
+                    title = "Hide Mock Location Flag",
+                    subtitle = "Location.isFromMockProvider() returns false system-wide.",
+                    checked = hideMockLocation,
+                    onCheckedChange = { hideMockLocation = it },
+                    shape = groupedRowShape(isTop = true, isBottom = false)
+                )
 
-            SolidGpsToggleCard(
-                icon = Icons.Default.Schedule,
-                title = "Auto-Sync Timezone & Locale",
-                subtitle = "Overrides TimeZone.getDefault() to match spoofed coordinates.",
-                checked = autoSyncTimezone,
-                onCheckedChange = { autoSyncTimezone = it }
-            )
+                SolidGpsToggleCard(
+                    icon = Icons.Default.Schedule,
+                    title = "Auto-Sync Timezone & Locale",
+                    subtitle = "Overrides TimeZone.getDefault() to match spoofed coordinates.",
+                    checked = autoSyncTimezone,
+                    onCheckedChange = { autoSyncTimezone = it },
+                    shape = groupedRowShape(isTop = false, isBottom = true)
+                )
+            }
 
             // Action Buttons
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 20.dp),
+                    .padding(top = 4.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FilledTonalButton(
@@ -823,7 +836,8 @@ private fun EditAppGpsBottomSheet(
                         containerColor = scheme.surfaceContainerHigh,
                         contentColor = scheme.onSurface
                     ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp)
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Text(
                         text = "Cancel",
@@ -861,12 +875,15 @@ private fun EditAppGpsBottomSheet(
                         containerColor = scheme.primary,
                         contentColor = scheme.onPrimary
                     ),
-                    contentPadding = PaddingValues(horizontal = 20.dp, vertical = 14.dp),
-                    modifier = Modifier.weight(1f).testTag("btn_save_gps_dialog")
+                    contentPadding = PaddingValues(horizontal = 18.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
+                        .testTag("btn_save_gps_dialog")
                 ) {
                     Text(
                         text = "Apply Coordinates",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }
@@ -887,18 +904,17 @@ private fun SolidGpsInput(
             text = label,
             style = MaterialTheme.typography.labelMedium,
             color = scheme.onSurfaceVariant,
-            modifier = Modifier.padding(bottom = 6.dp)
+            modifier = Modifier.padding(bottom = 4.dp)
         )
         OutlinedTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(
+            textStyle = MaterialTheme.typography.bodySmall.copy(
                 color = scheme.onSurface,
-                fontSize = 13.sp,
                 fontFamily = FontFamily.Monospace
             ),
-            shape = RoundedCornerShape(14.dp),
+            shape = RoundedCornerShape(12.dp),
             colors = OutlinedTextFieldDefaults.colors(
                 focusedBorderColor = scheme.primary,
                 unfocusedBorderColor = Color.Transparent,
@@ -918,50 +934,50 @@ private fun SolidGpsToggleCard(
     title: String,
     subtitle: String,
     checked: Boolean,
-    onCheckedChange: (Boolean) -> Unit
+    onCheckedChange: (Boolean) -> Unit,
+    shape: Shape = RoundedCornerShape(16.dp)
 ) {
     val scheme = MaterialTheme.colorScheme
     Card(
-        colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainerLow),
-        shape = RoundedCornerShape(20.dp),
+        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+        shape = shape,
         modifier = Modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(20.dp))
+            .clip(shape)
             .clickable { onCheckedChange(!checked) }
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 16.dp, vertical = 14.dp)
+            modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(44.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(scheme.surfaceContainerHigh)
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = scheme.onSurface,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
-            Spacer(modifier = Modifier.width(14.dp))
+            Spacer(modifier = Modifier.width(12.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface
                 )
-                Spacer(modifier = Modifier.height(2.dp))
                 Text(
                     text = subtitle,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant
                 )
             }
-            Spacer(modifier = Modifier.width(10.dp))
+            Spacer(modifier = Modifier.width(8.dp))
             Switch(
                 checked = checked,
                 onCheckedChange = onCheckedChange,
@@ -991,13 +1007,13 @@ private fun QuickTeleportGlobalBottomSheet(
     ModalBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = sheetState,
-        containerColor = scheme.surface,
+        containerColor = scheme.background,
         shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
-                    .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 38.dp, height = 4.dp)
+                    .padding(top = 10.dp, bottom = 6.dp)
+                    .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(scheme.outlineVariant)
             )
@@ -1007,9 +1023,9 @@ private fun QuickTeleportGlobalBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 18.dp)
+                .padding(horizontal = 16.dp)
                 .verticalScroll(rememberScrollState()),
-            verticalArrangement = Arrangement.spacedBy(14.dp)
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             // Header
             Row(
@@ -1019,15 +1035,15 @@ private fun QuickTeleportGlobalBottomSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(12.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(scheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         imageVector = Icons.Default.Public,
                         contentDescription = null,
                         tint = scheme.onSurface,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
 
@@ -1036,10 +1052,9 @@ private fun QuickTeleportGlobalBottomSheet(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = "Global GPS Teleport",
-                        style = MaterialTheme.typography.titleLarge,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = "Apply location to all installed apps at once",
                         style = MaterialTheme.typography.bodySmall,
@@ -1064,71 +1079,76 @@ private fun QuickTeleportGlobalBottomSheet(
 
             Text(
                 text = "SELECT GLOBAL LOCATION PRESET",
-                style = MaterialTheme.typography.labelSmall,
-                color = scheme.onSurfaceVariant
+                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurfaceVariant,
+                modifier = Modifier.padding(horizontal = 4.dp)
             )
 
-            CITY_PRESETS.forEach { city ->
-                val isSelected = selectedCity.label == city.label
-                val flag = countryCodeToFlagEmoji(city.code)
-                Card(
-                    colors = CardDefaults.cardColors(
-                        containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surfaceContainerLow
-                    ),
-                    shape = RoundedCornerShape(18.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(18.dp))
-                        .clickable { selectedCity = city }
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
+            Column(verticalArrangement = Arrangement.spacedBy(2.dp)) {
+                CITY_PRESETS.forEachIndexed { idx, city ->
+                    val isSelected = selectedCity.label == city.label
+                    val flag = countryCodeToFlagEmoji(city.code)
+                    val rowShape = groupedRowShape(
+                        isTop = idx == 0,
+                        isBottom = idx == CITY_PRESETS.lastIndex
+                    )
+                    Card(
+                        colors = CardDefaults.cardColors(
+                            containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surface
+                        ),
+                        shape = rowShape,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+                            .clip(rowShape)
+                            .clickable { selectedCity = city }
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Row(
+                            verticalAlignment = Alignment.CenterVertically,
                             modifier = Modifier
-                                .size(42.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (isSelected) scheme.primary else scheme.surfaceContainerHigh)
+                                .fillMaxWidth()
+                                .padding(horizontal = 12.dp, vertical = 10.dp)
                         ) {
-                            Text(text = flag, fontSize = 20.sp)
-                        }
-
-                        Spacer(modifier = Modifier.width(14.dp))
-
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = city.label,
-                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
-                                color = scheme.onSurface
-                            )
-                            Spacer(modifier = Modifier.height(2.dp))
-                            Text(
-                                text = "${city.lat}, ${city.lng} • ${city.tz}",
-                                fontSize = 11.5.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = FontFamily.Monospace
-                            )
-                        }
-
-                        if (isSelected) {
-                            Spacer(modifier = Modifier.width(8.dp))
                             Box(
                                 contentAlignment = Alignment.Center,
                                 modifier = Modifier
-                                    .size(24.dp)
-                                    .clip(CircleShape)
-                                    .background(scheme.primary)
+                                    .size(36.dp)
+                                    .clip(RoundedCornerShape(10.dp))
+                                    .background(if (isSelected) scheme.primary else scheme.surfaceContainerHigh)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Check,
-                                    contentDescription = null,
-                                    tint = scheme.onPrimary,
-                                    modifier = Modifier.size(16.dp)
+                                Text(text = flag, style = MaterialTheme.typography.titleMedium)
+                            }
+
+                            Spacer(modifier = Modifier.width(12.dp))
+
+                            Column(modifier = Modifier.weight(1f)) {
+                                Text(
+                                    text = city.label,
+                                    style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.onSurface
                                 )
+                                Text(
+                                    text = "${city.lat}, ${city.lng} • ${city.tz}",
+                                    style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = scheme.onSurfaceVariant
+                                )
+                            }
+
+                            if (isSelected) {
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(22.dp)
+                                        .clip(CircleShape)
+                                        .background(scheme.primary)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Check,
+                                        contentDescription = null,
+                                        tint = scheme.onPrimary,
+                                        modifier = Modifier.size(14.dp)
+                                    )
+                                }
                             }
                         }
                     }
@@ -1139,7 +1159,7 @@ private fun QuickTeleportGlobalBottomSheet(
             Row(
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp, bottom = 20.dp),
+                    .padding(top = 4.dp, bottom = 20.dp),
                 horizontalArrangement = Arrangement.spacedBy(10.dp)
             ) {
                 FilledTonalButton(
@@ -1149,7 +1169,8 @@ private fun QuickTeleportGlobalBottomSheet(
                         containerColor = StatusErrorContainer,
                         contentColor = StatusErrorRed
                     ),
-                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 14.dp)
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 12.dp),
+                    modifier = Modifier.minimumInteractiveComponentSize()
                 ) {
                     Icon(
                         imageVector = Icons.Default.Restore,
@@ -1171,12 +1192,14 @@ private fun QuickTeleportGlobalBottomSheet(
                         containerColor = scheme.primary,
                         contentColor = scheme.onPrimary
                     ),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 14.dp),
-                    modifier = Modifier.weight(1f)
+                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 12.dp),
+                    modifier = Modifier
+                        .weight(1f)
+                        .minimumInteractiveComponentSize()
                 ) {
                     Text(
                         text = "Teleport All Apps",
-                        style = MaterialTheme.typography.labelLarge.copy(fontWeight = FontWeight.Bold)
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }

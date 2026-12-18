@@ -20,50 +20,50 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 
-/** Hero card: primaryContainer + 28dp corners + 20dp padding. */
+/** Hero card: primaryContainer + 20dp corners + 14dp padding. */
 @Composable
 fun HeroCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) = Card(
     modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLarge,
+    shape = androidx.compose.foundation.shape.RoundedCornerShape(20.dp),
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.primaryContainer)
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
         content = content
     )
 }
 
-/** Info card: surfaceContainerLow + 28dp corners + 20dp padding. */
+/** Info card: surfaceContainerLow + 16dp corners + 14dp padding. */
 @Composable
 fun InfoCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) = Card(
     modifier = modifier.fillMaxWidth(),
-    shape = MaterialTheme.shapes.extraLarge,
+    shape = MaterialTheme.shapes.large,
     colors = CardDefaults.cardColors(containerColor = MaterialTheme.colorScheme.surfaceContainerLow)
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
         content = content
     )
 }
 
-/** Error/warning card: errorContainer + 28dp. Button inside inverts: container=onErrorContainer. */
+/** Error/warning card: errorContainer + 16dp corners + 14dp padding. */
 @Composable
 fun WarningCard(
     modifier: Modifier = Modifier,
     content: @Composable ColumnScope.() -> Unit
 ) = Surface(
-    shape = MaterialTheme.shapes.extraLarge,
+    shape = MaterialTheme.shapes.large,
     color = MaterialTheme.colorScheme.errorContainer,
     modifier = modifier.fillMaxWidth()
 ) {
     Column(
-        modifier = Modifier.fillMaxWidth().padding(20.dp),
+        modifier = Modifier.fillMaxWidth().padding(14.dp),
         content = content
     )
 }

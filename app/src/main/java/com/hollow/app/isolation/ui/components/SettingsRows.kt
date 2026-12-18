@@ -31,10 +31,10 @@ import androidx.compose.ui.unit.dp
 @Composable
 fun SettingsSectionTitle(title: String) = Text(
     text = title,
-    style = MaterialTheme.typography.titleSmall,
+    style = MaterialTheme.typography.labelLarge,
     color = MaterialTheme.colorScheme.primary,
     modifier = Modifier
-        .padding(start = 16.dp, top = 20.dp, bottom = 4.dp)
+        .padding(start = 4.dp, top = 12.dp, bottom = 4.dp)
         .semantics { heading() }
 )
 
@@ -51,7 +51,7 @@ fun SettingsSwitchRow(
         modifier = modifier
             .fillMaxWidth()
             .toggleable(checked, role = Role.Switch, onValueChange = onChange)
-            .padding(horizontal = 16.dp, vertical = 10.dp),
+            .padding(horizontal = 14.dp, vertical = 10.dp),
         verticalAlignment = Alignment.CenterVertically
     ) {
         icon?.let {
@@ -59,9 +59,9 @@ fun SettingsSwitchRow(
                 imageVector = it,
                 contentDescription = null,
                 tint = MaterialTheme.colorScheme.primary,
-                modifier = Modifier.size(24.dp)
+                modifier = Modifier.size(20.dp)
             )
-            Spacer(Modifier.width(16.dp))
+            Spacer(Modifier.width(12.dp))
         }
         Column(Modifier.weight(1f)) {
             Text(title, style = MaterialTheme.typography.bodyLarge)
@@ -73,12 +73,12 @@ fun SettingsSwitchRow(
                 )
             }
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Switch(checked = checked, onCheckedChange = null)
     }
 }
 
-/** Settings home row: 40dp primaryContainer circle icon + title/subtitle + chevron. */
+/** Settings home row: 36dp tonal icon container + M3 titleMedium/bodySmall + chevron. */
 @Composable
 fun SectionRow(
     icon: ImageVector,
@@ -91,27 +91,28 @@ fun SectionRow(
     Row(
         modifier = modifier
             .fillMaxWidth()
+            .m3eSpringPress(pressedScale = 0.985f)
             .clickable(role = Role.Button, onClick = onClick)
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
             .then(if (testTag.isNotEmpty()) Modifier.testTag(testTag) else Modifier),
         verticalAlignment = Alignment.CenterVertically
     ) {
         Box(
             modifier = Modifier
-                .size(40.dp)
-                .background(MaterialTheme.colorScheme.primaryContainer, CircleShape),
+                .size(36.dp)
+                .background(MaterialTheme.colorScheme.surfaceContainerHigh, CircleShape),
             contentAlignment = Alignment.Center
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
-                modifier = Modifier.size(22.dp),
-                tint = MaterialTheme.colorScheme.onPrimaryContainer
+                modifier = Modifier.size(18.dp),
+                tint = MaterialTheme.colorScheme.onSurface
             )
         }
-        Spacer(Modifier.width(16.dp))
+        Spacer(Modifier.width(12.dp))
         Column(Modifier.weight(1f)) {
-            Text(title, style = MaterialTheme.typography.bodyLarge)
+            Text(title, style = MaterialTheme.typography.titleMedium)
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,
@@ -121,7 +122,8 @@ fun SectionRow(
         Icon(
             imageVector = Icons.AutoMirrored.Filled.KeyboardArrowRight,
             contentDescription = null,
-            tint = MaterialTheme.colorScheme.onSurfaceVariant
+            tint = MaterialTheme.colorScheme.onSurfaceVariant,
+            modifier = Modifier.size(18.dp)
         )
     }
 }

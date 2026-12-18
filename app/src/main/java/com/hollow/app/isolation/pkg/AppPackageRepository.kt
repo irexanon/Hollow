@@ -13,6 +13,7 @@ import androidx.core.content.ContextCompat
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.HideScope
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.mount.MountManager
@@ -28,6 +29,7 @@ data class InstalledAppInfo(
     val icon: Drawable? = null,
     val isWorkProfileApp: Boolean = false,
     val isClonedApp: Boolean = false,
+    val isPrivateSpaceApp: Boolean = false,
     val userId: Int = 0,
     val hideCloneEnvironment: Boolean = true,
     // Independent App Hider & Disguise fields
@@ -40,6 +42,8 @@ data class InstalledAppInfo(
     val spoofInSettings: Boolean = true,
     val customIconBase64: String = "",
     val customIconDonorPkg: String = "",
+    val hideScopesMask: Int = HideScope.DEFAULT_HIDDEN_MASK,
+    val hideScopeCustomized: Boolean = false,
     // Independent Per-App Device Identity & Privacy Spoofing fields
     val isIdentitySpoofed: Boolean = false,
     val deviceProfilePreset: DeviceProfilePreset = DeviceProfilePreset.REAL_HARDWARE,
@@ -139,6 +143,7 @@ class AppPackageRepository(private val context: Context) {
         config: AppIsolationConfig?,
         isWorkProfileApp: Boolean = false,
         isClonedApp: Boolean = false,
+        isPrivateSpaceApp: Boolean = false,
         userId: Int = 0
     ): InstalledAppInfo {
         return InstalledAppInfo(
@@ -149,6 +154,7 @@ class AppPackageRepository(private val context: Context) {
             icon = icon,
             isWorkProfileApp = isWorkProfileApp,
             isClonedApp = isClonedApp,
+            isPrivateSpaceApp = isPrivateSpaceApp,
             userId = userId,
             hideCloneEnvironment = config?.hideCloneEnvironment ?: true,
             isHiddenOrDisguised = config?.isHiddenOrDisguised ?: false,
@@ -160,6 +166,8 @@ class AppPackageRepository(private val context: Context) {
             spoofInSettings = config?.spoofInSettings ?: true,
             customIconBase64 = config?.customIconBase64 ?: "",
             customIconDonorPkg = config?.customIconDonorPkg ?: "",
+            hideScopesMask = config?.hideScopesMask ?: HideScope.DEFAULT_HIDDEN_MASK,
+            hideScopeCustomized = config?.hideScopeCustomized ?: false,
             isIdentitySpoofed = config?.isIdentitySpoofed ?: false,
             deviceProfilePreset = config?.deviceProfilePreset ?: DeviceProfilePreset.REAL_HARDWARE,
             spoofBrand = config?.spoofBrand ?: "",
@@ -325,21 +333,24 @@ class AppPackageRepository(private val context: Context) {
         } catch (_: Throwable) {
             SecondaryProfileDiscovery()
         }
-        val rootUserTypes = LinkedHashMap<Int, Boolean>().apply {
-            secondaryDiscovery.workUids.forEach { put(it, false) }
-            secondaryDiscovery.clonedUids.forEach { put(it, true) }
+        val rootUserKinds = LinkedHashMap<Int, String>().apply {
+            secondaryDiscovery.workUids.forEach { put(it, "work") }
+            secondaryDiscovery.clonedUids.forEach { put(it, "clone") }
+            secondaryDiscovery.privateUids.forEach { put(it, "private") }
         }
         val detectedWorkUids = LinkedHashSet<Int>(secondaryDiscovery.workUids)
         val detectedClonedUids = LinkedHashSet<Int>(secondaryDiscovery.clonedUids)
+        val detectedPrivateUids = LinkedHashSet<Int>(secondaryDiscovery.privateUids)
 
         try {
             val launcherApps = context.getSystemService(LauncherApps::class.java)
             val userManager = context.getSystemService(UserManager::class.java)
             val myHandle = Process.myUserHandle()
             val profiles: List<UserHandle> = try {
-                launcherApps?.profiles?.takeIf { it.isNotEmpty() }
-                    ?: userManager?.userProfiles
-                    ?: emptyList()
+                val merged = LinkedHashSet<UserHandle>()
+                launcherApps?.profiles?.let { merged.addAll(it) }
+                userManager?.userProfiles?.let { merged.addAll(it) }
+                merged.toList()
             } catch (_: Exception) {
                 emptyList()
             }
@@ -353,22 +364,15 @@ class AppPackageRepository(private val context: Context) {
                 }
                 if (profileUserId <= 0) continue
 
-                val isClonedProfile = rootUserTypes[profileUserId] ?: try {
-                    if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
-                        val checkMethod = UserManager::class.java.getMethod("isManagedProfile", Int::class.javaPrimitiveType)
-                        val isManaged = checkMethod.invoke(userManager, profileUserId) as? Boolean
-                        if (isManaged != null) !isManaged else false
-                    } else {
-                        false
-                    }
-                } catch (_: Throwable) {
-                    false
-                }
+                val profileKind = rootUserKinds[profileUserId] ?: detectProfileKind(launcherApps, userManager, profile, profileUserId)
+                val isPrivateProfile = profileKind == "private"
+                val isClonedProfile = profileKind == "clone"
+                val isWorkProfile = !isPrivateProfile && !isClonedProfile
 
-                if (isClonedProfile) {
-                    detectedClonedUids.add(profileUserId)
-                } else {
-                    detectedWorkUids.add(profileUserId)
+                when {
+                    isPrivateProfile -> detectedPrivateUids.add(profileUserId)
+                    isClonedProfile -> detectedClonedUids.add(profileUserId)
+                    else -> detectedWorkUids.add(profileUserId)
                 }
 
                 val activityList = try {
@@ -384,7 +388,11 @@ class AppPackageRepository(private val context: Context) {
                     val isBrowser = pkg == "com.android.chrome" || pkg.contains("browser") || pkg.contains("webview")
                     if (!includeSystemApps && isSystem && !isBrowser) continue
 
-                    val keyPrefix = if (isClonedProfile) "clone" else "work"
+                    val keyPrefix = when {
+                        isPrivateProfile -> "private"
+                        isClonedProfile -> "clone"
+                        else -> "work"
+                    }
                     val entryKey = "${keyPrefix}_${profileUserId}_$pkg"
                     val existingMain = resultMap["main_$pkg"]
                     val label = try {
@@ -405,8 +413,9 @@ class AppPackageRepository(private val context: Context) {
                         targetSdk = appInfo.targetSdkVersion,
                         icon = icon,
                         config = configMap[IsolationRuleManager.instanceKey(pkg, profileUserId)],
-                        isWorkProfileApp = !isClonedProfile,
+                        isWorkProfileApp = isWorkProfile,
                         isClonedApp = isClonedProfile,
+                        isPrivateSpaceApp = isPrivateProfile,
                         userId = profileUserId
                     )
                 }
@@ -437,6 +446,7 @@ class AppPackageRepository(private val context: Context) {
                         config = cfg,
                         isWorkProfileApp = true,
                         isClonedApp = false,
+                        isPrivateSpaceApp = false,
                         userId = workUserId
                     )
                 }
@@ -467,23 +477,61 @@ class AppPackageRepository(private val context: Context) {
                         config = cfg,
                         isWorkProfileApp = false,
                         isClonedApp = true,
+                        isPrivateSpaceApp = false,
                         userId = cloneUserId
                     )
                 }
             }
         } catch (_: Exception) {}
 
-        // Publish detected profile user IDs so Xposed hooks know Work vs Cloned
-        if (detectedWorkUids.isNotEmpty() || detectedClonedUids.isNotEmpty()) {
-            IsolationRuleManager.publishDetectedProfiles(detectedWorkUids, detectedClonedUids)
+        // Root fallback for Android 15+ Private Space apps
+        try {
+            val rootPrivateMap = secondaryDiscovery.privatePackages
+            for ((pkg, privateUserId) in rootPrivateMap) {
+                detectedPrivateUids.add(privateUserId)
+                if (pkg == context.packageName) continue
+                val privateKey = "private_${privateUserId}_$pkg"
+                if (!resultMap.containsKey(privateKey)) {
+                    val cfg = configMap[IsolationRuleManager.instanceKey(pkg, privateUserId)]
+                    val existingMain = resultMap["main_$pkg"]
+                    val fallbackName = cfg?.appName?.takeIf { it.isNotBlank() }
+                        ?: existingMain?.appName
+                        ?: pkg.substringAfterLast('.').replaceFirstChar { it.uppercase() }
+                    val icon = existingMain?.icon
+                        ?: ContextCompat.getDrawable(context, android.R.drawable.sym_def_app_icon)
+                    resultMap[privateKey] = buildInstalledAppInfo(
+                        pkg = pkg,
+                        appName = fallbackName,
+                        isSystem = existingMain?.isSystemApp ?: false,
+                        targetSdk = existingMain?.targetSdkVersion ?: 35,
+                        icon = icon,
+                        config = cfg,
+                        isWorkProfileApp = false,
+                        isClonedApp = false,
+                        isPrivateSpaceApp = true,
+                        userId = privateUserId
+                    )
+                }
+            }
+        } catch (_: Exception) {}
+
+        // Publish detected profile user IDs so Xposed hooks know Work vs Cloned vs Private Space
+        if (detectedWorkUids.isNotEmpty() || detectedClonedUids.isNotEmpty() || detectedPrivateUids.isNotEmpty()) {
+            IsolationRuleManager.publishDetectedProfiles(
+                workUids = detectedWorkUids,
+                clonedUids = detectedClonedUids,
+                privateUids = detectedPrivateUids
+            )
         }
 
         configs.forEach { cfg ->
             val instKey = cfg.instanceKey.ifBlank { IsolationRuleManager.instanceKey(cfg.packageName, cfg.userId) }
             val alreadyPresent = resultMap.values.any { it.instanceKey == instKey }
             if (!alreadyPresent) {
-                val isWork = cfg.userId > 0 && (cfg.userId in detectedWorkUids || cfg.userId !in detectedClonedUids && cfg.userId in 10..899)
-                val isClone = cfg.userId > 0 && !isWork
+                val isPrivate = cfg.userId > 0 && cfg.userId in detectedPrivateUids
+                val isWork = cfg.userId > 0 && !isPrivate &&
+                    (cfg.userId in detectedWorkUids || cfg.userId !in detectedClonedUids && cfg.userId in 10..899)
+                val isClone = cfg.userId > 0 && !isPrivate && !isWork
                 resultMap["orphan_$instKey"] = buildInstalledAppInfo(
                     pkg = cfg.packageName,
                     appName = cfg.appName,
@@ -493,6 +541,7 @@ class AppPackageRepository(private val context: Context) {
                     config = cfg,
                     isWorkProfileApp = isWork,
                     isClonedApp = isClone,
+                    isPrivateSpaceApp = isPrivate,
                     userId = cfg.userId
                 )
             }
@@ -501,8 +550,52 @@ class AppPackageRepository(private val context: Context) {
         resultMap.values.sortedWith(
             compareByDescending<InstalledAppInfo> {
                 it.isHiddenOrDisguised || it.isIdentitySpoofed || it.vpnProxyEnabled
-            }.thenByDescending { it.isWorkProfileApp || it.isClonedApp }
+            }.thenByDescending { it.isWorkProfileApp || it.isClonedApp || it.isPrivateSpaceApp }
                 .thenBy { it.appName.lowercase() }
         )
+    }
+
+    private fun detectProfileKind(
+        launcherApps: LauncherApps?,
+        userManager: UserManager?,
+        profile: UserHandle,
+        profileUserId: Int
+    ): String {
+        if (android.os.Build.VERSION.SDK_INT >= 35 && launcherApps != null) {
+            try {
+                val info = LauncherApps::class.java
+                    .getMethod("getLauncherUserInfo", UserHandle::class.java)
+                    .invoke(launcherApps, profile)
+                if (info != null) {
+                    val userType = info.javaClass.getMethod("getUserType").invoke(info) as? String
+                    if (userType != null) {
+                        when {
+                            userType.contains("private", ignoreCase = true) -> return "private"
+                            userType.contains("clone", ignoreCase = true) -> return "clone"
+                            userType.contains("managed", ignoreCase = true) -> return "work"
+                        }
+                    }
+                }
+            } catch (_: Throwable) {}
+        }
+        if (android.os.Build.VERSION.SDK_INT >= android.os.Build.VERSION_CODES.R && userManager != null) {
+            try {
+                val checkMethod = UserManager::class.java.getMethod("isManagedProfile", Int::class.javaPrimitiveType)
+                val isManaged = checkMethod.invoke(userManager, profileUserId) as? Boolean
+                if (isManaged == true) return "work"
+                if (isManaged == false) {
+                    if (android.os.Build.VERSION.SDK_INT >= 35) {
+                        try {
+                            val getUserInfo = UserManager::class.java.getMethod("getUserInfo", Int::class.javaPrimitiveType)
+                            val ui = getUserInfo.invoke(userManager, profileUserId)
+                            val userType = ui?.javaClass?.getField("userType")?.get(ui) as? String
+                            if (userType?.contains("private", ignoreCase = true) == true) return "private"
+                        } catch (_: Throwable) {}
+                    }
+                    return "clone"
+                }
+            } catch (_: Throwable) {}
+        }
+        return "work"
     }
 }

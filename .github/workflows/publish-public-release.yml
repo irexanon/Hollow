@@ -9,9 +9,9 @@ on:
         default: "iArshman/HollowX"
         type: string
       release_tag:
-        description: "Release tag to mirror from this repo (e.g. latest or v2.1.0)"
+        description: "Release tag to mirror from this repo (e.g. latest or v2.2.0)"
         required: true
-        default: "v2.1.0"
+        default: "v2.2.0"
         type: string
       sync_readme:
         description: "Also sync README.md (product landing page only) to target repo"

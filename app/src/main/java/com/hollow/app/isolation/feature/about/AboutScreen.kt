@@ -56,24 +56,23 @@ fun AboutScreen(
             .background(scheme.background)
             .padding(horizontal = 16.dp)
             .testTag("about_screen"),
-        verticalArrangement = Arrangement.spacedBy(12.dp),
-        contentPadding = PaddingValues(top = 8.dp, bottom = 28.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp),
+        contentPadding = PaddingValues(top = 6.dp, bottom = 24.dp)
     ) {
         item(key = "about_header") {
             HollowScreenHeader(
                 title = "About",
                 subtitle = "App version & privacy commitment",
                 onBack = onBack,
-                backTestTag = "top_bar_back_button",
-                modifier = Modifier.padding(bottom = 4.dp)
+                backTestTag = "top_bar_back_button"
             )
         }
 
-        // Clean Brand Identity Card
+        // Compact Brand Identity Card
         item(key = "about_brand_hero") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(20.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
@@ -81,23 +80,23 @@ fun AboutScreen(
                     horizontalAlignment = Alignment.CenterHorizontally,
                     modifier = Modifier
                         .fillMaxWidth()
-                        .padding(horizontal = 24.dp, vertical = 26.dp)
+                        .padding(horizontal = 20.dp, vertical = 20.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(68.dp)
-                            .clip(RoundedCornerShape(20.dp))
+                            .size(56.dp)
+                            .clip(RoundedCornerShape(16.dp))
                             .background(scheme.surfaceContainerHigh)
                     ) {
-                        HollowDynamicEmblem(size = 40.dp)
+                        HollowDynamicEmblem(size = 34.dp)
                     }
 
-                    Spacer(modifier = Modifier.height(14.dp))
+                    Spacer(modifier = Modifier.height(12.dp))
 
                     Text(
                         text = "HollowX",
-                        style = MaterialTheme.typography.headlineMedium,
+                        style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface
                     )
 
@@ -110,15 +109,14 @@ fun AboutScreen(
                         Text(
                             text = "v${BuildConfig.VERSION_NAME} • Material Core",
                             style = MaterialTheme.typography.labelMedium.copy(
-                                fontWeight = FontWeight.Bold,
                                 fontFamily = JetBrainsMonoFontFamily
                             ),
                             color = scheme.onSurface,
-                            modifier = Modifier.padding(horizontal = 14.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 3.dp)
                         )
                     }
 
-                    Spacer(modifier = Modifier.height(12.dp))
+                    Spacer(modifier = Modifier.height(10.dp))
 
                     Text(
                         text = "Privacy, app stealth, device identity spoofing & split proxy suite for Android.",
@@ -130,28 +128,18 @@ fun AboutScreen(
             }
         }
 
-        // Simplified App Info Card
+        // M3E Grouped App Info Rows
         item(key = "about_info_card") {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(20.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+            com.hollow.app.isolation.ui.components.GroupedList(containerColor = scheme.surface) {
+                add {
                     AboutInfoRow(
                         icon = Icons.Default.Info,
                         title = "Version",
                         subtitle = "${BuildConfig.VERSION_NAME} (Build ${BuildConfig.VERSION_CODE})",
                         testTag = "about_row_version"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 16.dp)
-                    )
-
+                }
+                add {
                     AboutInfoRow(
                         icon = Icons.Default.Shield,
                         title = "Privacy",
@@ -171,7 +159,7 @@ fun AboutScreen(
                 textAlign = TextAlign.Center,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(top = 6.dp)
+                    .padding(top = 4.dp)
             )
         }
     }
@@ -189,31 +177,30 @@ private fun AboutInfoRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 14.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(40.dp)
-                .clip(RoundedCornerShape(12.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(scheme.surfaceContainerHigh)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = scheme.onSurface,
-                modifier = Modifier.size(19.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
                 style = MaterialTheme.typography.bodySmall,

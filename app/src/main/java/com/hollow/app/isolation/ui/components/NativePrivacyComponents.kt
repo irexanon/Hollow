@@ -23,7 +23,7 @@ fun NativeSectionHeader(title: String) {
     val scheme = MaterialTheme.colorScheme
     Text(
         text = title,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelMedium,
         color = scheme.onSurfaceVariant
     )
 }
@@ -43,12 +43,12 @@ fun NativeSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 10.dp)
+            .padding(vertical = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                style = MaterialTheme.typography.bodyLarge.copy(fontWeight = FontWeight.Medium),
+                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
@@ -79,23 +79,21 @@ fun NativeInputField(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 10.dp)
+            .padding(vertical = 8.dp)
     ) {
         Text(
             text = label,
             style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurfaceVariant,
-            modifier = Modifier.width(120.dp)
+            modifier = Modifier.width(116.dp)
         )
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(
-                fontSize = 13.5.sp,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
                 color = scheme.onSurface,
-                fontFamily = JakartaFontFamily,
-                fontWeight = FontWeight.SemiBold
+                fontWeight = FontWeight.Medium
             ),
             cursorBrush = SolidColor(scheme.onSurface),
             modifier = Modifier.weight(1f)
@@ -115,7 +113,7 @@ fun NativeIdentifierRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 8.dp)
+            .padding(vertical = 6.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
@@ -128,10 +126,9 @@ fun NativeIdentifierRow(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(
-                    fontSize = 12.5.sp,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace,
-                    fontWeight = FontWeight.SemiBold,
+                    fontWeight = FontWeight.Medium,
                     color = scheme.onSurface
                 ),
                 cursorBrush = SolidColor(scheme.onSurface),

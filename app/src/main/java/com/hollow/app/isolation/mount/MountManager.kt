@@ -17,8 +17,10 @@ data class MountEntry(
 data class SecondaryProfileDiscovery(
     val workUids: Set<Int> = emptySet(),
     val clonedUids: Set<Int> = emptySet(),
+    val privateUids: Set<Int> = emptySet(),
     val workPackages: Map<String, Int> = emptyMap(),
-    val clonedPackages: Map<String, Int> = emptyMap()
+    val clonedPackages: Map<String, Int> = emptyMap(),
+    val privatePackages: Map<String, Int> = emptyMap()
 )
 
 /**
@@ -306,10 +308,14 @@ object MountManager {
                 flag_val=$((16#${'$'}uflags))
                 user_block=$(echo "${'$'}dumpsys_out" | grep -A 6 "UserInfo{${'$'}uid:" 2>/dev/null | tr '[:upper:]' '[:lower:]')
                 kind="clone"
-                if echo "${'$'}user_block" | grep -q "usertype.profile.clone"; then
+                if echo "${'$'}user_block" | grep -q "usertype.profile.private"; then
+                  kind="private"
+                elif echo "${'$'}user_block" | grep -q "usertype.profile.clone"; then
                   kind="clone"
                 elif echo "${'$'}user_block" | grep -q "usertype.profile.managed"; then
                   kind="work"
+                elif echo "${'$'}uname_low" | grep -qE 'private space|private_space'; then
+                  kind="private"
                 elif echo "${'$'}uname_low" | grep -qE 'work|island|shelter|insular|badge'; then
                   kind="work"
                 elif echo "${'$'}uname_low" | grep -qE 'clone|parallel|dual|multi|twin|xspace|app cloner'; then
@@ -331,8 +337,10 @@ object MountManager {
 
         val workUids = LinkedHashSet<Int>()
         val clonedUids = LinkedHashSet<Int>()
+        val privateUids = LinkedHashSet<Int>()
         val workPackages = LinkedHashMap<String, Int>()
         val clonedPackages = LinkedHashMap<String, Int>()
+        val privatePackages = LinkedHashMap<String, Int>()
 
         for (line in res.output.lineSequence()) {
             val parts = line.trim().split("|")
@@ -340,7 +348,11 @@ object MountManager {
                 "USER" -> if (parts.size >= 3) {
                     val uid = parts[1].toIntOrNull() ?: continue
                     if (uid > 0) {
-                        if (parts[2].trim() == "clone") clonedUids.add(uid) else workUids.add(uid)
+                        when (parts[2].trim()) {
+                            "private" -> privateUids.add(uid)
+                            "clone" -> clonedUids.add(uid)
+                            else -> workUids.add(uid)
+                        }
                     }
                 }
                 "PKG" -> if (parts.size >= 4) {
@@ -348,12 +360,19 @@ object MountManager {
                     val kind = parts[2].trim()
                     val pkg = parts[3].trim()
                     if (uid > 0 && pkg.isNotBlank()) {
-                        if (kind == "clone") {
-                            clonedUids.add(uid)
-                            clonedPackages[pkg] = uid
-                        } else {
-                            workUids.add(uid)
-                            workPackages[pkg] = uid
+                        when (kind) {
+                            "private" -> {
+                                privateUids.add(uid)
+                                privatePackages[pkg] = uid
+                            }
+                            "clone" -> {
+                                clonedUids.add(uid)
+                                clonedPackages[pkg] = uid
+                            }
+                            else -> {
+                                workUids.add(uid)
+                                workPackages[pkg] = uid
+                            }
                         }
                     }
                 }
@@ -363,8 +382,10 @@ object MountManager {
         return SecondaryProfileDiscovery(
             workUids = workUids,
             clonedUids = clonedUids,
+            privateUids = privateUids,
             workPackages = workPackages,
-            clonedPackages = clonedPackages
+            clonedPackages = clonedPackages,
+            privatePackages = privatePackages
         )
     }
 
@@ -398,5 +419,88 @@ object MountManager {
         """.trimIndent()
         val res = runAsRoot(script, timeoutSeconds = 6L)
         return res.exitCode == 0
+    }
+
+    data class Android14OverlayStatus(
+        val apiSupported: Boolean = android.os.Build.VERSION.SDK_INT >= 34,
+        val sdkInt: Int = android.os.Build.VERSION.SDK_INT,
+        val sepolicyMarkerActive: Boolean = false,
+        val installedMarkerFound: Boolean = false,
+        val selinuxMode: String = "Unknown",
+        val activeOverlayCount: Int = 0,
+        val activeOverlayNames: List<String> = emptyList()
+    )
+
+    fun getAndroid14OverlayStatus(): Android14OverlayStatus {
+        val sdkInt = android.os.Build.VERSION.SDK_INT
+        val apiSupported = sdkInt >= 34
+        val selinux = getSelinuxStatus()
+        if (!isRootAvailable()) {
+            return Android14OverlayStatus(
+                apiSupported = apiSupported,
+                sdkInt = sdkInt,
+                sepolicyMarkerActive = false,
+                installedMarkerFound = false,
+                selinuxMode = selinux,
+                activeOverlayCount = 0,
+                activeOverlayNames = emptyList()
+            )
+        }
+        val script = """
+            ready=$(cat /data/system/hollow_overlays/sepolicy_ready 2>/dev/null | tr -d '\r\n')
+            installed=$([ -f /data/system/hollow_overlays/sepolicy_installed ] && echo 1 || echo 0)
+            boot_id=$(cat /proc/sys/kernel/random/boot_id 2>/dev/null | tr -d '\r\n')
+            echo "READY|${'$'}ready|${'$'}boot_id|${'$'}installed"
+            cmd overlay list 2>/dev/null | grep -oE 'hollow_[a-zA-Z0-9_]+' | sort -u
+        """.trimIndent()
+        val res = runAsRoot(script, timeoutSeconds = 5L)
+        var readyActive = false
+        var installedFound = false
+        val names = LinkedHashSet<String>()
+        if (res.exitCode == 0) {
+            for (raw in res.output.lineSequence()) {
+                val line = raw.trim()
+                if (line.startsWith("READY|")) {
+                    val parts = line.split('|')
+                    val readyText = parts.getOrNull(1).orEmpty()
+                    val bootId = parts.getOrNull(2).orEmpty()
+                    installedFound = parts.getOrNull(3) == "1"
+                    val markerBoot = readyText.substringAfter(':', "").trim()
+                    readyActive = markerBoot.isNotEmpty() && bootId.isNotEmpty() && markerBoot == bootId
+                } else if (line.startsWith("hollow_")) {
+                    names.add(line)
+                }
+            }
+        }
+        return Android14OverlayStatus(
+            apiSupported = apiSupported,
+            sdkInt = sdkInt,
+            sepolicyMarkerActive = readyActive,
+            installedMarkerFound = installedFound,
+            selinuxMode = selinux,
+            activeOverlayCount = names.size,
+            activeOverlayNames = names.toList()
+        )
+    }
+
+    fun clearAllSystemIconOverlays(): Pair<Boolean, Int> {
+        if (!isRootAvailable()) return Pair(false, 0)
+        val script = """
+            count=0
+            for ov in $(cmd overlay list 2>/dev/null | grep -oE '(android:)?hollow_[a-zA-Z0-9_]+' | sort -u); do
+              cmd overlay disable --user all "${'$'}ov" 2>/dev/null || true
+              cmd overlay remove --user all "${'$'}ov" 2>/dev/null || cmd overlay remove "${'$'}ov" 2>/dev/null || true
+              count=$((count + 1))
+            done
+            rm -rf /data/system/hollow_icons/* 2>/dev/null || true
+            echo "CLEARED:${'$'}count"
+        """.trimIndent()
+        val res = runAsRoot(script, timeoutSeconds = 8L)
+        val cleared = res.output.lineSequence()
+            .firstOrNull { it.startsWith("CLEARED:") }
+            ?.substringAfter("CLEARED:")
+            ?.trim()
+            ?.toIntOrNull() ?: 0
+        return Pair(res.exitCode == 0, cleared)
     }
 }

@@ -22,6 +22,7 @@ import com.hollow.app.isolation.util.GithubReleaseInfo
 import com.hollow.app.isolation.util.GithubReleaseUpdater
 import com.hollow.app.isolation.util.PinSecurityHelper
 import com.hollow.app.isolation.util.ReleaseUpdateState
+import com.hollow.app.isolation.util.StealthBackupManager
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.GeoIpBatchEnricher
 import com.hollow.app.isolation.v2ray.HollowV2RayCore
@@ -111,6 +112,12 @@ class SettingsViewModel(
     private val _releaseUpdateState = MutableStateFlow<ReleaseUpdateState>(ReleaseUpdateState.Idle)
     val releaseUpdateState: StateFlow<ReleaseUpdateState> = _releaseUpdateState.asStateFlow()
 
+    private val _android14OverlayStatus = MutableStateFlow(MountManager.Android14OverlayStatus())
+    val android14OverlayStatus: StateFlow<MountManager.Android14OverlayStatus> = _android14OverlayStatus.asStateFlow()
+
+    private val _isBackupBusy = MutableStateFlow(false)
+    val isBackupBusy: StateFlow<Boolean> = _isBackupBusy.asStateFlow()
+
     @OptIn(ExperimentalCoroutinesApi::class)
     private val backgroundPingDispatcher = Dispatchers.IO.limitedParallelism(10)
     private var activePingOrFetchJob: Job? = null
@@ -134,6 +141,7 @@ class SettingsViewModel(
             }
             _isNetProxyModuleDetected.value = XrayIptablesManager.isNetProxyModuleDetected()
             _isTproxySupported.value = XrayIptablesManager.isTproxySupportedByKernel()
+            _android14OverlayStatus.value = MountManager.getAndroid14OverlayStatus()
         }
     }
 
@@ -675,6 +683,179 @@ class SettingsViewModel(
             spoofInSettings = current.hollowSpoofInSettings,
             customDialerCode = current.customDialerCode
         )
+    }
+
+    fun refreshOverlayStatus() {
+        viewModelScope.launch(Dispatchers.IO) {
+            _android14OverlayStatus.value = MountManager.getAndroid14OverlayStatus()
+        }
+    }
+
+    fun setAndroid14IconOverlaysEnabled(enabled: Boolean) {
+        viewModelScope.launch(Dispatchers.IO) {
+            settingsRepository.updateSettings { it.copy(android14IconOverlaysEnabled = enabled) }
+            configRepository.syncStealthRulesToHooksNow()
+            MountManager.refreshLaunchersAndStealthCaches(
+                context = app,
+                refreshPlayStore = false,
+                refreshSettings = true
+            )
+            _android14OverlayStatus.value = MountManager.getAndroid14OverlayStatus()
+            settingsRepository.postStatusMessage(
+                if (enabled) "Android 14+ system-wide icon overlays enabled"
+                else "Android 14+ icon overlays disabled (removing overlays)"
+            )
+        }
+    }
+
+    fun exportSepolicyModuleZip(uri: Uri) {
+        viewModelScope.launch(Dispatchers.IO) {
+            try {
+                app.assets.open("hollow_sepolicy.zip").use { input ->
+                    val out = app.contentResolver.openOutputStream(uri)
+                        ?: throw IllegalStateException("Unable to open destination file")
+                    out.use { output ->
+                        input.copyTo(output)
+                        output.flush()
+                    }
+                }
+                settingsRepository.postStatusMessage("Exported hollow_sepolicy.zip • Flash in Magisk / KernelSU & reboot")
+            } catch (t: Throwable) {
+                settingsRepository.postStatusMessage("Export failed: ${t.message ?: "Unable to write zip"}")
+            }
+        }
+    }
+
+    fun clearAllSystemIconOverlays() {
+        viewModelScope.launch(Dispatchers.IO) {
+            val (ok, count) = MountManager.clearAllSystemIconOverlays()
+            _android14OverlayStatus.value = MountManager.getAndroid14OverlayStatus()
+            if (ok) {
+                MountManager.refreshLaunchersAndStealthCaches(app, refreshSettings = true)
+                settingsRepository.postStatusMessage(
+                    if (count > 0) "Cleared $count system icon overlay(s)"
+                    else "Cleaned overlay icon directory (no active overlays)"
+                )
+            } else {
+                settingsRepository.postStatusMessage("Root access required to clear system overlays")
+            }
+        }
+    }
+
+    fun exportStealthBackup(uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isBackupBusy.value = true
+            try {
+                val allConfigs = configRepository.getAllConfigsSync()
+                val curSettings = settings.value
+                val summary = app.contentResolver.openOutputStream(uri)?.use { out ->
+                    StealthBackupManager.exportToZip(out, allConfigs, curSettings)
+                } ?: throw IllegalStateException("Unable to open backup destination")
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = app.packageName,
+                    appName = "HollowX Backup",
+                    requestedPath = "Exported ${summary.exportedRuleCount} stealth rule(s), ${summary.exportedIconCount} icon(s)",
+                    action = AuditAction.PERMITTED,
+                    operation = "BACKUP_EXPORT"
+                )
+                settingsRepository.postStatusMessage(
+                    "Exported ${summary.exportedRuleCount} stealth rule(s) & ${summary.exportedIconCount} icon(s)"
+                )
+            } catch (t: Throwable) {
+                settingsRepository.postStatusMessage("Backup export failed: ${t.message ?: "Unknown error"}")
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
+    }
+
+    fun importStealthBackup(uri: Uri) {
+        if (_isBackupBusy.value) return
+        viewModelScope.launch(Dispatchers.IO) {
+            _isBackupBusy.value = true
+            try {
+                val payload = app.contentResolver.openInputStream(uri)?.use { input ->
+                    StealthBackupManager.importFromZip(input)
+                } ?: throw IllegalStateException("Unable to open backup file")
+
+                var restoredCount = 0
+                for (importedCfg in payload.appConfigs) {
+                    val existing = configRepository.getConfigForInstance(importedCfg.packageName, importedCfg.userId)
+                    val merged = if (existing != null) {
+                        existing.copy(
+                            appName = importedCfg.appName.ifBlank { existing.appName },
+                            lastAccessedTimestamp = System.currentTimeMillis(),
+                            isHiddenOrDisguised = importedCfg.isHiddenOrDisguised,
+                            launcherVisibilityMode = importedCfg.launcherVisibilityMode,
+                            customLauncherLabel = importedCfg.customLauncherLabel,
+                            disguiseIconPreset = importedCfg.disguiseIconPreset,
+                            hideInSystemUiRecents = importedCfg.hideInSystemUiRecents,
+                            hideFromPlayStore = importedCfg.hideFromPlayStore,
+                            spoofInSettings = importedCfg.spoofInSettings,
+                            customIconBase64 = importedCfg.customIconBase64,
+                            customIconDonorPkg = importedCfg.customIconDonorPkg,
+                            hideScopesMask = importedCfg.hideScopesMask,
+                            hideScopeCustomized = importedCfg.hideScopeCustomized,
+                            hideCloneEnvironment = importedCfg.hideCloneEnvironment
+                        )
+                    } else {
+                        importedCfg
+                    }
+                    configRepository.insertOrUpdateConfig(merged)
+                    restoredCount++
+                }
+
+                val self = payload.selfStealth
+                val next = settingsRepository.updateSettings { cur ->
+                    cur.copy(
+                        hollowVisibilityMode = self.hollowVisibilityMode,
+                        hollowCustomName = self.hollowCustomName,
+                        hollowIconPreset = self.hollowIconPreset,
+                        systemUiTriggerEnabled = self.systemUiTriggerEnabled,
+                        hollowSpoofInSettings = self.hollowSpoofInSettings,
+                        customDialerCode = self.customDialerCode,
+                        hideWorkProfileInLauncher = self.hideWorkProfileInLauncher,
+                        removeWorkProfileBadge = self.removeWorkProfileBadge,
+                        removeClonedProfileBadge = self.removeClonedProfileBadge,
+                        android14IconOverlaysEnabled = self.android14IconOverlaysEnabled,
+                        defaultHideScopesMask = self.defaultHideScopesMask,
+                        hollowCustomIconBase64 = self.hollowCustomIconBase64,
+                        hollowCustomIconDonorPkg = self.hollowCustomIconDonorPkg
+                    )
+                }
+
+                settingsRepository.applyNativeHollowAlias(
+                    visibilityMode = next.hollowVisibilityMode,
+                    iconPreset = next.hollowIconPreset,
+                    iconTheme = next.hollowIconTheme
+                )
+                configRepository.syncStealthRulesToHooksNow()
+                MountManager.refreshLaunchersAndStealthCaches(
+                    context = app,
+                    refreshPlayStore = true,
+                    refreshSettings = true
+                )
+                _android14OverlayStatus.value = MountManager.getAndroid14OverlayStatus()
+
+                auditRepository.recordEvent(
+                    scope = viewModelScope,
+                    packageName = app.packageName,
+                    appName = "HollowX Backup",
+                    requestedPath = "Restored $restoredCount stealth rule(s) from zip backup",
+                    action = AuditAction.ENCRYPTED,
+                    operation = "BACKUP_IMPORT"
+                )
+                settingsRepository.postStatusMessage(
+                    "Restored $restoredCount stealth rule(s) & preferences (PIN unchanged)"
+                )
+            } catch (t: Throwable) {
+                settingsRepository.postStatusMessage("Restore failed: ${t.message ?: "Invalid backup"}")
+            } finally {
+                _isBackupBusy.value = false
+            }
+        }
     }
 
     fun setPinLock(pin: String) {

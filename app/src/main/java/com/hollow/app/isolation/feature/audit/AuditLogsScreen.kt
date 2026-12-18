@@ -81,11 +81,11 @@ import androidx.compose.ui.graphics.vector.ImageVector
 import androidx.compose.ui.platform.LocalClipboardManager
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.AnnotatedString
+import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.data.entity.AccessAuditLog
 import com.hollow.app.isolation.feature.dashboard.DashboardViewModel
@@ -94,7 +94,6 @@ import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.HollowSectionLabel
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.util.friendlyPathSummary
-import com.hollow.app.ui.theme.JakartaFontFamily
 import com.hollow.app.ui.theme.JetBrainsMonoFontFamily
 import com.hollow.app.ui.theme.StatusActiveContainer
 import com.hollow.app.ui.theme.StatusActiveGreen
@@ -432,7 +431,7 @@ fun AuditLogsScreen(
             ) {
                 Card(
                     colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(24.dp),
+                    shape = RoundedCornerShape(18.dp),
                     elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                     modifier = Modifier.fillMaxWidth()
                 ) {
@@ -440,12 +439,12 @@ fun AuditLogsScreen(
                         horizontalAlignment = Alignment.CenterHorizontally,
                         modifier = Modifier
                             .fillMaxWidth()
-                            .padding(horizontal = 24.dp, vertical = 32.dp)
+                            .padding(horizontal = 20.dp, vertical = 24.dp)
                     ) {
                         Box(
                             contentAlignment = Alignment.Center,
                             modifier = Modifier
-                                .size(56.dp)
+                                .size(48.dp)
                                 .clip(CircleShape)
                                 .background(scheme.surfaceContainerHigh)
                         ) {
@@ -457,21 +456,21 @@ fun AuditLogsScreen(
                                 },
                                 contentDescription = null,
                                 tint = scheme.onSurface,
-                                modifier = Modifier.size(26.dp)
+                                modifier = Modifier.size(22.dp)
                             )
                         }
-                        Spacer(modifier = Modifier.height(14.dp))
+                        Spacer(modifier = Modifier.height(12.dp))
                         Text(
                             text = when {
                                 searchQuery.isNotBlank() -> "No matching events"
                                 selectedFilter != LogFilterType.ALL -> "No ${selectedFilter.label.lowercase()} events"
                                 else -> "No activity recorded yet"
                             },
-                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                            style = MaterialTheme.typography.titleMedium,
                             color = scheme.onSurface,
                             textAlign = TextAlign.Center
                         )
-                        Spacer(modifier = Modifier.height(6.dp))
+                        Spacer(modifier = Modifier.height(4.dp))
                         Text(
                             text = when {
                                 searchQuery.isNotBlank() || selectedFilter != LogFilterType.ALL ->
@@ -481,11 +480,10 @@ fun AuditLogsScreen(
                             },
                             style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
-                            textAlign = TextAlign.Center,
-                            lineHeight = 18.sp
+                            textAlign = TextAlign.Center
                         )
                         if (searchQuery.isNotBlank() || selectedFilter != LogFilterType.ALL) {
-                            Spacer(modifier = Modifier.height(16.dp))
+                            Spacer(modifier = Modifier.height(12.dp))
                             FilledTonalButton(
                                 onClick = {
                                     searchQuery = ""
@@ -584,12 +582,12 @@ fun AuditLogsScreen(
                         contentColor = scheme.onError
                     )
                 ) {
-                    Text("Clear All", fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                    Text("Clear All", style = MaterialTheme.typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showClearConfirmDialog = false }) {
-                    Text("Cancel", fontFamily = JakartaFontFamily)
+                    Text("Cancel", style = MaterialTheme.typography.labelLarge)
                 }
             }
         )
@@ -610,25 +608,25 @@ private fun LogSummaryTile(
         colors = CardDefaults.cardColors(
             containerColor = if (isSelected) scheme.surfaceContainerHigh else scheme.surface
         ),
-        shape = RoundedCornerShape(18.dp),
+        shape = RoundedCornerShape(14.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(18.dp))
+            .clip(RoundedCornerShape(14.dp))
             .clickable { onClick() }
     ) {
         Column(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxSize()
-                .padding(horizontal = 12.dp, vertical = 10.dp)
+                .padding(horizontal = 10.dp, vertical = 8.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp)
+                horizontalArrangement = Arrangement.spacedBy(5.dp)
             ) {
                 Box(
                     modifier = Modifier
-                        .size(7.dp)
+                        .size(6.dp)
                         .clip(CircleShape)
                         .background(dotColor)
                 )
@@ -640,13 +638,11 @@ private fun LogSummaryTile(
                     overflow = TextOverflow.Ellipsis
                 )
             }
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = count.toString(),
-                fontSize = 18.sp,
-                fontWeight = FontWeight.Bold,
+                style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onSurface,
-                fontFamily = JakartaFontFamily,
                 maxLines = 1
             )
         }
@@ -679,24 +675,24 @@ private fun AuditLogTimelineRow(
             verticalAlignment = Alignment.CenterVertically,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(40.dp)
-                    .clip(RoundedCornerShape(12.dp))
+                    .size(36.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(style.container)
             ) {
                 Icon(
                     imageVector = style.icon,
                     contentDescription = null,
                     tint = style.accent,
-                    modifier = Modifier.size(20.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.width(12.dp))
+            Spacer(modifier = Modifier.width(10.dp))
 
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -706,7 +702,7 @@ private fun AuditLogTimelineRow(
                 ) {
                     Text(
                         text = log.appName.ifBlank { log.packageName },
-                        style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.titleSmall,
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -721,18 +717,17 @@ private fun AuditLogTimelineRow(
                     )
                 }
 
-                Spacer(modifier = Modifier.height(3.dp))
+                Spacer(modifier = Modifier.height(2.dp))
 
                 Text(
                     text = summaryText,
                     style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 2,
-                    overflow = TextOverflow.Ellipsis,
-                    lineHeight = 16.sp
+                    overflow = TextOverflow.Ellipsis
                 )
 
-                Spacer(modifier = Modifier.height(7.dp))
+                Spacer(modifier = Modifier.height(6.dp))
 
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -745,12 +740,10 @@ private fun AuditLogTimelineRow(
                     ) {
                         Text(
                             text = style.label,
-                            fontSize = 10.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.labelSmall,
                             color = style.accent,
-                            fontFamily = JakartaFontFamily,
                             maxLines = 1,
-                            modifier = Modifier.padding(horizontal = 7.dp, vertical = 2.dp)
+                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                         )
                     }
 
@@ -761,10 +754,11 @@ private fun AuditLogTimelineRow(
                         ) {
                             Text(
                                 text = log.operation.uppercase(),
-                                fontSize = 9.5.sp,
-                                fontWeight = FontWeight.Medium,
+                                style = MaterialTheme.typography.labelSmall.copy(
+                                    fontWeight = FontWeight.Medium,
+                                    fontFamily = JetBrainsMonoFontFamily
+                                ),
                                 color = scheme.onSurfaceVariant,
-                                fontFamily = JetBrainsMonoFontFamily,
                                 maxLines = 1,
                                 modifier = Modifier.padding(horizontal = 6.dp, vertical = 2.dp)
                             )
@@ -773,9 +767,8 @@ private fun AuditLogTimelineRow(
 
                     Text(
                         text = log.packageName,
-                        fontSize = 10.sp,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = scheme.onSurfaceVariant.copy(alpha = 0.78f),
-                        fontFamily = JetBrainsMonoFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
                         modifier = Modifier.weight(1f)
@@ -810,24 +803,24 @@ private fun AuditLogDetailBottomSheet(
         onDismissRequest = onDismiss,
         sheetState = rememberModalBottomSheetState(skipPartiallyExpanded = true),
         containerColor = scheme.background,
-        shape = RoundedCornerShape(topStart = 28.dp, topEnd = 28.dp),
+        shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp),
         dragHandle = {
             Box(
                 modifier = Modifier
                     .padding(top = 12.dp, bottom = 8.dp)
-                    .size(width = 38.dp, height = 4.dp)
+                    .size(width = 36.dp, height = 4.dp)
                     .clip(CircleShape)
                     .background(scheme.surfaceContainerHighest)
             )
         }
     ) {
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp)
                 .verticalScroll(rememberScrollState())
         ) {
             // Sheet Header
@@ -838,31 +831,30 @@ private fun AuditLogDetailBottomSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(44.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(style.container)
                 ) {
                     Icon(
                         imageVector = style.icon,
                         contentDescription = null,
                         tint = style.accent,
-                        modifier = Modifier.size(22.dp)
+                        modifier = Modifier.size(20.dp)
                     )
                 }
                 Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = log.appName.ifBlank { log.packageName },
-                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                        style = MaterialTheme.typography.titleMedium,
                         color = scheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
                     Text(
                         text = log.packageName,
-                        fontSize = 11.5.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                         color = scheme.onSurfaceVariant,
-                        fontFamily = JetBrainsMonoFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -886,13 +878,13 @@ private fun AuditLogDetailBottomSheet(
             // Structured Metadata Card
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Column(
-                    verticalArrangement = Arrangement.spacedBy(12.dp),
-                    modifier = Modifier.padding(16.dp)
+                    verticalArrangement = Arrangement.spacedBy(10.dp),
+                    modifier = Modifier.padding(14.dp)
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
@@ -942,8 +934,7 @@ private fun AuditLogDetailBottomSheet(
                             Text(
                                 text = log.details,
                                 style = MaterialTheme.typography.bodyMedium,
-                                color = scheme.onSurface,
-                                lineHeight = 20.sp
+                                color = scheme.onSurface
                             )
                         }
                     }
@@ -963,9 +954,7 @@ private fun AuditLogDetailBottomSheet(
                             ) {
                                 Text(
                                     text = log.requestedPath,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = scheme.onSurface,
                                     modifier = Modifier.padding(12.dp)
                                 )
@@ -987,9 +976,7 @@ private fun AuditLogDetailBottomSheet(
                             ) {
                                 Text(
                                     text = log.targetResolvedPath,
-                                    fontSize = 11.5.sp,
-                                    lineHeight = 16.sp,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     color = scheme.onSurface,
                                     modifier = Modifier.padding(12.dp)
                                 )
@@ -1073,7 +1060,7 @@ private fun DetailMetaRow(
             text = value,
             style = MaterialTheme.typography.bodySmall.copy(
                 fontWeight = FontWeight.SemiBold,
-                fontFamily = if (isMono) JetBrainsMonoFontFamily else JakartaFontFamily
+                fontFamily = if (isMono) JetBrainsMonoFontFamily else FontFamily.Default
             ),
             color = scheme.onSurface,
             maxLines = 1,

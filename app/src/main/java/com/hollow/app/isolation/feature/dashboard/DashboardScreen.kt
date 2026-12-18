@@ -67,13 +67,18 @@ import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
 import androidx.compose.ui.unit.sp
+import androidx.compose.animation.AnimatedContent
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.scaleIn
+import androidx.compose.animation.togetherWith
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.ui.components.AuditActionBadge
 import com.hollow.app.isolation.ui.components.HollowSectionLabel
 import com.hollow.app.isolation.ui.components.LsposedStatusBanner
+import com.hollow.app.isolation.ui.components.m3eSpringPress
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.util.friendlyPathSummary
-import com.hollow.app.ui.theme.JakartaFontFamily
 import com.hollow.app.ui.theme.StatusActiveContainer
 import com.hollow.app.ui.theme.StatusActiveGreen
 import com.hollow.app.ui.theme.StatusErrorContainer
@@ -117,7 +122,7 @@ fun DashboardScreen(
     val activeServer = settings.activeServer
     val isVpnOn = settings.vpnTunnelEnabled && activeServer != null
     val routedAppsCount = remember(allApps) { allApps.count { it.vpnProxyEnabled } }
-    val bentoCardHeight = if (LocalDensity.current.fontScale > 1.35f) 176.dp else 152.dp
+    val bentoCardMinHeight = if (LocalDensity.current.fontScale > 1.35f) 132.dp else 108.dp
 
     var showDiagnosticsSheet by remember { mutableStateOf(false) }
 
@@ -150,7 +155,7 @@ fun DashboardScreen(
             .fillMaxSize()
             .padding(horizontal = 16.dp)
             .testTag("dashboard_screen"),
-        verticalArrangement = Arrangement.spacedBy(14.dp)
+        verticalArrangement = Arrangement.spacedBy(10.dp)
     ) {
         item(key = "lsposed_banner") {
             Spacer(modifier = Modifier.height(2.dp))
@@ -165,13 +170,13 @@ fun DashboardScreen(
 
         // Section Label: Modules
         item(key = "section_core_modules") {
-            HollowSectionLabel(text = "MODULES")
+            HollowSectionLabel(text = "Modules")
         }
 
-        // Bento Row 1: Hide App & Identity (2 fixed equal-size cards side-by-side)
+        // Bento Row 1: Hide App & Identity
         item(key = "bento_row_1") {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 BentoModuleTile(
@@ -187,7 +192,7 @@ fun DashboardScreen(
                     testTag = "card_hide_disguise_apps",
                     modifier = Modifier
                         .weight(1f)
-                        .height(bentoCardHeight)
+                        .heightIn(min = bentoCardMinHeight)
                 )
 
                 BentoModuleTile(
@@ -203,15 +208,15 @@ fun DashboardScreen(
                     testTag = "card_device_spoofer",
                     modifier = Modifier
                         .weight(1f)
-                        .height(bentoCardHeight)
+                        .heightIn(min = bentoCardMinHeight)
                 )
             }
         }
 
-        // Bento Row 2: Virtual GPS & VPN/Proxy Core (2 fixed equal-size cards side-by-side)
+        // Bento Row 2: Virtual GPS & VPN/Proxy Core
         item(key = "bento_row_2") {
             Row(
-                horizontalArrangement = Arrangement.spacedBy(12.dp),
+                horizontalArrangement = Arrangement.spacedBy(10.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 BentoModuleTile(
@@ -227,7 +232,7 @@ fun DashboardScreen(
                     testTag = "card_gps_spoofer",
                     modifier = Modifier
                         .weight(1f)
-                        .height(bentoCardHeight)
+                        .heightIn(min = bentoCardMinHeight)
                 )
 
                 BentoModuleTile(
@@ -250,72 +255,67 @@ fun DashboardScreen(
                     testTag = "dashboard_vpn_card",
                     modifier = Modifier
                         .weight(1f)
-                        .height(bentoCardHeight)
+                        .heightIn(min = bentoCardMinHeight)
                 )
             }
         }
 
         // Section Label: Logs
         item(key = "section_audit_logs") {
-            HollowSectionLabel(text = "LOGS")
+            HollowSectionLabel(text = "Activity")
         }
 
-        // Horizontal Logs Action Card
+        // Compact Logs Action Card
         item(key = "card_activity_log") {
             Card(
                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(24.dp),
+                shape = RoundedCornerShape(16.dp),
                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                 modifier = Modifier
                     .fillMaxWidth()
-                    .height(84.dp)
-                    .clip(RoundedCornerShape(24.dp))
+                    .m3eSpringPress(pressedScale = 0.98f)
+                    .clip(RoundedCornerShape(16.dp))
                     .clickable { onNavigateToAudit() }
                     .testTag("dashboard_activity_log_card")
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     modifier = Modifier
-                        .fillMaxSize()
-                        .padding(horizontal = 16.dp)
+                        .fillMaxWidth()
+                        .padding(horizontal = 14.dp, vertical = 12.dp)
                 ) {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(14.dp))
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(scheme.surfaceContainerHigh)
                     ) {
                         Icon(
                             imageVector = Icons.Default.History,
                             contentDescription = "Logs",
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(22.dp)
+                            modifier = Modifier.size(19.dp)
                         )
                     }
-                    Spacer(modifier = Modifier.width(14.dp))
+                    Spacer(modifier = Modifier.width(12.dp))
                     Column(modifier = Modifier.weight(1f)) {
                         Row(verticalAlignment = Alignment.CenterVertically) {
                             Text(
                                 text = "Logs",
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
-                                fontFamily = JakartaFontFamily
+                                style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                                color = scheme.onSurface
                             )
                             Spacer(modifier = Modifier.width(8.dp))
-                            Box(
-                                modifier = Modifier
-                                    .clip(RoundedCornerShape(6.dp))
-                                    .background(scheme.surfaceContainerHigh)
-                                    .padding(horizontal = 8.dp, vertical = 2.dp)
+                            Surface(
+                                shape = RoundedCornerShape(50),
+                                color = scheme.surfaceContainerHigh
                             ) {
                                 Text(
                                     text = "${recentLogs.size} events",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Medium,
+                                    style = MaterialTheme.typography.labelSmall,
                                     color = scheme.onSurfaceVariant,
-                                    fontFamily = JakartaFontFamily
+                                    modifier = Modifier.padding(horizontal = 8.dp, vertical = 2.dp)
                                 )
                             }
                         }
@@ -333,11 +333,10 @@ fun DashboardScreen(
                         }
                         Text(
                             text = logPreview,
-                            fontSize = 12.sp,
+                            style = MaterialTheme.typography.bodySmall,
                             color = scheme.onSurfaceVariant,
                             maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily
+                            overflow = TextOverflow.Ellipsis
                         )
                     }
                     Spacer(modifier = Modifier.width(8.dp))
@@ -345,14 +344,14 @@ fun DashboardScreen(
                         imageVector = Icons.Default.ChevronRight,
                         contentDescription = "Open Logs",
                         tint = scheme.onSurfaceVariant,
-                        modifier = Modifier.size(16.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
             }
         }
 
         item(key = "bottom_spacer") {
-            Spacer(modifier = Modifier.height(28.dp))
+            Spacer(modifier = Modifier.height(20.dp))
         }
     }
 
@@ -418,9 +417,9 @@ private fun LsposedDiagnosticsBottomSheet(
             modifier = Modifier
                 .fillMaxWidth()
                 .navigationBarsPadding()
-                .padding(horizontal = 20.dp)
-                .padding(bottom = 24.dp),
-            verticalArrangement = Arrangement.spacedBy(12.dp)
+                .padding(horizontal = 16.dp)
+                .padding(bottom = 20.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -429,18 +428,18 @@ private fun LsposedDiagnosticsBottomSheet(
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(46.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(40.dp)
+                        .clip(RoundedCornerShape(12.dp))
                         .background(headerIconBg)
                 ) {
                     Icon(
                         imageVector = headerIcon,
                         contentDescription = null,
                         tint = headerIconTint,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(14.dp))
+                Spacer(modifier = Modifier.width(12.dp))
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = when {
@@ -449,9 +448,7 @@ private fun LsposedDiagnosticsBottomSheet(
                             !isRootActive && isLsposedActive -> "Root Access Missing"
                             else -> "Root & LSPosed Inactive"
                         },
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JakartaFontFamily,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface
                     )
                     Text(
@@ -461,9 +458,8 @@ private fun LsposedDiagnosticsBottomSheet(
                             !isRootActive && isLsposedActive -> "Grant Superuser access in Magisk / KernelSU"
                             else -> "Activate Root & enable Hollow in LSPosed"
                         },
-                        fontSize = 12.sp,
-                        color = headerIconTint,
-                        fontFamily = JakartaFontFamily
+                        style = MaterialTheme.typography.bodySmall,
+                        color = headerIconTint
                     )
                 }
                 IconButton(onClick = onRefresh) {
@@ -477,11 +473,11 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 1: Root & SU
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
-                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -504,21 +500,21 @@ private fun LsposedDiagnosticsBottomSheet(
                         Button(
                             onClick = onTestRoot,
                             shape = RoundedCornerShape(50),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 34.dp)
                                 .minimumInteractiveComponentSize()
                         ) {
                             Text(
                                 text = "Request Root",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.Bold)
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = rootStatus,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = scheme.onSurface
                     )
                     if (!isRootActive) {
@@ -534,11 +530,11 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 2: LSPosed Module Status
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
-                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(verticalAlignment = Alignment.CenterVertically) {
                         Icon(
                             imageVector = if (isLsposedActive) Icons.Default.CheckCircle else Icons.Default.ErrorOutline,
@@ -553,13 +549,13 @@ private fun LsposedDiagnosticsBottomSheet(
                             color = if (isLsposedActive) StatusActiveGreen else StatusErrorRed
                         )
                     }
-                    Spacer(modifier = Modifier.height(6.dp))
+                    Spacer(modifier = Modifier.height(4.dp))
                     Text(
                         text = hookStatusSummary,
-                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                        style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                         color = scheme.onSurface
                     )
-                    Spacer(modifier = Modifier.height(3.dp))
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
                         text = if (isLsposedActive) {
                             "Module Spec v$hookVersion • IPC & SharedPreferences Bridge Active"
@@ -574,11 +570,11 @@ private fun LsposedDiagnosticsBottomSheet(
 
             // Diagnostic Card 3: SELinux & Mounts
             Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surfaceVariant),
-                shape = RoundedCornerShape(20.dp),
+                colors = CardDefaults.cardColors(containerColor = scheme.surfaceContainer),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
-                Column(modifier = Modifier.padding(14.dp)) {
+                Column(modifier = Modifier.padding(12.dp)) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -590,10 +586,10 @@ private fun LsposedDiagnosticsBottomSheet(
                                 style = MaterialTheme.typography.labelSmall,
                                 color = scheme.onSurfaceVariant
                             )
-                            Spacer(modifier = Modifier.height(4.dp))
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
                                 text = "SELinux: $selinuxStatus • $mountCount Mounts",
-                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.bodyMedium.copy(fontWeight = FontWeight.Medium),
                                 color = scheme.onSurface
                             )
                         }
@@ -608,14 +604,14 @@ private fun LsposedDiagnosticsBottomSheet(
                                 containerColor = scheme.surfaceContainerHigh,
                                 contentColor = scheme.onSurface
                             ),
-                            contentPadding = PaddingValues(horizontal = 14.dp, vertical = 6.dp),
+                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
                             modifier = Modifier
-                                .heightIn(min = 36.dp)
+                                .heightIn(min = 34.dp)
                                 .minimumInteractiveComponentSize()
                         ) {
                             Text(
                                 text = "Inspect",
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                style = MaterialTheme.typography.labelMedium
                             )
                         }
                     }
@@ -640,36 +636,37 @@ private fun BentoModuleTile(
     val scheme = MaterialTheme.colorScheme
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
-            .clip(RoundedCornerShape(24.dp))
+            .m3eSpringPress(pressedScale = 0.97f)
+            .clip(RoundedCornerShape(16.dp))
             .clickable { onClick() }
             .testTag(testTag)
     ) {
         Column(
             verticalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
-                .fillMaxSize()
-                .padding(16.dp)
+                .fillMaxWidth()
+                .padding(12.dp)
         ) {
             Row(
-                verticalAlignment = Alignment.Top,
+                verticalAlignment = Alignment.CenterVertically,
                 horizontalArrangement = Arrangement.SpaceBetween,
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Box(
                     contentAlignment = Alignment.Center,
                     modifier = Modifier
-                        .size(40.dp)
-                        .clip(RoundedCornerShape(14.dp))
+                        .size(34.dp)
+                        .clip(RoundedCornerShape(10.dp))
                         .background(scheme.surfaceContainerHigh)
                 ) {
                     Icon(
                         imageVector = icon,
                         contentDescription = null,
                         tint = badgeAccentColor ?: scheme.onSurface,
-                        modifier = Modifier.size(20.dp)
+                        modifier = Modifier.size(18.dp)
                     )
                 }
 
@@ -679,16 +676,24 @@ private fun BentoModuleTile(
                 ) {
                     Row(
                         verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                        modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
                     ) {
-                        Text(
-                            text = badgeText,
-                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
-                            color = badgeAccentColor ?: scheme.onSurfaceVariant,
-                            maxLines = 1,
-                            overflow = TextOverflow.Clip
-                        )
-                        Spacer(modifier = Modifier.width(3.dp))
+                        AnimatedContent(
+                            targetState = badgeText,
+                            transitionSpec = {
+                                (fadeIn() + scaleIn(initialScale = 0.85f)).togetherWith(fadeOut())
+                            },
+                            label = "tile_badge_$testTag"
+                        ) { value ->
+                            Text(
+                                text = value,
+                                style = MaterialTheme.typography.labelSmall,
+                                color = badgeAccentColor ?: scheme.onSurfaceVariant,
+                                maxLines = 1,
+                                overflow = TextOverflow.Clip
+                            )
+                        }
+                        Spacer(modifier = Modifier.width(2.dp))
                         Icon(
                             imageVector = Icons.Default.ChevronRight,
                             contentDescription = null,
@@ -704,7 +709,7 @@ private fun BentoModuleTile(
             Column {
                 Text(
                     text = title,
-                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.Bold),
+                    style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                     color = scheme.onSurface,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis

@@ -1,4 +1,4 @@
-# HollowX — v2.1.0 Material Core
+# HollowX — v2.2.0 Stealth Core
 
 > **Reclaim your digital sovereignty.** HollowX is an advanced privacy defense suite for Android that isolates untrusted applications, spoofs device fingerprints, and shields your personal identity from tracker networks and telemetry surveillance.
 
@@ -29,8 +29,10 @@ Protect your physical whereabouts against location harvesting:
 
 ### 🎭 App Stealth & Disguise
 Keep sensitive and high-priority apps invisible from unauthorized inspection:
-- **Launcher & System Concealment:** Hide selected apps completely from the Android home screen launcher and app drawer.
-- **Realistic Icon Disguises:** Camouflage apps as common everyday utilities including a Calculator, Calendar, Clock, Notes, Weather, or System utility.
+- **9-Surface `HideScope` Control:** Granular per-app hiding across Launcher & Drawer, App Suggestions, System Search, App Shortcuts, Shortcut Pickers, Widgets, Notifications, Open With Chooser, and Share Sheet.
+- **Android 14+ System-Wide Icon Overlays:** `FabricatedOverlay` / `OverlayManager` integration camouflages disguised apps across Settings, Share Sheet, Recents, and Notification Shade—even in unhooked processes.
+- **Realistic Icon Disguises:** Camouflage apps as common everyday utilities including a Calculator, Calendar, Clock, Notes, Weather, or System utility, or import custom PNG icons.
+- **Private Space & Profile Isolation:** Seamless management across Main, Work, Cloned, and Android 15+ Private Space profiles, plus ZIP stealth backup & restore.
 - **Secret Access Triggers:** Launch disguised apps discreetly using custom dialer secret codes (`*#*#CODE#*#*`) or an inconspicuous Quick Settings tile.
 
 ### ⚡ Encrypted Network Proxy & Servers Hub

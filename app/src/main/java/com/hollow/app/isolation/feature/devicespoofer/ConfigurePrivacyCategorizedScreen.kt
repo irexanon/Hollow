@@ -34,7 +34,6 @@ import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.FilledTonalButton
 import androidx.compose.material3.FilterChip
 import androidx.compose.material3.FilterChipDefaults
-import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
@@ -44,7 +43,6 @@ import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
-import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
 import androidx.compose.runtime.mutableFloatStateOf
 import androidx.compose.runtime.mutableStateOf
@@ -56,24 +54,22 @@ import androidx.compose.ui.draw.clip
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.SolidColor
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.text.TextStyle
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
+import com.hollow.app.isolation.ui.components.GroupedList
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
-import com.hollow.app.ui.theme.JakartaFontFamily
 import java.util.UUID
 
 /**
- * Native Android style Privacy configuration screen.
- * Displays all privacy features directly in a clean list without nested cards.
+ * M3E Privacy configuration screen.
+ * Displays privacy features grouped into compact M3E stacks with pure M3 typography.
  */
 @Composable
 fun ConfigurePrivacyCategorizedScreen(
@@ -310,11 +306,11 @@ fun ConfigurePrivacyCategorizedScreen(
     ) {
         Spacer(modifier = Modifier.height(4.dp))
 
-        // Top App Header (unified 48dp touch targets & circular solid back button)
+        // Compact Top App Header (unified 48dp touch target + Play Store proportions)
         Row(
             modifier = Modifier
                 .fillMaxWidth()
-                .heightIn(min = 56.dp)
+                .heightIn(min = 52.dp)
                 .padding(vertical = 4.dp),
             verticalAlignment = Alignment.CenterVertically,
             horizontalArrangement = Arrangement.SpaceBetween
@@ -334,7 +330,7 @@ fun ConfigurePrivacyCategorizedScreen(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
                             .background(scheme.surface)
                     ) {
@@ -342,18 +338,18 @@ fun ConfigurePrivacyCategorizedScreen(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
                 val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 84, appInfo.userId)
                 if (iconBitmap != null) {
                     Image(
                         bitmap = iconBitmap,
                         contentDescription = appInfo.appName,
                         modifier = Modifier
-                            .size(34.dp)
+                            .size(36.dp)
                             .clip(RoundedCornerShape(10.dp))
                     )
                     Spacer(modifier = Modifier.width(10.dp))
@@ -361,12 +357,10 @@ fun ConfigurePrivacyCategorizedScreen(
                 Column(modifier = Modifier.weight(1f)) {
                     Text(
                         text = appInfo.appName,
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onBackground,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
+                        overflow = TextOverflow.Ellipsis
                     )
                     val profileSuffix = when {
                         appInfo.isClonedApp -> " • Cloned (User ${appInfo.userId})"
@@ -375,16 +369,15 @@ fun ConfigurePrivacyCategorizedScreen(
                     }
                     Text(
                         text = "${appInfo.packageName}$profileSuffix",
-                        fontSize = 11.sp,
+                        style = MaterialTheme.typography.labelSmall.copy(fontFamily = FontFamily.Monospace),
                         color = scheme.onSurfaceVariant,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = FontFamily.Monospace
+                        overflow = TextOverflow.Ellipsis
                     )
                 }
             }
 
-            Spacer(modifier = Modifier.width(6.dp))
+            Spacer(modifier = Modifier.width(4.dp))
 
             Row(verticalAlignment = Alignment.CenterVertically) {
                 IconButton(
@@ -403,13 +396,12 @@ fun ConfigurePrivacyCategorizedScreen(
                         modifier = Modifier.size(20.dp)
                     )
                 }
-                Spacer(modifier = Modifier.width(4.dp))
+                Spacer(modifier = Modifier.width(2.dp))
                 Button(
                     onClick = saveConfiguration,
                     shape = RoundedCornerShape(50),
-                    contentPadding = PaddingValues(horizontal = 16.dp, vertical = 8.dp),
+                    contentPadding = PaddingValues(horizontal = 14.dp, vertical = 8.dp),
                     modifier = Modifier
-                        .heightIn(min = 38.dp)
                         .minimumInteractiveComponentSize()
                         .testTag("save_privacy_config_btn")
                 ) {
@@ -418,566 +410,570 @@ fun ConfigurePrivacyCategorizedScreen(
                         contentDescription = null,
                         modifier = Modifier.size(16.dp)
                     )
-                    Spacer(modifier = Modifier.width(5.dp))
+                    Spacer(modifier = Modifier.width(4.dp))
                     Text(
                         text = "Save",
-                        fontSize = 13.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JakartaFontFamily
+                        style = MaterialTheme.typography.labelLarge
                     )
                 }
             }
         }
 
-        Spacer(modifier = Modifier.height(14.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
-        // Direct Native List of Features (No Cards)
         LazyColumn(
             modifier = Modifier.weight(1f),
-            verticalArrangement = Arrangement.spacedBy(0.dp),
-            contentPadding = PaddingValues(bottom = 32.dp)
+            verticalArrangement = Arrangement.spacedBy(12.dp),
+            contentPadding = PaddingValues(bottom = 28.dp)
         ) {
-            // SECTION 1: PHONE MODEL
-            // SECTION: IDENTITY & HARDWARE
+            // SECTION 1: IDENTITY & HARDWARE
             item {
-                NativeSectionHeader(title = "IDENTITY & HARDWARE")
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NativeSectionHeader(title = "IDENTITY & HARDWARE")
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Change Phone Model",
+                                subtitle = if (spoofModelEnabled) "Active • Reporting as $brand $model" else "Disabled • Using real ${realHw.model}",
+                                checked = spoofModelEnabled,
+                                onCheckedChange = { spoofModelEnabled = it },
+                                testTag = "switch_spoof_model",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        if (spoofModelEnabled) {
+                            add {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Preset models",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        DeviceProfilePreset.entries.filter { it != DeviceProfilePreset.REAL_HARDWARE }.forEach { preset ->
+                                            FilterChip(
+                                                selected = selectedPreset == preset,
+                                                onClick = {
+                                                    selectedPreset = preset
+                                                    brand = preset.brand
+                                                    manufacturer = preset.manufacturer
+                                                    model = preset.model
+                                                    device = preset.device
+                                                    gpuVendor = preset.glVendor
+                                                    gpuRenderer = preset.glRenderer
+                                                },
+                                                label = {
+                                                    Text(
+                                                        text = preset.label,
+                                                        style = MaterialTheme.typography.labelMedium
+                                                    )
+                                                },
+                                                shape = RoundedCornerShape(50),
+                                                border = null,
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = scheme.primary,
+                                                    selectedLabelColor = scheme.onPrimary,
+                                                    containerColor = scheme.surfaceContainerHigh,
+                                                    labelColor = scheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            add {
+                                NativeInputField(label = "Brand", value = brand, onValueChange = { brand = it })
+                            }
+                            add {
+                                NativeInputField(label = "Model", value = model, onValueChange = { model = it })
+                            }
+                            add {
+                                NativeInputField(label = "Manufacturer", value = manufacturer, onValueChange = { manufacturer = it })
+                            }
+                            add {
+                                NativeInputField(label = "Device Codename", value = device, onValueChange = { device = it })
+                            }
+                        }
+                    }
+                }
             }
+
+            // SECTION 2: DEVICE IDENTIFIERS
             item {
-                NativeSwitchRow(
-                    title = "Change Phone Model",
-                    subtitle = if (spoofModelEnabled) "Active • Reporting as $brand $model" else "Disabled • Using real ${realHw.model}",
-                    checked = spoofModelEnabled,
-                    onCheckedChange = { spoofModelEnabled = it },
-                    testTag = "switch_spoof_model"
-                )
-            }
-            if (spoofModelEnabled) {
-                item {
-                    Column(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 6.dp)
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    Row(
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Text(
-                            text = "PRESET MODELS",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily,
-                            modifier = Modifier.padding(bottom = 6.dp)
-                        )
-                        Row(
-                            modifier = Modifier
-                                .fillMaxWidth()
-                                .horizontalScroll(rememberScrollState()),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
-                            DeviceProfilePreset.entries.filter { it != DeviceProfilePreset.REAL_HARDWARE }.forEach { preset ->
-                                FilterChip(
-                                    selected = selectedPreset == preset,
-                                    onClick = {
-                                        selectedPreset = preset
-                                        brand = preset.brand
-                                        manufacturer = preset.manufacturer
-                                        model = preset.model
-                                        device = preset.device
-                                        gpuVendor = preset.glVendor
-                                        gpuRenderer = preset.glRenderer
-                                    },
-                                    label = { Text(preset.label, fontSize = 11.sp, fontFamily = JakartaFontFamily) },
-                                    shape = RoundedCornerShape(50),
-                                    border = null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = scheme.primary,
-                                        selectedLabelColor = scheme.onPrimary,
-                                        containerColor = scheme.surface,
-                                        labelColor = scheme.onSurfaceVariant
-                                    ),
-                                    modifier = Modifier.heightIn(min = 34.dp)
+                        NativeSectionHeader(title = "DEVICE IDENTIFIERS")
+                        if (spoofIdsEnabled) {
+                            FilledTonalButton(
+                                onClick = {
+                                    androidId = IsolationRuleManager.generateAndroidId()
+                                    imei = IsolationRuleManager.generateLuhnImei()
+                                    macAddress = IsolationRuleManager.generateMacAddress()
+                                    serial = IsolationRuleManager.generateSerial()
+                                    advertisingId = UUID.randomUUID().toString()
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Casino,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
+                                )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Randomize All", style = MaterialTheme.typography.labelMedium)
+                            }
+                        }
+                    }
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Change Device IDs",
+                                subtitle = if (spoofIdsEnabled) "Active • Custom hardware serials & IDs" else "Disabled • Using real device IDs",
+                                checked = spoofIdsEnabled,
+                                onCheckedChange = { spoofIdsEnabled = it },
+                                testTag = "switch_spoof_ids",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        if (spoofIdsEnabled) {
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Android ID",
+                                    value = androidId,
+                                    onRandomize = { androidId = IsolationRuleManager.generateAndroidId() },
+                                    onValueChange = { androidId = it }
+                                )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "IMEI",
+                                    value = imei,
+                                    onRandomize = { imei = IsolationRuleManager.generateLuhnImei() },
+                                    onValueChange = { imei = it }
+                                )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "MAC Address",
+                                    value = macAddress,
+                                    onRandomize = { macAddress = IsolationRuleManager.generateMacAddress() },
+                                    onValueChange = { macAddress = it }
+                                )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Serial Number",
+                                    value = serial,
+                                    onRandomize = { serial = IsolationRuleManager.generateSerial() },
+                                    onValueChange = { serial = it }
                                 )
                             }
                         }
                     }
                 }
-                item {
-                    NativeInputField(label = "Brand", value = brand, onValueChange = { brand = it })
-                }
-                item {
-                    NativeInputField(label = "Model", value = model, onValueChange = { model = it })
-                }
-                item {
-                    NativeInputField(label = "Manufacturer", value = manufacturer, onValueChange = { manufacturer = it })
-                }
-                item {
-                    NativeInputField(label = "Device Codename", value = device, onValueChange = { device = it })
-                }
-            }
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp, top = 12.dp)
-                ) {
-                    Text(
-                        text = "DEVICE IDENTIFIERS",
-                        fontSize = 11.sp,
-                        fontWeight = FontWeight.Bold,
-                        letterSpacing = 0.8.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
-                    )
-                    if (spoofIdsEnabled) {
-                        FilledTonalButton(
-                            onClick = {
-                                androidId = IsolationRuleManager.generateAndroidId()
-                                imei = IsolationRuleManager.generateLuhnImei()
-                                macAddress = IsolationRuleManager.generateMacAddress()
-                                serial = IsolationRuleManager.generateSerial()
-                                advertisingId = UUID.randomUUID().toString()
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Casino,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Randomize All", fontSize = 11.sp, fontFamily = JakartaFontFamily)
-                        }
-                    }
-                }
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Change Device IDs",
-                    subtitle = if (spoofIdsEnabled) "Active • Custom hardware serials & IDs" else "Disabled • Using real device IDs",
-                    checked = spoofIdsEnabled,
-                    onCheckedChange = { spoofIdsEnabled = it },
-                    testTag = "switch_spoof_ids"
-                )
-            }
-            if (spoofIdsEnabled) {
-                item {
-                    NativeIdentifierRow(
-                        label = "Android ID",
-                        value = androidId,
-                        onRandomize = { androidId = IsolationRuleManager.generateAndroidId() },
-                        onValueChange = { androidId = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "IMEI",
-                        value = imei,
-                        onRandomize = { imei = IsolationRuleManager.generateLuhnImei() },
-                        onValueChange = { imei = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "MAC Address",
-                        value = macAddress,
-                        onRandomize = { macAddress = IsolationRuleManager.generateMacAddress() },
-                        onValueChange = { macAddress = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "Serial Number",
-                        value = serial,
-                        onRandomize = { serial = IsolationRuleManager.generateSerial() },
-                        onValueChange = { serial = it }
-                    )
-                }
             }
 
+            // SECTION 3: NETWORK & WI-FI
             item {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // SECTION: NETWORK & WI-FI
-            item {
-                Row(
-                    verticalAlignment = Alignment.CenterVertically,
-                    horizontalArrangement = Arrangement.SpaceBetween,
-                    modifier = Modifier.fillMaxWidth().padding(bottom = 6.dp)
-                ) {
-                    NativeSectionHeader(title = "NETWORK & WI-FI")
-                    if (spoofNetworkEnabled) {
-                        FilledTonalButton(
-                            onClick = {
-                                val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
-                                spoofWifiSsid = names.random()
-                                spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
-                                val (rndCarrier, rndOp) = IsolationRuleManager.generateRandomCarrier()
-                                carrierName = rndCarrier
-                                simOperator = rndOp
-                                val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
-                                countryIso = countries.random()
-                            },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
-                            modifier = Modifier.heightIn(min = 34.dp)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Casino,
-                                contentDescription = null,
-                                modifier = Modifier.size(13.dp)
-                            )
-                            Spacer(modifier = Modifier.width(4.dp))
-                            Text("Randomize All", fontSize = 11.sp, fontFamily = JakartaFontFamily)
-                        }
-                    }
-                }
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Spoof Network & Wi-Fi",
-                    subtitle = if (spoofNetworkEnabled) "Active • Custom network type, Wi-Fi SSID/BSSID & Carrier" else "Disabled • Using real network & carrier info",
-                    checked = spoofNetworkEnabled,
-                    onCheckedChange = { enabled ->
-                        spoofNetworkEnabled = enabled
-                        if (enabled && spoofWifiSsid.isBlank()) {
-                            spoofWifiSsid = "Home_Fiber_WiFi6"
-                            spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
-                            if (spoofNetworkType == "REAL") spoofNetworkType = "5G_MOBILE"
-                        }
-                    },
-                    testTag = "switch_spoof_network"
-                )
-            }
-            if (spoofNetworkEnabled) {
-                item {
-                    Text(
-                        text = "Forced Network Connection",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily,
-                        modifier = Modifier.padding(top = 6.dp, bottom = 4.dp)
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                     Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
+                        verticalAlignment = Alignment.CenterVertically,
+                        horizontalArrangement = Arrangement.SpaceBetween,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        val networkTypes = listOf(
-                            "REAL" to "Auto / Real",
-                            "5G_MOBILE" to "5G NR Mobile",
-                            "4G_LTE" to "4G LTE",
-                            "WIFI" to "Wi-Fi 6",
-                            "ETHERNET" to "Ethernet"
-                        )
-                        networkTypes.forEach { (typeKey, label) ->
-                            val isSelected = spoofNetworkType == typeKey
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { spoofNetworkType = typeKey },
-                                label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
-                                border = null,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = scheme.primary,
-                                    selectedLabelColor = scheme.onPrimary,
-                                    containerColor = scheme.surface,
-                                    labelColor = scheme.onSurfaceVariant
+                        NativeSectionHeader(title = "NETWORK & WI-FI")
+                        if (spoofNetworkEnabled) {
+                            FilledTonalButton(
+                                onClick = {
+                                    val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
+                                    spoofWifiSsid = names.random()
+                                    spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
+                                    val (rndCarrier, rndOp) = IsolationRuleManager.generateRandomCarrier()
+                                    carrierName = rndCarrier
+                                    simOperator = rndOp
+                                    val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
+                                    countryIso = countries.random()
+                                },
+                                shape = RoundedCornerShape(50),
+                                colors = ButtonDefaults.filledTonalButtonColors(
+                                    containerColor = scheme.surfaceContainerHigh,
+                                    contentColor = scheme.onSurface
+                                ),
+                                contentPadding = PaddingValues(horizontal = 12.dp, vertical = 4.dp),
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Casino,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(14.dp)
                                 )
-                            )
+                                Spacer(modifier = Modifier.width(4.dp))
+                                Text("Randomize All", style = MaterialTheme.typography.labelMedium)
+                            }
                         }
                     }
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "Wi-Fi SSID (Network Name)",
-                        value = spoofWifiSsid,
-                        onRandomize = {
-                            val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
-                            spoofWifiSsid = names.random()
-                        },
-                        onValueChange = { spoofWifiSsid = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "Router BSSID (MAC)",
-                        value = spoofWifiBssidValue,
-                        onRandomize = { spoofWifiBssidValue = IsolationRuleManager.generateMacAddress() },
-                        onValueChange = { spoofWifiBssidValue = it }
-                    )
-                }
-                item {
-                    Column(modifier = Modifier.fillMaxWidth().padding(vertical = 6.dp)) {
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            verticalAlignment = Alignment.CenterVertically
-                        ) {
-                            Text(
-                                text = "Wi-Fi Signal Strength (RSSI)",
-                                fontSize = 11.5.sp,
-                                fontWeight = FontWeight.Medium,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily
-                            )
-                            val signalQuality = if (spoofWifiRssi > -55f) "Excellent" else if (spoofWifiRssi > -70f) "Good" else "Weak"
-                            Text(
-                                text = "${spoofWifiRssi.toInt()} dBm • $signalQuality",
-                                fontSize = 12.sp,
-                                fontWeight = FontWeight.SemiBold,
-                                color = scheme.primary,
-                                fontFamily = JakartaFontFamily
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Spoof Network & Wi-Fi",
+                                subtitle = if (spoofNetworkEnabled) "Active • Custom network type, Wi-Fi SSID/BSSID & Carrier" else "Disabled • Using real network & carrier info",
+                                checked = spoofNetworkEnabled,
+                                onCheckedChange = { enabled ->
+                                    spoofNetworkEnabled = enabled
+                                    if (enabled && spoofWifiSsid.isBlank()) {
+                                        spoofWifiSsid = "Home_Fiber_WiFi6"
+                                        spoofWifiBssidValue = IsolationRuleManager.generateMacAddress()
+                                        if (spoofNetworkType == "REAL") spoofNetworkType = "5G_MOBILE"
+                                    }
+                                },
+                                testTag = "switch_spoof_network",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
-                        Slider(
-                            value = spoofWifiRssi,
-                            onValueChange = { spoofWifiRssi = it },
-                            valueRange = -90f..-35f,
-                            steps = 54,
-                            modifier = Modifier.fillMaxWidth()
-                        )
-                    }
-                }
-                item {
-                    Text(
-                        text = "Wi-Fi Link Speed",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Medium,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily,
-                        modifier = Modifier.padding(top = 4.dp, bottom = 4.dp)
-                    )
-                    Row(
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .horizontalScroll(rememberScrollState()),
-                        horizontalArrangement = Arrangement.spacedBy(8.dp)
-                    ) {
-                        val linkSpeeds = listOf(
-                            433 to "433 Mbps",
-                            866 to "866 Mbps (AC)",
-                            1200 to "1.2 Gbps (AX)",
-                            2400 to "2.4 Gbps (Wi-Fi 7)"
-                        )
-                        linkSpeeds.forEach { (speedValue, label) ->
-                            val isSelected = spoofWifiLinkSpeed == speedValue
-                            FilterChip(
-                                selected = isSelected,
-                                onClick = { spoofWifiLinkSpeed = speedValue },
-                                label = { Text(label, fontSize = 12.sp, fontFamily = JakartaFontFamily) },
-                                border = null,
-                                colors = FilterChipDefaults.filterChipColors(
-                                    selectedContainerColor = scheme.primary,
-                                    selectedLabelColor = scheme.onPrimary,
-                                    containerColor = scheme.surface,
-                                    labelColor = scheme.onSurfaceVariant
+                        if (spoofNetworkEnabled) {
+                            add {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Forced network connection",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val networkTypes = listOf(
+                                            "REAL" to "Auto / Real",
+                                            "5G_MOBILE" to "5G NR Mobile",
+                                            "4G_LTE" to "4G LTE",
+                                            "WIFI" to "Wi-Fi 6",
+                                            "ETHERNET" to "Ethernet"
+                                        )
+                                        networkTypes.forEach { (typeKey, label) ->
+                                            val isSelected = spoofNetworkType == typeKey
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { spoofNetworkType = typeKey },
+                                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                                shape = RoundedCornerShape(50),
+                                                border = null,
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = scheme.primary,
+                                                    selectedLabelColor = scheme.onPrimary,
+                                                    containerColor = scheme.surfaceContainerHigh,
+                                                    labelColor = scheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Wi-Fi SSID (Network Name)",
+                                    value = spoofWifiSsid,
+                                    onRandomize = {
+                                        val names = listOf("Office_5G", "Home_Fiber_WiFi6", "Starbucks_Guest", "Galaxy_Ultra_AP", "Spectrum_5G")
+                                        spoofWifiSsid = names.random()
+                                    },
+                                    onValueChange = { spoofWifiSsid = it }
                                 )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Router BSSID (MAC)",
+                                    value = spoofWifiBssidValue,
+                                    onRandomize = { spoofWifiBssidValue = IsolationRuleManager.generateMacAddress() },
+                                    onValueChange = { spoofWifiBssidValue = it }
+                                )
+                            }
+                            add {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 8.dp)
+                                ) {
+                                    Row(
+                                        modifier = Modifier.fillMaxWidth(),
+                                        horizontalArrangement = Arrangement.SpaceBetween,
+                                        verticalAlignment = Alignment.CenterVertically
+                                    ) {
+                                        Text(
+                                            text = "Wi-Fi Signal Strength (RSSI)",
+                                            style = MaterialTheme.typography.labelMedium,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                        val signalQuality = if (spoofWifiRssi > -55f) "Excellent" else if (spoofWifiRssi > -70f) "Good" else "Weak"
+                                        Text(
+                                            text = "${spoofWifiRssi.toInt()} dBm • $signalQuality",
+                                            style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.primary
+                                        )
+                                    }
+                                    Slider(
+                                        value = spoofWifiRssi,
+                                        onValueChange = { spoofWifiRssi = it },
+                                        valueRange = -90f..-35f,
+                                        steps = 54,
+                                        modifier = Modifier.fillMaxWidth()
+                                    )
+                                }
+                            }
+                            add {
+                                Column(
+                                    modifier = Modifier
+                                        .fillMaxWidth()
+                                        .padding(horizontal = 14.dp, vertical = 10.dp)
+                                ) {
+                                    Text(
+                                        text = "Wi-Fi link speed",
+                                        style = MaterialTheme.typography.labelMedium,
+                                        color = scheme.onSurfaceVariant,
+                                        modifier = Modifier.padding(bottom = 6.dp)
+                                    )
+                                    Row(
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .horizontalScroll(rememberScrollState()),
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        val linkSpeeds = listOf(
+                                            433 to "433 Mbps",
+                                            866 to "866 Mbps (AC)",
+                                            1200 to "1.2 Gbps (AX)",
+                                            2400 to "2.4 Gbps (Wi-Fi 7)"
+                                        )
+                                        linkSpeeds.forEach { (speedValue, label) ->
+                                            val isSelected = spoofWifiLinkSpeed == speedValue
+                                            FilterChip(
+                                                selected = isSelected,
+                                                onClick = { spoofWifiLinkSpeed = speedValue },
+                                                label = { Text(label, style = MaterialTheme.typography.labelMedium) },
+                                                shape = RoundedCornerShape(50),
+                                                border = null,
+                                                colors = FilterChipDefaults.filterChipColors(
+                                                    selectedContainerColor = scheme.primary,
+                                                    selectedLabelColor = scheme.onPrimary,
+                                                    containerColor = scheme.surfaceContainerHigh,
+                                                    labelColor = scheme.onSurfaceVariant
+                                                )
+                                            )
+                                        }
+                                    }
+                                }
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Carrier Name",
+                                    value = carrierName,
+                                    onRandomize = {
+                                        val carriers = listOf("T-Mobile", "Verizon", "AT&T", "Vodafone", "EE UK", "Jio 5G", "Orange")
+                                        carrierName = carriers.random()
+                                    },
+                                    onValueChange = { carrierName = it }
+                                )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Operator Numeric (MCC+MNC)",
+                                    value = simOperator,
+                                    onRandomize = {
+                                        val operators = listOf("310260", "310410", "311480", "23415", "20801", "40445")
+                                        simOperator = operators.random()
+                                    },
+                                    onValueChange = { simOperator = it }
+                                )
+                            }
+                            add {
+                                NativeIdentifierRow(
+                                    label = "Network Country ISO",
+                                    value = countryIso,
+                                    onRandomize = {
+                                        val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
+                                        countryIso = countries.random()
+                                    },
+                                    onValueChange = { countryIso = it }
+                                )
+                            }
+                            add {
+                                NativeSwitchRow(
+                                    title = "Block Cell Tower Geolocation",
+                                    subtitle = "Return blank cell info & location to prevent triangulation",
+                                    checked = blockCellTowerTracking,
+                                    onCheckedChange = { blockCellTowerTracking = it },
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+                            add {
+                                NativeSwitchRow(
+                                    title = "Anti-VPN Cloak (Mask VPN)",
+                                    subtitle = "Hide VPN transport & report connection as direct Wi-Fi/Cellular",
+                                    checked = hideVpnAndProxy,
+                                    onCheckedChange = { hideVpnAndProxy = it },
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                            }
+                        }
+                    }
+                }
+            }
+
+            // SECTION 4: SCREEN & BROWSER
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NativeSectionHeader(title = "SCREEN & BROWSER")
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Fake Graphics Card (GPU)",
+                                subtitle = "Report virtual GPU ($gpuRenderer)",
+                                checked = spoofGpuFingerprint,
+                                onCheckedChange = { spoofGpuFingerprint = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            NativeSwitchRow(
+                                title = "Block WebRTC IP Leaks",
+                                subtitle = "Stop web views from revealing real local IP",
+                                checked = spoofWebRtc,
+                                onCheckedChange = { spoofWebRtc = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            NativeSwitchRow(
+                                title = "Canvas & Audio Noise",
+                                subtitle = "Slightly alter fingerprint canvas renders",
+                                checked = spoofCanvasNoise,
+                                onCheckedChange = { spoofCanvasNoise = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                             )
                         }
                     }
                 }
-                item {
-                    NativeIdentifierRow(
-                        label = "Carrier Name",
-                        value = carrierName,
-                        onRandomize = {
-                            val carriers = listOf("T-Mobile", "Verizon", "AT&T", "Vodafone", "EE UK", "Jio 5G", "Orange")
-                            carrierName = carriers.random()
-                        },
-                        onValueChange = { carrierName = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "Operator Numeric (MCC+MNC)",
-                        value = simOperator,
-                        onRandomize = {
-                            val operators = listOf("310260", "310410", "311480", "23415", "20801", "40445")
-                            simOperator = operators.random()
-                        },
-                        onValueChange = { simOperator = it }
-                    )
-                }
-                item {
-                    NativeIdentifierRow(
-                        label = "Network Country ISO",
-                        value = countryIso,
-                        onRandomize = {
-                            val countries = listOf("us", "gb", "de", "ca", "fr", "au", "pk")
-                            countryIso = countries.random()
-                        },
-                        onValueChange = { countryIso = it }
-                    )
-                }
-                item {
-                    NativeSwitchRow(
-                        title = "Block Cell Tower Geolocation",
-                        subtitle = "Return blank cell info & location to prevent triangulation",
-                        checked = blockCellTowerTracking,
-                        onCheckedChange = { blockCellTowerTracking = it }
-                    )
-                }
-                item {
-                    NativeSwitchRow(
-                        title = "Anti-VPN Cloak (Mask VPN)",
-                        subtitle = "Hide VPN transport & report connection as direct Wi-Fi/Cellular",
-                        checked = hideVpnAndProxy,
-                        onCheckedChange = { hideVpnAndProxy = it }
-                    )
+            }
+
+            // SECTION 5: APP SHIELDS
+            item {
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NativeSectionHeader(title = "APP SHIELDS")
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Hide Root & LSPosed",
+                                subtitle = "Cloak su binary, Magisk & module hooks",
+                                checked = hideRootAndXposed,
+                                onCheckedChange = { hideRootAndXposed = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add(visible = appInfo.userId > 0) {
+                            NativeSwitchRow(
+                                title = "Hide Work / Clone Environment",
+                                subtitle = "Spoof UserHandle.myUserId() as User 0 & mask Managed/Clone profile APIs",
+                                checked = hideCloneEnvironment,
+                                onCheckedChange = { hideCloneEnvironment = it },
+                                testTag = "switch_hide_clone_env",
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            NativeSwitchRow(
+                                title = "Hide Developer Options & ADB",
+                                subtitle = "App detects developer mode as disabled",
+                                checked = hideAdbAndDevOptions,
+                                onCheckedChange = { hideAdbAndDevOptions = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            NativeSwitchRow(
+                                title = "Block Clipboard Reading",
+                                subtitle = "Block app from reading clipboard content",
+                                checked = blockClipboardRead,
+                                onCheckedChange = { blockClipboardRead = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            NativeSwitchRow(
+                                title = "Prevent Screenshots",
+                                subtitle = "Block screenshot captures inside this app",
+                                checked = preventScreenshots,
+                                onCheckedChange = { preventScreenshots = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                        add {
+                            Column(modifier = Modifier.fillMaxWidth()) {
+                                NativeSwitchRow(
+                                    title = "Fake Battery Status",
+                                    subtitle = "Report ${fakeBatteryLevel.toInt()}% battery level",
+                                    checked = fakeBatteryEnabled,
+                                    onCheckedChange = { fakeBatteryEnabled = it },
+                                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                                )
+                                if (fakeBatteryEnabled) {
+                                    Slider(
+                                        value = fakeBatteryLevel,
+                                        onValueChange = { fakeBatteryLevel = it },
+                                        valueRange = 10f..100f,
+                                        steps = 18,
+                                        modifier = Modifier
+                                            .fillMaxWidth()
+                                            .padding(start = 14.dp, end = 14.dp, bottom = 6.dp)
+                                    )
+                                }
+                            }
+                        }
+                    }
                 }
             }
 
+            // SECTION 6: EMERGENCY PROTECTION
             item {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // SECTION: PRIVACY SHIELDS
-            item {
-                NativeSectionHeader(title = "PRIVACY SHIELDS")
-            }
-            // SECTION 3: DISPLAY & BROWSER (Moved under Privacy Shields)
-            item {
-                Text(
-                    text = "SCREEN & BROWSER",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(top = 8.dp, bottom = 4.dp)
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Fake Graphics Card (GPU)",
-                    subtitle = "Report virtual GPU ($gpuRenderer)",
-                    checked = spoofGpuFingerprint,
-                    onCheckedChange = { spoofGpuFingerprint = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Block WebRTC IP Leaks",
-                    subtitle = "Stop web views from revealing real local IP",
-                    checked = spoofWebRtc,
-                    onCheckedChange = { spoofWebRtc = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Canvas & Audio Noise",
-                    subtitle = "Slightly alter fingerprint canvas renders",
-                    checked = spoofCanvasNoise,
-                    onCheckedChange = { spoofCanvasNoise = it }
-                )
-            }
-            
-            // SECTION 4: APP SHIELDS (Merged under Privacy Shields)
-            item {
-                Text(
-                    text = "APP SHIELDS",
-                    fontSize = 11.sp,
-                    fontWeight = FontWeight.Bold,
-                    letterSpacing = 0.8.sp,
-                    color = scheme.onSurfaceVariant,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(top = 12.dp, bottom = 4.dp)
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Hide Root & LSPosed",
-                    subtitle = "Cloak su binary, Magisk & module hooks",
-                    checked = hideRootAndXposed,
-                    onCheckedChange = { hideRootAndXposed = it }
-                )
-            }
-            if (appInfo.userId > 0) {
-                item {
-                    NativeSwitchRow(
-                        title = "Hide Work / Clone Environment",
-                        subtitle = "Spoof UserHandle.myUserId() as User 0 & mask Managed/Clone profile APIs",
-                        checked = hideCloneEnvironment,
-                        onCheckedChange = { hideCloneEnvironment = it },
-                        testTag = "switch_hide_clone_env"
-                    )
+                Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                    NativeSectionHeader(title = "EMERGENCY PROTECTION")
+                    GroupedList {
+                        add {
+                            NativeSwitchRow(
+                                title = "Emergency Memory Wipe",
+                                subtitle = "Auto-clear virtual data if unauthorized probe detected",
+                                checked = deadmanSwitchEnabled,
+                                onCheckedChange = { deadmanSwitchEnabled = it },
+                                modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
+                            )
+                        }
+                    }
                 }
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Hide Developer Options & ADB",
-                    subtitle = "App detects developer mode as disabled",
-                    checked = hideAdbAndDevOptions,
-                    onCheckedChange = { hideAdbAndDevOptions = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Block Clipboard Reading",
-                    subtitle = "Block app from reading clipboard content",
-                    checked = blockClipboardRead,
-                    onCheckedChange = { blockClipboardRead = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Prevent Screenshots",
-                    subtitle = "Block screenshot captures inside this app",
-                    checked = preventScreenshots,
-                    onCheckedChange = { preventScreenshots = it }
-                )
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Fake Battery Status",
-                    subtitle = "Report ${fakeBatteryLevel.toInt()}% battery level",
-                    checked = fakeBatteryEnabled,
-                    onCheckedChange = { fakeBatteryEnabled = it }
-                )
-            }
-            if (fakeBatteryEnabled) {
-                item {
-                    Slider(
-                        value = fakeBatteryLevel,
-                        onValueChange = { fakeBatteryLevel = it },
-                        valueRange = 10f..100f,
-                        steps = 18,
-                        modifier = Modifier.fillMaxWidth().padding(horizontal = 4.dp)
-                    )
-                }
-            }
-
-            item {
-                Spacer(modifier = Modifier.height(14.dp))
-                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                Spacer(modifier = Modifier.height(14.dp))
-            }
-
-            // SECTION 5: EMERGENCY LOCK
-            item {
-                NativeSectionHeader(title = "EMERGENCY PROTECTION")
-            }
-            item {
-                NativeSwitchRow(
-                    title = "Emergency Memory Wipe",
-                    subtitle = "Auto-clear virtual data if unauthorized probe detected",
-                    checked = deadmanSwitchEnabled,
-                    onCheckedChange = { deadmanSwitchEnabled = it }
-                )
             }
         }
     }
@@ -988,11 +984,9 @@ internal fun NativeSectionHeader(title: String) {
     val scheme = MaterialTheme.colorScheme
     Text(
         text = title,
-        fontSize = 11.sp,
-        fontWeight = FontWeight.Bold,
-        letterSpacing = 0.8.sp,
+        style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
         color = scheme.onSurfaceVariant,
-        fontFamily = JakartaFontFamily
+        modifier = Modifier.padding(horizontal = 4.dp)
     )
 }
 
@@ -1002,7 +996,8 @@ internal fun NativeSwitchRow(
     subtitle: String,
     checked: Boolean,
     onCheckedChange: (Boolean) -> Unit,
-    testTag: String = ""
+    testTag: String = "",
+    modifier: Modifier = Modifier.padding(vertical = 10.dp)
 ) {
     val scheme = MaterialTheme.colorScheme
     Row(
@@ -1011,22 +1006,19 @@ internal fun NativeSwitchRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 10.dp)
+            .then(modifier)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 14.sp,
-                fontWeight = FontWeight.Medium,
-                fontFamily = JakartaFontFamily,
+                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.Medium),
                 color = scheme.onSurface
             )
-            Spacer(modifier = Modifier.height(2.dp))
+            Spacer(modifier = Modifier.height(1.dp))
             Text(
                 text = subtitle,
-                fontSize = 11.5.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
@@ -1057,27 +1049,20 @@ private fun NativeInputField(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surface)
-            .padding(horizontal = 14.dp, vertical = 12.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
         Text(
             text = label,
-            fontSize = 12.5.sp,
-            fontWeight = FontWeight.Medium,
+            style = MaterialTheme.typography.bodySmall.copy(fontWeight = FontWeight.Medium),
             color = scheme.onSurfaceVariant,
-            fontFamily = JakartaFontFamily,
             modifier = Modifier.width(116.dp)
         )
         BasicTextField(
             value = value,
             onValueChange = onValueChange,
             singleLine = true,
-            textStyle = TextStyle(
-                fontSize = 13.5.sp,
+            textStyle = MaterialTheme.typography.bodyMedium.copy(
                 color = scheme.onSurface,
-                fontFamily = JakartaFontFamily,
                 fontWeight = FontWeight.SemiBold
             ),
             cursorBrush = SolidColor(scheme.onSurface),
@@ -1098,26 +1083,20 @@ internal fun NativeIdentifierRow(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(vertical = 5.dp)
-            .clip(RoundedCornerShape(14.dp))
-            .background(scheme.surface)
-            .padding(start = 14.dp, end = 6.dp, top = 8.dp, bottom = 8.dp)
+            .padding(start = 14.dp, end = 4.dp, top = 8.dp, bottom = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = label,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.Medium,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.labelMedium,
+                color = scheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(3.dp))
+            Spacer(modifier = Modifier.height(2.dp))
             BasicTextField(
                 value = value,
                 onValueChange = onValueChange,
                 singleLine = true,
-                textStyle = TextStyle(
-                    fontSize = 12.5.sp,
+                textStyle = MaterialTheme.typography.bodySmall.copy(
                     fontFamily = FontFamily.Monospace,
                     fontWeight = FontWeight.SemiBold,
                     color = scheme.onSurface

@@ -113,20 +113,20 @@ val IsoVaultProShapes = Shapes(
     extraLarge = RoundedCornerShape(24.dp)
 )
 
-val ShapeCardExtraLarge = RoundedCornerShape(24.dp)
-val ShapeCardStandard = RoundedCornerShape(20.dp)
+val ShapeCardExtraLarge = RoundedCornerShape(20.dp)
+val ShapeCardStandard = RoundedCornerShape(16.dp)
 val ShapeTileLarge = RoundedCornerShape(16.dp)
 val ShapeThumbnailMedium = RoundedCornerShape(12.dp)
-val ShapeFloatingBar = RoundedCornerShape(28.dp)
-val ShapeBulkActionBar = RoundedCornerShape(24.dp)
+val ShapeFloatingBar = RoundedCornerShape(24.dp)
+val ShapeBulkActionBar = RoundedCornerShape(20.dp)
 
 /**
- * Grouped list row corner helper:
- * Outer corner 20dp, inner corner 6dp, gap 2dp.
+ * M3E Grouped list row corner helper:
+ * Outer corner 18dp, inner corner 4dp, gap 2dp.
  */
 fun groupedRowShape(isTop: Boolean, isBottom: Boolean): RoundedCornerShape {
-    val topRadius = if (isTop) 20.dp else 6.dp
-    val bottomRadius = if (isBottom) 20.dp else 6.dp
+    val topRadius = if (isTop) 18.dp else 4.dp
+    val bottomRadius = if (isBottom) 18.dp else 4.dp
     return RoundedCornerShape(topRadius, topRadius, bottomRadius, bottomRadius)
 }
 

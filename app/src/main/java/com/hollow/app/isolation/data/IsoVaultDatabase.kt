@@ -12,6 +12,7 @@ import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.AuditAction
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.HideScope
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 
 class IsoVaultConverters {
@@ -61,7 +62,7 @@ class IsoVaultConverters {
         AppIsolationConfig::class,
         AccessAuditLog::class
     ],
-    version = 12,
+    version = 13,
     exportSchema = false
 )
 @TypeConverters(IsoVaultConverters::class)
@@ -231,6 +232,17 @@ abstract class IsoVaultDatabase : RoomDatabase() {
             }
         }
 
+        val MIGRATION_12_13 = object : androidx.room.migration.Migration(12, 13) {
+            override fun migrate(db: androidx.sqlite.db.SupportSQLiteDatabase) {
+                db.execSQL(
+                    "ALTER TABLE `app_isolation_configs` ADD COLUMN `hideScopesMask` INTEGER NOT NULL DEFAULT ${HideScope.DEFAULT_HIDDEN_MASK}"
+                )
+                db.execSQL(
+                    "ALTER TABLE `app_isolation_configs` ADD COLUMN `hideScopeCustomized` INTEGER NOT NULL DEFAULT 0"
+                )
+            }
+        }
+
         fun getDatabase(context: Context): IsoVaultDatabase {
             return INSTANCE ?: synchronized(this) {
                 val instance = Room.databaseBuilder(
@@ -238,7 +250,7 @@ abstract class IsoVaultDatabase : RoomDatabase() {
                     IsoVaultDatabase::class.java,
                     "isovault_database"
                 )
-                    .addMigrations(MIGRATION_10_11, MIGRATION_11_12)
+                    .addMigrations(MIGRATION_10_11, MIGRATION_11_12, MIGRATION_12_13)
                     .fallbackToDestructiveMigration()
                     .fallbackToDestructiveMigrationOnDowngrade()
                     .build()

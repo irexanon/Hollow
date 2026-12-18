@@ -58,8 +58,15 @@ object IsolationRuleManager {
         val donorPkg: String = "",
         val donorSourceDir: String = "",
         val donorIconRes: Int = 0,
-        val customIconBase64: String = ""
-    )
+        val customIconBase64: String = "",
+        val hideScopesMask: Int = HideScope.DEFAULT_HIDDEN_MASK,
+        val changedAt: Long = 0L
+    ) {
+        fun shouldHideInScope(scope: Int): Boolean {
+            if (visibilityMode != LauncherVisibilityMode.HIDDEN) return false
+            return HideScope.hasScope(hideScopesMask, scope)
+        }
+    }
 
     /**
      * Per-App Device Identity, Chrome/WebView Footprint & VPN/Proxy rule read by hooked target apps.
@@ -181,6 +188,8 @@ object IsolationRuleManager {
     const val KEY_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
     const val KEY_WORK_USER_IDS = "detected_work_user_ids"
     const val KEY_CLONED_USER_IDS = "detected_cloned_user_ids"
+    const val KEY_PRIVATE_USER_IDS = "detected_private_user_ids"
+    const val KEY_A14_OVERLAYS_ENABLED = "android14_icon_overlays_enabled"
     private const val PREFIX_CUSTOM_ICON = "stealth_icon_b64_"
 
     fun publishSystemUiTrigger(enabled: Boolean, customDialerCode: String = "") {
@@ -198,7 +207,8 @@ object IsolationRuleManager {
     fun publishWorkAndLauncherSettings(
         hideWorkTab: Boolean,
         removeWorkBadge: Boolean,
-        removeClonedBadge: Boolean = true
+        removeClonedBadge: Boolean = true,
+        android14IconOverlaysEnabled: Boolean = true
     ) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
@@ -206,6 +216,7 @@ object IsolationRuleManager {
                 .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, hideWorkTab)
                 .putBoolean(KEY_REMOVE_WORK_BADGE, removeWorkBadge)
                 .putBoolean(KEY_REMOVE_CLONED_BADGE, removeClonedBadge)
+                .putBoolean(KEY_A14_OVERLAYS_ENABLED, android14IconOverlaysEnabled)
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
@@ -214,13 +225,15 @@ object IsolationRuleManager {
 
     fun publishDetectedProfiles(
         workUids: Set<Int>,
-        clonedUids: Set<Int>
+        clonedUids: Set<Int>,
+        privateUids: Set<Int> = emptySet()
     ) {
         val app = IsoVaultApp.instanceOrNull() ?: return
         try {
             getReadableSharedPrefs(app).edit()
                 .putString(KEY_WORK_USER_IDS, workUids.joinToString(","))
                 .putString(KEY_CLONED_USER_IDS, clonedUids.joinToString(","))
+                .putString(KEY_PRIVATE_USER_IDS, privateUids.joinToString(","))
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
@@ -304,7 +317,8 @@ object IsolationRuleManager {
     }
 
     internal fun sanitizeField(value: String, replacement: String = " "): String =
-        value.replace("|", replacement)
+        value.replace("\r\n", "\n")
+            .replace("|", replacement)
             .replace("\r", replacement)
             .replace("\n", replacement)
             .trim()
@@ -334,6 +348,11 @@ object IsolationRuleManager {
                 settings.hollowIconPreset,
                 settings.hollowCustomIconDonorPkg
             )
+            val hollowMask = HideScope.withScope(
+                settings.defaultHideScopesMask,
+                HideScope.NOTIFICATIONS,
+                false
+            )
             entries.add(
                 listOf(
                     MODULE_PKG,
@@ -345,7 +364,9 @@ object IsolationRuleManager {
                     if (settings.hollowSpoofInSettings) "1" else "0",
                     sanitizeField(settings.hollowCustomIconDonorPkg, ""),
                     sanitizeField(donorSrc, ""),
-                    donorRes.toString()
+                    donorRes.toString(),
+                    hollowMask.toString(),
+                    System.currentTimeMillis().toString()
                 ).joinToString("|")
             )
             if (settings.hollowCustomIconBase64.isNotBlank()) {
@@ -376,6 +397,15 @@ object IsolationRuleManager {
                     cfg.disguiseIconPreset,
                     cfg.customIconDonorPkg
                 )
+                val resolvedMask = if (cfg.hideScopeCustomized) {
+                    cfg.hideScopesMask
+                } else {
+                    HideScope.withScope(
+                        cfg.hideScopesMask,
+                        HideScope.NOTIFICATIONS,
+                        cfg.hideInSystemUiRecents || cfg.launcherVisibilityMode == LauncherVisibilityMode.HIDDEN
+                    )
+                }
                 entries.add(
                     listOf(
                         key,
@@ -387,7 +417,9 @@ object IsolationRuleManager {
                         if (cfg.spoofInSettings) "1" else "0",
                         sanitizeField(cfg.customIconDonorPkg, ""),
                         sanitizeField(donorSrc, ""),
-                        donorRes.toString()
+                        donorRes.toString(),
+                        resolvedMask.toString(),
+                        cfg.lastAccessedTimestamp.coerceAtLeast(cfg.createdAt).toString()
                     ).joinToString("|")
                 )
                 if (cfg.customIconBase64.isNotBlank()) {
@@ -565,6 +597,7 @@ object IsolationRuleManager {
                 .putBoolean(KEY_HIDE_WORK_PROFILE_TAB, settings.hideWorkProfileInLauncher)
                 .putBoolean(KEY_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
                 .putBoolean(KEY_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
+                .putBoolean(KEY_A14_OVERLAYS_ENABLED, settings.android14IconOverlaysEnabled)
                 .commit()
             ensureWorldReadable(app)
         } catch (_: Throwable) {
@@ -825,6 +858,16 @@ object IsolationRuleManager {
             }
 
             val iconB64 = customIconLookup?.invoke(rawKey).orEmpty()
+            val parsedScopeMask = if (!isTransitionalOrder && parts.size >= 11) {
+                parts[10].toIntOrNull() ?: HideScope.DEFAULT_HIDDEN_MASK
+            } else {
+                HideScope.DEFAULT_HIDDEN_MASK
+            }
+            val parsedChangedAt = if (!isTransitionalOrder && parts.size >= 12) {
+                parts[11].toLongOrNull() ?: 0L
+            } else {
+                0L
+            }
 
             out[rawKey] = StealthRule(
                 packageName = pkg,
@@ -839,7 +882,9 @@ object IsolationRuleManager {
                 donorPkg = donorPkg,
                 donorSourceDir = donorSourceDir,
                 donorIconRes = donorIconRes,
-                customIconBase64 = iconB64
+                customIconBase64 = iconB64,
+                hideScopesMask = parsedScopeMask,
+                changedAt = parsedChangedAt
             )
         }
         return out

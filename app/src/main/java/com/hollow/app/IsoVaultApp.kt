@@ -41,6 +41,7 @@ class IsoVaultApp : Application() {
         instance = this
 
         applicationScope.launch {
+            com.hollow.app.isolation.service.LauncherAliasGuard.ensureVisibleAliasIfNeeded(this@IsoVaultApp)
             RootDeadmanWatchdog.init(this@IsoVaultApp)
         }
     }

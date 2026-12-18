@@ -4,6 +4,7 @@ import androidx.room.Entity
 import androidx.room.PrimaryKey
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.HideScope
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 
 @Entity(tableName = "app_isolation_configs")
@@ -25,6 +26,8 @@ data class AppIsolationConfig(
     val spoofInSettings: Boolean = true,
     val customIconBase64: String = "",
     val customIconDonorPkg: String = "",
+    val hideScopesMask: Int = HideScope.DEFAULT_HIDDEN_MASK,
+    val hideScopeCustomized: Boolean = false,
     // Independent Per-App Device Identity & Privacy Spoofing fields
     val isIdentitySpoofed: Boolean = false,
     val deviceProfilePreset: DeviceProfilePreset = DeviceProfilePreset.REAL_HARDWARE,

@@ -115,8 +115,8 @@ fun HollowScreenHeader(
         horizontalArrangement = Arrangement.SpaceBetween,
         modifier = modifier
             .fillMaxWidth()
-            .heightIn(min = 56.dp)
-            .padding(vertical = 4.dp)
+            .heightIn(min = 52.dp)
+            .padding(vertical = 2.dp)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
@@ -134,19 +134,19 @@ fun HollowScreenHeader(
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(40.dp)
+                            .size(36.dp)
                             .clip(CircleShape)
-                            .background(scheme.surface)
+                            .background(scheme.surfaceContainer)
                     ) {
                         Icon(
                             imageVector = Icons.AutoMirrored.Filled.ArrowBack,
                             contentDescription = "Back",
                             tint = scheme.onSurface,
-                            modifier = Modifier.size(19.dp)
+                            modifier = Modifier.size(18.dp)
                         )
                     }
                 }
-                Spacer(modifier = Modifier.width(8.dp))
+                Spacer(modifier = Modifier.width(6.dp))
             }
             Column(modifier = Modifier.weight(1f)) {
                 Row(
@@ -155,7 +155,7 @@ fun HollowScreenHeader(
                 ) {
                     Text(
                         text = title,
-                        style = MaterialTheme.typography.headlineSmall,
+                        style = MaterialTheme.typography.titleLarge,
                         color = scheme.onBackground,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis,
@@ -166,7 +166,6 @@ fun HollowScreenHeader(
                     }
                 }
                 if (!subtitle.isNullOrBlank()) {
-                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = subtitle,
                         style = MaterialTheme.typography.bodySmall,
@@ -179,10 +178,10 @@ fun HollowScreenHeader(
         }
 
         if (actions != null) {
-            Spacer(modifier = Modifier.width(8.dp))
+            Spacer(modifier = Modifier.width(6.dp))
             Row(
                 verticalAlignment = Alignment.CenterVertically,
-                horizontalArrangement = Arrangement.spacedBy(6.dp),
+                horizontalArrangement = Arrangement.spacedBy(4.dp),
                 content = actions
             )
         }
@@ -196,7 +195,7 @@ fun HollowSectionLabel(
 ) {
     Text(
         text = text,
-        style = MaterialTheme.typography.labelSmall,
+        style = MaterialTheme.typography.labelMedium,
         color = MaterialTheme.colorScheme.onSurfaceVariant,
         modifier = modifier.padding(top = 6.dp, start = 4.dp, bottom = 2.dp)
     )
@@ -403,7 +402,7 @@ fun StatusBadge(
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 9.dp, vertical = 4.dp)
+            modifier = Modifier.padding(horizontal = 8.dp, vertical = 3.dp)
         ) {
             Box(
                 modifier = Modifier
@@ -415,9 +414,7 @@ fun StatusBadge(
             Text(
                 text = text,
                 color = color,
-                fontSize = 11.sp,
-                fontWeight = FontWeight.SemiBold,
-                fontFamily = JakartaFontFamily,
+                style = MaterialTheme.typography.labelSmall,
                 softWrap = false,
                 maxLines = 1
             )
@@ -452,46 +449,43 @@ fun CyberStatCard(
     val scheme = MaterialTheme.colorScheme
     Card(
         colors = CardDefaults.cardColors(containerColor = scheme.surface),
-        shape = RoundedCornerShape(20.dp),
+        shape = RoundedCornerShape(16.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier.testTag(testTag)
     ) {
         Row(
             verticalAlignment = Alignment.CenterVertically,
-            modifier = Modifier.padding(horizontal = 14.dp, vertical = 12.dp)
+            modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Box(
                 contentAlignment = Alignment.Center,
                 modifier = Modifier
-                    .size(38.dp)
-                    .clip(RoundedCornerShape(11.dp))
+                    .size(34.dp)
+                    .clip(RoundedCornerShape(10.dp))
                     .background(accentColor.copy(alpha = 0.14f))
             ) {
                 Icon(
                     imageVector = icon,
                     contentDescription = null,
                     tint = accentColor,
-                    modifier = Modifier.size(19.dp)
+                    modifier = Modifier.size(18.dp)
                 )
             }
             Spacer(modifier = Modifier.width(10.dp))
             Column(modifier = Modifier.weight(1f)) {
                 Text(
                     text = title,
-                    fontSize = 13.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface,
-                    fontFamily = JakartaFontFamily,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis
                 )
                 Text(
                     text = if (subtitle.isNotBlank()) "$value • $subtitle" else value,
-                    fontSize = 11.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     maxLines = 1,
-                    overflow = TextOverflow.Ellipsis,
-                    fontFamily = JakartaFontFamily
+                    overflow = TextOverflow.Ellipsis
                 )
             }
         }
@@ -542,18 +536,18 @@ fun LsposedStatusBanner(
     val scheme = MaterialTheme.colorScheme
     val cardBgColor = scheme.surface
 
-    val (titleLine1, titleLine2) = when {
-        isChecking -> Pair("Your Privacy", "Your Rules")
-        isFullyActive -> Pair("Your Privacy", "Your Rules")
-        isRootActive && !isLsposedActive -> Pair("LSPosed Module", "Not Active")
-        !isRootActive && isLsposedActive -> Pair("Root Access", "Not Active")
-        else -> Pair("Root & LSPosed", "Not Active")
+    val (headline, subline) = when {
+        isChecking -> Pair("Your Privacy", "Checking Root & LSPosed")
+        isFullyActive -> Pair("Your Privacy", "Protection Engine Active")
+        isRootActive && !isLsposedActive -> Pair("LSPosed Inactive", "Enable HollowX module")
+        !isRootActive && isLsposedActive -> Pair("Root Inactive", "Grant root permission")
+        else -> Pair("Engine Inactive", "Root & LSPosed required")
     }
 
     val isPartial = !isChecking && !isFullyActive && (isLsposedActive || isRootActive)
 
     val pillText = when {
-        isChecking -> "Checking..."
+        isChecking -> "Checking"
         isFullyActive -> "Working"
         isPartial -> "Partial"
         else -> "Inactive"
@@ -573,30 +567,30 @@ fun LsposedStatusBanner(
 
     Card(
         colors = CardDefaults.cardColors(containerColor = cardBgColor),
-        shape = RoundedCornerShape(24.dp),
+        shape = RoundedCornerShape(20.dp),
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = modifier
             .fillMaxWidth()
-            .clip(RoundedCornerShape(24.dp))
+            .m3eSpringPress(pressedScale = 0.985f)
+            .clip(RoundedCornerShape(20.dp))
             .clickable { onToggle() }
             .testTag("lsposed_status_banner")
     ) {
         Box(
             modifier = Modifier
                 .fillMaxWidth()
-                .height(144.dp)
+                .heightIn(min = 96.dp)
         ) {
-            // 05 — Pattern Dots Background with Diagonal Cut & Animated White Dot Matrix
+            // Subtle diagonal dot matrix on right side
             Canvas(modifier = Modifier.matchParentSize()) {
                 val w = size.width
                 val h = size.height
 
-                // Right-side darker diagonal panel (05 — Pattern Dots style)
                 val darkPanelPath = Path().apply {
-                    moveTo(w * 0.56f, 0f)
+                    moveTo(w * 0.60f, 0f)
                     lineTo(w, 0f)
                     lineTo(w, h)
-                    lineTo(w * 0.42f, h)
+                    lineTo(w * 0.48f, h)
                     close()
                 }
                 drawPath(
@@ -604,46 +598,43 @@ fun LsposedStatusBanner(
                     color = scheme.surfaceContainerLow
                 )
 
-                // Subtle diagonal separator highlight
                 drawLine(
                     brush = Brush.linearGradient(
                         colors = listOf(
                             scheme.onSurface.copy(alpha = 0.02f),
-                            scheme.onSurface.copy(alpha = 0.08f),
+                            scheme.onSurface.copy(alpha = 0.07f),
                             scheme.onSurface.copy(alpha = 0.02f)
                         ),
-                        start = Offset(w * 0.56f, 0f),
-                        end = Offset(w * 0.42f, h)
+                        start = Offset(w * 0.60f, 0f),
+                        end = Offset(w * 0.48f, h)
                     ),
-                    start = Offset(w * 0.56f, 0f),
-                    end = Offset(w * 0.42f, h),
+                    start = Offset(w * 0.60f, 0f),
+                    end = Offset(w * 0.48f, h),
                     strokeWidth = 1.dp.toPx()
                 )
 
-                // Animated Dot Pattern across the right half
-                val spacing = 11.dp.toPx()
-                val baseDotRadius = 1.25.dp.toPx()
-                val startX = w * 0.44f
-                val emblemCenterX = w * 0.77f
-                val emblemCenterY = h * 0.44f
-                val maxDist = w * 0.36f
+                val spacing = 10.dp.toPx()
+                val baseDotRadius = 1.15.dp.toPx()
+                val startX = w * 0.50f
+                val emblemCenterX = w * 0.80f
+                val emblemCenterY = h * 0.45f
+                val maxDist = w * 0.32f
 
                 var x = startX
                 var col = 0
                 while (x < w - 8.dp.toPx()) {
-                    var y = 10.dp.toPx()
+                    var y = 8.dp.toPx()
                     var row = 0
                     while (y < h - 8.dp.toPx()) {
-                        // Keep dots inside the right diagonal zone
-                        val diagBoundaryX = w * 0.56f - (y / h) * (w * 0.14f)
+                        val diagBoundaryX = w * 0.60f - (y / h) * (w * 0.12f)
                         if (x >= diagBoundaryX) {
                             val dx = x - emblemCenterX
                             val dy = y - emblemCenterY
                             val dist = kotlin.math.sqrt(dx * dx + dy * dy)
                             val radialFactor = (1f - (dist / maxDist).coerceIn(0f, 1f))
                             val pulse = (kotlin.math.sin(wavePhase - dist * 0.045f + (col + row) * 0.35f) + 1f) * 0.5f
-                            val dotAlpha = (0.07f + radialFactor * 0.24f * (0.45f + 0.55f * pulse)).coerceIn(0.05f, 0.38f)
-                            val radiusScale = 0.85f + 0.35f * pulse
+                            val dotAlpha = (0.06f + radialFactor * 0.22f * (0.45f + 0.55f * pulse)).coerceIn(0.05f, 0.34f)
+                            val radiusScale = 0.85f + 0.3f * pulse
 
                             drawCircle(
                                 color = scheme.onSurface.copy(alpha = dotAlpha),
@@ -659,80 +650,32 @@ fun LsposedStatusBanner(
                 }
             }
 
-            // Main Foreground Content
             Row(
                 verticalAlignment = Alignment.CenterVertically,
                 modifier = Modifier
                     .fillMaxWidth()
-                    .padding(horizontal = 22.dp, vertical = 18.dp)
+                    .padding(horizontal = 16.dp, vertical = 14.dp)
             ) {
-                // Left Column: Stacked Title
                 Column(
                     modifier = Modifier.weight(1f),
                     verticalArrangement = Arrangement.Center
                 ) {
                     Text(
-                        text = titleLine1,
-                        style = MaterialTheme.typography.headlineSmall,
+                        text = headline,
+                        style = MaterialTheme.typography.titleLarge.copy(fontWeight = FontWeight.SemiBold),
                         color = scheme.onSurface,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
+                    Spacer(modifier = Modifier.height(2.dp))
                     Text(
-                        text = titleLine2,
-                        style = MaterialTheme.typography.headlineSmall,
-                        color = scheme.onSurface,
+                        text = subline,
+                        style = MaterialTheme.typography.bodySmall,
+                        color = scheme.onSurfaceVariant,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
-                }
-
-                // Right Dot Section: Shield Icon + Working / Inactive Pill inside the Dot Matrix Area
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    verticalArrangement = Arrangement.Center,
-                    modifier = Modifier.padding(start = 8.dp)
-                ) {
-                    Box(
-                        modifier = Modifier.size(64.dp),
-                        contentAlignment = Alignment.Center
-                    ) {
-                        Canvas(
-                            modifier = Modifier
-                                .size(60.dp)
-                                .graphicsLayer { rotationZ = ringRotation }
-                        ) {
-                            val strokePx = 1.5.dp.toPx()
-                            val radius = (this.size.minDimension - strokePx) / 2f
-                            val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
-                                intervals = floatArrayOf(5.dp.toPx(), 4.dp.toPx()),
-                                phase = 0f
-                            )
-                            drawCircle(
-                                color = scheme.onSurface.copy(alpha = 0.28f),
-                                radius = radius,
-                                style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
-                            )
-                        }
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(scheme.surfaceContainerHigh)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Shield,
-                                contentDescription = null,
-                                tint = scheme.onSurface,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                    }
-
                     Spacer(modifier = Modifier.height(8.dp))
-
-                    // Status Pill (Working / Partial / Inactive) inside the Dot Section
                     Surface(
                         color = pillBgColor,
                         shape = RoundedCornerShape(50),
@@ -742,14 +685,67 @@ fun LsposedStatusBanner(
                     ) {
                         Row(
                             verticalAlignment = Alignment.CenterVertically,
-                            modifier = Modifier.padding(horizontal = 12.dp, vertical = 4.dp)
+                            modifier = Modifier.padding(horizontal = 10.dp, vertical = 3.dp)
                         ) {
+                            if (isChecking) {
+                                M3eLoadingIndicator(
+                                    size = 12.dp,
+                                    color = pillTextColor
+                                )
+                            } else {
+                                Box(
+                                    modifier = Modifier
+                                        .size(6.dp)
+                                        .clip(CircleShape)
+                                        .background(pillTextColor)
+                                )
+                            }
+                            Spacer(modifier = Modifier.width(5.dp))
                             Text(
                                 text = pillText,
-                                style = MaterialTheme.typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.labelMedium,
                                 color = pillTextColor
                             )
                         }
+                    }
+                }
+
+                Spacer(modifier = Modifier.width(12.dp))
+
+                Box(
+                    modifier = Modifier.size(54.dp),
+                    contentAlignment = Alignment.Center
+                ) {
+                    Canvas(
+                        modifier = Modifier
+                            .size(52.dp)
+                            .graphicsLayer { rotationZ = ringRotation }
+                    ) {
+                        val strokePx = 1.4.dp.toPx()
+                        val radius = (this.size.minDimension - strokePx) / 2f
+                        val dashEffect = androidx.compose.ui.graphics.PathEffect.dashPathEffect(
+                            intervals = floatArrayOf(4.5.dp.toPx(), 3.5.dp.toPx()),
+                            phase = 0f
+                        )
+                        drawCircle(
+                            color = scheme.onSurface.copy(alpha = 0.25f),
+                            radius = radius,
+                            style = Stroke(width = strokePx, pathEffect = dashEffect, cap = StrokeCap.Round)
+                        )
+                    }
+                    Box(
+                        contentAlignment = Alignment.Center,
+                        modifier = Modifier
+                            .size(38.dp)
+                            .clip(RoundedCornerShape(12.dp))
+                            .background(scheme.surfaceContainerHigh)
+                    ) {
+                        Icon(
+                            imageVector = Icons.Default.Shield,
+                            contentDescription = null,
+                            tint = scheme.onSurface,
+                            modifier = Modifier.size(19.dp)
+                        )
                     }
                 }
             }
@@ -757,6 +753,10 @@ fun LsposedStatusBanner(
     }
 }
 
+/**
+ * M3 Expressive Connected Segmented Control (inspired by m3e-canvas connected button group):
+ * 3.dp gap, 20.dp outer capsule corners, 6.dp inner connected corners.
+ */
 @Composable
 fun ProSegmentedTabRow(
     options: List<Pair<String, ImageVector?>>,
@@ -765,53 +765,52 @@ fun ProSegmentedTabRow(
     modifier: Modifier = Modifier
 ) {
     val scheme = MaterialTheme.colorScheme
-    Surface(
-        color = scheme.surface,
-        shape = RoundedCornerShape(14.dp),
-        modifier = modifier.fillMaxWidth()
+    Row(
+        modifier = modifier.fillMaxWidth(),
+        horizontalArrangement = Arrangement.spacedBy(3.dp)
     ) {
-        Row(
-            modifier = Modifier
-                .fillMaxWidth()
-                .padding(4.dp),
-            horizontalArrangement = Arrangement.spacedBy(4.dp)
-        ) {
-            options.forEachIndexed { index, (label, icon) ->
-                val selected = selectedIndex == index
-                val bgColor = if (selected) scheme.primary else Color.Transparent
-                val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
-                Box(
-                    contentAlignment = Alignment.Center,
-                    modifier = Modifier
-                        .weight(1f)
-                        .clip(RoundedCornerShape(10.dp))
-                        .background(bgColor)
-                        .clickable { onSelect(index) }
-                        .padding(vertical = 9.dp, horizontal = 8.dp)
+        options.forEachIndexed { index, (label, icon) ->
+            val selected = selectedIndex == index
+            val itemShape by rememberConnectedPillShape(
+                index = index,
+                lastIndex = options.lastIndex,
+                selected = selected
+            )
+            val bgColor = if (selected) scheme.primary else scheme.surfaceContainer
+            val contentColor = if (selected) scheme.onPrimary else scheme.onSurfaceVariant
+            Box(
+                contentAlignment = Alignment.Center,
+                modifier = Modifier
+                    .weight(1f)
+                    .heightIn(min = 40.dp)
+                    .m3eSpringPress(pressedScale = 0.96f)
+                    .clip(itemShape)
+                    .background(bgColor)
+                    .clickable { onSelect(index) }
+                    .padding(vertical = 8.dp, horizontal = 8.dp)
+            ) {
+                Row(
+                    verticalAlignment = Alignment.CenterVertically,
+                    horizontalArrangement = Arrangement.Center
                 ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        horizontalArrangement = Arrangement.Center
-                    ) {
-                        if (icon != null) {
-                            Icon(
-                                imageVector = icon,
-                                contentDescription = null,
-                                tint = contentColor,
-                                modifier = Modifier.size(15.dp)
-                            )
-                            Spacer(modifier = Modifier.width(5.dp))
-                        }
-                        Text(
-                            text = label,
-                            color = contentColor,
-                            fontSize = 12.sp,
-                            fontWeight = if (selected) FontWeight.Bold else FontWeight.Medium,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis,
-                            fontFamily = JakartaFontFamily
+                    if (icon != null) {
+                        Icon(
+                            imageVector = icon,
+                            contentDescription = null,
+                            tint = contentColor,
+                            modifier = Modifier.size(16.dp)
                         )
+                        Spacer(modifier = Modifier.width(6.dp))
                     }
+                    Text(
+                        text = label,
+                        color = contentColor,
+                        style = MaterialTheme.typography.labelLarge.copy(
+                            fontWeight = if (selected) FontWeight.SemiBold else FontWeight.Medium
+                        ),
+                        maxLines = 1,
+                        overflow = TextOverflow.Ellipsis
+                    )
                 }
             }
         }

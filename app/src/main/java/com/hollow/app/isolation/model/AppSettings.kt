@@ -66,6 +66,10 @@ data class AppSettings(
     val hideWorkProfileInLauncher: Boolean = false,
     val removeWorkProfileBadge: Boolean = true,
     val removeClonedProfileBadge: Boolean = true,
+    // Android 14+ FabricatedOverlay system-wide icon spoofing toggle
+    val android14IconOverlaysEnabled: Boolean = true,
+    // Default hide scope bitmask for newly hidden apps
+    val defaultHideScopesMask: Int = HideScope.DEFAULT_HIDDEN_MASK,
     val customProxyServers: List<VpnProxyServer> = emptyList()
 ) {
     val allProxyServers: List<VpnProxyServer>
@@ -118,6 +122,8 @@ object SettingsStore {
     private const val K_HIDE_WORK_PROFILE = "hide_work_profile_in_launcher"
     private const val K_REMOVE_WORK_BADGE = "remove_work_profile_badge"
     private const val K_REMOVE_CLONED_BADGE = "remove_cloned_profile_badge"
+    private const val K_A14_ICON_OVERLAYS = "android14_icon_overlays_enabled"
+    private const val K_DEFAULT_HIDE_SCOPES = "default_hide_scopes_mask"
     private const val K_CUSTOM_SERVERS_JSON = "custom_proxy_servers_json"
 
     fun load(context: Context): AppSettings {
@@ -203,6 +209,8 @@ object SettingsStore {
             hideWorkProfileInLauncher = p.getBoolean(K_HIDE_WORK_PROFILE, false),
             removeWorkProfileBadge = p.getBoolean(K_REMOVE_WORK_BADGE, true),
             removeClonedProfileBadge = p.getBoolean(K_REMOVE_CLONED_BADGE, true),
+            android14IconOverlaysEnabled = p.getBoolean(K_A14_ICON_OVERLAYS, true),
+            defaultHideScopesMask = p.getInt(K_DEFAULT_HIDE_SCOPES, HideScope.DEFAULT_HIDDEN_MASK),
             customProxyServers = customServers
         )
     }
@@ -255,6 +263,8 @@ object SettingsStore {
             .putBoolean(K_HIDE_WORK_PROFILE, settings.hideWorkProfileInLauncher)
             .putBoolean(K_REMOVE_WORK_BADGE, settings.removeWorkProfileBadge)
             .putBoolean(K_REMOVE_CLONED_BADGE, settings.removeClonedProfileBadge)
+            .putBoolean(K_A14_ICON_OVERLAYS, settings.android14IconOverlaysEnabled)
+            .putInt(K_DEFAULT_HIDE_SCOPES, settings.defaultHideScopesMask)
             .putString(K_CUSTOM_SERVERS_JSON, encodeCustomServers(settings.customProxyServers))
             .commit()
         if (settings.hasCompletedOnboarding) {
@@ -267,7 +277,8 @@ object SettingsStore {
         IsolationRuleManager.publishWorkAndLauncherSettings(
             hideWorkTab = settings.hideWorkProfileInLauncher,
             removeWorkBadge = settings.removeWorkProfileBadge,
-            removeClonedBadge = settings.removeClonedProfileBadge
+            removeClonedBadge = settings.removeClonedProfileBadge,
+            android14IconOverlaysEnabled = settings.android14IconOverlaysEnabled
         )
     }
 

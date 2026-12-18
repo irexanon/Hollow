@@ -17,11 +17,10 @@ import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.Check
 import androidx.compose.material.icons.filled.ChevronRight
@@ -39,9 +38,11 @@ import androidx.compose.material3.IconButton
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.OutlinedTextField
 import androidx.compose.material3.OutlinedTextFieldDefaults
+import androidx.compose.material3.Surface
 import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
 import androidx.compose.runtime.getValue
@@ -52,20 +53,21 @@ import androidx.compose.runtime.setValue
 import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
+import androidx.compose.ui.graphics.Color
+import androidx.compose.ui.graphics.Shape
 import androidx.compose.ui.platform.testTag
 import androidx.compose.ui.text.font.FontWeight
+import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.material3.minimumInteractiveComponentSize
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.pkg.InstalledAppInfo
 import com.hollow.app.isolation.ui.components.HollowScreenHeader
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
-import com.hollow.app.ui.theme.JakartaFontFamily
+import com.hollow.app.ui.theme.groupedRowShape
 
 @Composable
 fun DeviceSpooferScreen(
@@ -195,28 +197,28 @@ fun DeviceSpooferScreen(
             }
         )
 
-        Spacer(modifier = Modifier.height(10.dp))
+        Spacer(modifier = Modifier.height(8.dp))
 
         if (spoofedAppsCount > 0 || showAllAppsMode || searchQuery.isNotBlank()) {
-            // Search Input
             OutlinedTextField(
                 value = searchQuery,
                 onValueChange = { searchQuery = it },
+                textStyle = MaterialTheme.typography.bodyMedium,
                 placeholder = {
                     Text(
                         text = if (showAllAppsMode) "Search installed apps..." else "Search protected apps...",
                         color = scheme.onSurfaceVariant,
-                        fontSize = 13.sp,
+                        style = MaterialTheme.typography.bodyMedium,
                         maxLines = 1,
-                        overflow = TextOverflow.Ellipsis,
-                        fontFamily = JakartaFontFamily
+                        overflow = TextOverflow.Ellipsis
                     )
                 },
                 leadingIcon = {
                     Icon(
                         imageVector = Icons.Default.Search,
                         contentDescription = "Search",
-                        tint = scheme.onSurfaceVariant
+                        tint = scheme.onSurfaceVariant,
+                        modifier = Modifier.size(18.dp)
                     )
                 },
                 trailingIcon = {
@@ -225,7 +227,8 @@ fun DeviceSpooferScreen(
                             Icon(
                                 imageVector = Icons.Default.Clear,
                                 contentDescription = "Clear search",
-                                tint = scheme.onSurfaceVariant
+                                tint = scheme.onSurfaceVariant,
+                                modifier = Modifier.size(18.dp)
                             )
                         }
                     }
@@ -234,7 +237,7 @@ fun DeviceSpooferScreen(
                 shape = RoundedCornerShape(50),
                 colors = OutlinedTextFieldDefaults.colors(
                     focusedBorderColor = scheme.primary,
-                    unfocusedBorderColor = androidx.compose.ui.graphics.Color.Transparent,
+                    unfocusedBorderColor = Color.Transparent,
                     focusedContainerColor = scheme.surface,
                     unfocusedContainerColor = scheme.surface
                 ),
@@ -242,7 +245,7 @@ fun DeviceSpooferScreen(
                     .fillMaxWidth()
                     .testTag("device_spoofer_search_input")
             )
-            Spacer(modifier = Modifier.height(10.dp))
+            Spacer(modifier = Modifier.height(8.dp))
         }
 
         if (displayedApps.isEmpty()) {
@@ -252,58 +255,68 @@ fun DeviceSpooferScreen(
                     .fillMaxWidth(),
                 contentAlignment = Alignment.Center
             ) {
-                Column(
-                    horizontalAlignment = Alignment.CenterHorizontally,
-                    modifier = Modifier.padding(horizontal = 28.dp)
+                Surface(
+                    shape = RoundedCornerShape(20.dp),
+                    color = scheme.surface,
+                    modifier = Modifier.fillMaxWidth()
                 ) {
-                    Box(
-                        contentAlignment = Alignment.Center,
-                        modifier = Modifier
-                            .size(68.dp)
-                            .clip(CircleShape)
-                            .background(scheme.primaryContainer)
+                    Column(
+                        horizontalAlignment = Alignment.CenterHorizontally,
+                        modifier = Modifier.padding(horizontal = 24.dp, vertical = 24.dp)
                     ) {
-                        Icon(
-                            imageVector = Icons.Default.Fingerprint,
-                            contentDescription = null,
-                            tint = scheme.onPrimaryContainer,
-                            modifier = Modifier.size(32.dp)
-                        )
-                    }
-                    Spacer(modifier = Modifier.height(14.dp))
-                    Text(
-                        text = if (searchQuery.isNotBlank()) "No matching apps found" else "No apps protected yet",
-                        fontSize = 17.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
-                    )
-                    Spacer(modifier = Modifier.height(6.dp))
-                    Text(
-                        text = if (searchQuery.isNotBlank()) "Try searching with a different app name."
-                        else "Tap '+ Add Apps' to isolate apps with fake hardware models, Android ID, IMEI, and privacy shields.",
-                        fontSize = 13.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
-                    )
-                    if (!showAllAppsMode) {
-                        Spacer(modifier = Modifier.height(16.dp))
-                        Button(
-                            onClick = { showAllAppsMode = true },
-                            shape = RoundedCornerShape(50),
-                            modifier = Modifier.testTag("empty_state_add_spoof_app")
+                        Box(
+                            contentAlignment = Alignment.Center,
+                            modifier = Modifier
+                                .size(52.dp)
+                                .clip(RoundedCornerShape(16.dp))
+                                .background(scheme.primaryContainer)
                         ) {
                             Icon(
-                                imageVector = Icons.Default.Add,
+                                imageVector = Icons.Default.Fingerprint,
                                 contentDescription = null,
-                                modifier = Modifier.size(18.dp)
+                                tint = scheme.onPrimaryContainer,
+                                modifier = Modifier.size(26.dp)
                             )
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Text(
-                                text = "Select Apps to Protect",
-                                fontWeight = FontWeight.SemiBold,
-                                fontFamily = JakartaFontFamily
-                            )
+                        }
+                        Spacer(modifier = Modifier.height(12.dp))
+                        Text(
+                            text = if (searchQuery.isNotBlank()) "No matching apps found" else "No apps protected yet",
+                            style = MaterialTheme.typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface,
+                            textAlign = TextAlign.Center
+                        )
+                        Spacer(modifier = Modifier.height(4.dp))
+                        Text(
+                            text = if (searchQuery.isNotBlank()) {
+                                "Try searching with a different app name."
+                            } else {
+                                "Tap 'Add Apps' to isolate apps with fake hardware models, Android ID, IMEI, and privacy shields."
+                            },
+                            style = MaterialTheme.typography.bodySmall,
+                            color = scheme.onSurfaceVariant,
+                            textAlign = TextAlign.Center
+                        )
+                        if (!showAllAppsMode) {
+                            Spacer(modifier = Modifier.height(14.dp))
+                            Button(
+                                onClick = { showAllAppsMode = true },
+                                shape = RoundedCornerShape(50),
+                                contentPadding = PaddingValues(horizontal = 18.dp, vertical = 10.dp),
+                                modifier = Modifier
+                                    .minimumInteractiveComponentSize()
+                                    .testTag("empty_state_add_spoof_app")
+                            ) {
+                                Icon(
+                                    imageVector = Icons.Default.Add,
+                                    contentDescription = null,
+                                    modifier = Modifier.size(16.dp)
+                                )
+                                Spacer(modifier = Modifier.width(6.dp))
+                                Text(
+                                    text = "Select Apps to Protect",
+                                    style = MaterialTheme.typography.labelLarge
+                                )
+                            }
                         }
                     }
                 }
@@ -311,12 +324,16 @@ fun DeviceSpooferScreen(
         } else {
             LazyColumn(
                 modifier = Modifier.weight(1f),
-                verticalArrangement = Arrangement.spacedBy(8.dp),
-                contentPadding = PaddingValues(bottom = 28.dp)
+                verticalArrangement = Arrangement.spacedBy(2.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
             ) {
-                items(displayedApps, key = { it.instanceKey }) { appInfo ->
+                itemsIndexed(displayedApps, key = { _, app -> app.instanceKey }) { index, appInfo ->
                     SpoofedAppCard(
                         appInfo = appInfo,
+                        shape = groupedRowShape(
+                            isTop = index == 0,
+                            isBottom = index == displayedApps.lastIndex
+                        ),
                         onConfigure = { editingAppKey = appInfo.instanceKey },
                         onToggleSpoof = { enabled ->
                             if (enabled) {
@@ -359,6 +376,7 @@ fun DeviceSpooferScreen(
 @Composable
 private fun SpoofedAppCard(
     appInfo: InstalledAppInfo,
+    shape: Shape,
     onConfigure: () -> Unit,
     onToggleSpoof: (Boolean) -> Unit
 ) {
@@ -378,10 +396,11 @@ private fun SpoofedAppCard(
         colors = CardDefaults.cardColors(
             containerColor = if (isSpoofed) scheme.surfaceContainerHigh else scheme.surface
         ),
-        shape = RoundedCornerShape(18.dp),
+        shape = shape,
         elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
         modifier = Modifier
             .fillMaxWidth()
+            .clip(shape)
             .clickable { onConfigure() }
             .testTag("spoofed_app_card_${appInfo.instanceKey}")
     ) {
@@ -390,7 +409,7 @@ private fun SpoofedAppCard(
             horizontalArrangement = Arrangement.SpaceBetween,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(horizontal = 14.dp, vertical = 12.dp)
+                .padding(horizontal = 12.dp, vertical = 10.dp)
         ) {
             Row(
                 verticalAlignment = Alignment.CenterVertically,
@@ -407,21 +426,22 @@ private fun SpoofedAppCard(
                         bitmap = iconBitmap,
                         contentDescription = appInfo.appName,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
                     )
                 } else {
                     Box(
                         contentAlignment = Alignment.Center,
                         modifier = Modifier
-                            .size(44.dp)
-                            .clip(RoundedCornerShape(12.dp))
+                            .size(40.dp)
+                            .clip(RoundedCornerShape(10.dp))
                             .background(scheme.primaryContainer)
                     ) {
                         Icon(
                             imageVector = Icons.Default.PhoneAndroid,
                             contentDescription = null,
-                            tint = scheme.onPrimaryContainer
+                            tint = scheme.onPrimaryContainer,
+                            modifier = Modifier.size(20.dp)
                         )
                     }
                 }
@@ -433,10 +453,8 @@ private fun SpoofedAppCard(
                     ) {
                         Text(
                             text = appInfo.appName,
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.SemiBold,
+                            style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
                             color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily,
                             maxLines = 1,
                             overflow = TextOverflow.Ellipsis,
                             modifier = Modifier.weight(1f, fill = false)
@@ -447,25 +465,23 @@ private fun SpoofedAppCard(
                                 modifier = Modifier
                                     .clip(RoundedCornerShape(6.dp))
                                     .background(scheme.tertiaryContainer)
-                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                    .padding(horizontal = 5.dp, vertical = 1.dp)
                             ) {
                                 Text(
                                     text = badgeLabel,
-                                    fontSize = 9.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    color = scheme.onTertiaryContainer,
-                                    fontFamily = JakartaFontFamily
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.Bold),
+                                    color = scheme.onTertiaryContainer
                                 )
                             }
                         }
                     }
-                    Spacer(modifier = Modifier.height(2.dp))
+                    Spacer(modifier = Modifier.height(1.dp))
                     Text(
                         text = subtitleText,
-                        fontSize = 12.sp,
+                        style = MaterialTheme.typography.bodySmall.copy(
+                            fontWeight = if (isSpoofed) FontWeight.Medium else FontWeight.Normal
+                        ),
                         color = if (isSpoofed) scheme.primary else scheme.onSurfaceVariant,
-                        fontWeight = if (isSpoofed) FontWeight.Medium else FontWeight.Normal,
-                        fontFamily = JakartaFontFamily,
                         maxLines = 1,
                         overflow = TextOverflow.Ellipsis
                     )
@@ -483,10 +499,8 @@ private fun SpoofedAppCard(
                             ) {
                                 Text(
                                     text = displayModel,
-                                    fontSize = 10.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily
+                                    style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary
                                 )
                             }
                             if (appInfo.hideRootAndXposed) {
@@ -498,10 +512,8 @@ private fun SpoofedAppCard(
                                 ) {
                                     Text(
                                         text = "Root Cloak",
-                                        fontSize = 10.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = scheme.secondary,
-                                        fontFamily = JakartaFontFamily
+                                        style = MaterialTheme.typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.secondary
                                     )
                                 }
                             }
@@ -521,16 +533,16 @@ private fun SpoofedAppCard(
                         checkedTrackColor = scheme.primary,
                         uncheckedThumbColor = scheme.onSurfaceVariant,
                         uncheckedTrackColor = scheme.surfaceContainerHigh,
-                        uncheckedBorderColor = androidx.compose.ui.graphics.Color.Transparent
+                        uncheckedBorderColor = Color.Transparent
                     ),
                     modifier = Modifier.testTag("switch_spoof_${appInfo.instanceKey}")
                 )
-                Spacer(modifier = Modifier.width(6.dp))
+                Spacer(modifier = Modifier.width(4.dp))
                 Icon(
                     imageVector = Icons.Default.ChevronRight,
                     contentDescription = "Configure",
                     tint = scheme.onSurfaceVariant,
-                    modifier = Modifier.size(24.dp)
+                    modifier = Modifier.size(20.dp)
                 )
             }
         }

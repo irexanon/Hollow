@@ -461,7 +461,7 @@ fun GettingStartedScreen(
                     ),
                     modifier = Modifier
                         .fillMaxWidth()
-                        .height(54.dp)
+                        .height(48.dp)
                         .testTag(if (isFirstPage) "btn_next_onboarding" else "btn_complete_onboarding")
                 ) {
                     AnimatedContent(
@@ -482,9 +482,7 @@ fun GettingStartedScreen(
                                     isOnboardingMode -> "Start using HollowX"
                                     else -> "Done"
                                 },
-                                fontSize = 15.5.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily
+                                style = MaterialTheme.typography.labelLarge
                             )
                             if (onFirstPage) {
                                 Spacer(modifier = Modifier.width(8.dp))
@@ -503,7 +501,7 @@ fun GettingStartedScreen(
 }
 
 /**
- * Page 1: Expressive Centerpiece Emblem + Unified 28.dp Material 3 Features & Usage Surface (matching Page 2).
+ * Page 1: Expressive Centerpiece Emblem + Compact M3E Grouped Features & Usage Surface.
  */
 @Composable
 private fun GettingStartedFeaturesPage(
@@ -518,15 +516,15 @@ private fun GettingStartedFeaturesPage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
-        // Upper Hero Stage: Soft Morphing M3 Scallop Halo + HollowX Emblem + Title (Preserved)
+        // Upper Hero Stage: Soft Morphing M3 Scallop Halo + HollowX Emblem + Title
         Column(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 14.dp)
+                .padding(top = 4.dp, bottom = 12.dp)
         ) {
             SoftScallopCenterpiece(
                 wavePhase = wavePhase,
@@ -534,19 +532,19 @@ private fun GettingStartedFeaturesPage(
                 breathScale = breathScale,
                 accentColor = scheme.onSurface
             ) {
-                HollowDynamicEmblem(size = 42.dp)
+                HollowDynamicEmblem(size = 36.dp)
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = "Welcome to HollowX",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onBackground,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = "Core privacy modules & quick usage guide for per-app isolation.",
@@ -557,18 +555,13 @@ private fun GettingStartedFeaturesPage(
             )
         }
 
-        // Unified Material 3 Grouped Features + Usage Surface
+        // Unified M3E Grouped Features + Usage Surface
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier.fillMaxWidth()
-            ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+            com.hollow.app.isolation.ui.components.GroupedList(containerColor = scheme.surface) {
+                add {
                     FeatureGroupedRow(
                         icon = Icons.Default.VisibilityOff,
                         title = "App Stealth & Disguise",
@@ -576,13 +569,8 @@ private fun GettingStartedFeaturesPage(
                         usageText = "Use: Open Hide App → pick any app → choose Hidden or Disguised.",
                         pillText = "Hide App"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-
+                }
+                add {
                     FeatureGroupedRow(
                         icon = Icons.Default.Fingerprint,
                         title = "Hardware Identity Spoofer",
@@ -590,13 +578,8 @@ private fun GettingStartedFeaturesPage(
                         usageText = "Use: Open Identity → select target app → apply preset or custom ID.",
                         pillText = "Identity"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-
+                }
+                add {
                     FeatureGroupedRow(
                         icon = Icons.Default.GpsFixed,
                         title = "Virtual GPS Teleport",
@@ -604,13 +587,8 @@ private fun GettingStartedFeaturesPage(
                         usageText = "Use: Open GPS → pick target app → set coordinates or city preset.",
                         pillText = "GPS"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-
+                }
+                add {
                     FeatureGroupedRow(
                         icon = Icons.Default.Public,
                         title = "Xray Split Proxy",
@@ -621,20 +599,18 @@ private fun GettingStartedFeaturesPage(
                 }
             }
 
-            // Quiet Usage Workflow Pill (matches Page 2's bottom tip card)
+            // Quiet Usage Workflow Pill
             Surface(
                 color = scheme.surface,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "How to use: Enable HollowX in LSPosed Manager, check target apps in scope, configure rules inside HollowX, then force-stop the target app once.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -656,25 +632,25 @@ private fun FeatureGroupedRow(
         verticalAlignment = Alignment.Top,
         modifier = Modifier
             .fillMaxWidth()
-            .padding(horizontal = 16.dp, vertical = 13.dp)
+            .padding(horizontal = 14.dp, vertical = 11.dp)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
                 .padding(top = 2.dp)
-                .size(42.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(36.dp)
+                .clip(RoundedCornerShape(10.dp))
                 .background(scheme.surfaceContainerHigh)
         ) {
             Icon(
                 imageVector = icon,
                 contentDescription = null,
                 tint = scheme.onSurface,
-                modifier = Modifier.size(20.dp)
+                modifier = Modifier.size(18.dp)
             )
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Row(
@@ -684,10 +660,8 @@ private fun FeatureGroupedRow(
             ) {
                 Text(
                     text = title,
-                    fontSize = 14.5.sp,
-                    fontWeight = FontWeight.Bold,
+                    style = MaterialTheme.typography.titleSmall,
                     color = scheme.onSurface,
-                    fontFamily = JakartaFontFamily,
                     maxLines = 1,
                     overflow = TextOverflow.Ellipsis,
                     modifier = Modifier.weight(1f, fill = false)
@@ -697,40 +671,33 @@ private fun FeatureGroupedRow(
                     modifier = Modifier
                         .clip(RoundedCornerShape(50))
                         .background(scheme.surfaceContainerHigh)
-                        .padding(horizontal = 9.dp, vertical = 2.5.dp)
+                        .padding(horizontal = 8.dp, vertical = 2.dp)
                 ) {
                     Text(
                         text = pillText,
-                        fontSize = 10.sp,
-                        fontWeight = FontWeight.SemiBold,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
+                        style = MaterialTheme.typography.labelSmall,
+                        color = scheme.onSurfaceVariant
                     )
                 }
             }
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
-                lineHeight = 16.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
-            Spacer(modifier = Modifier.height(4.dp))
+            Spacer(modifier = Modifier.height(3.dp))
             Text(
                 text = usageText,
-                fontSize = 11.5.sp,
-                lineHeight = 15.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface.copy(alpha = 0.86f),
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.labelSmall,
+                color = scheme.onSurface.copy(alpha = 0.86f)
             )
         }
     }
 }
 
 /**
- * Page 2: Clean Material 3 Permissions Setup with Wavy Progress Ring & Grouped Card.
+ * Page 2: Clean Material 3 Permissions Setup with Wavy Progress Ring & M3E Grouped Stack.
  */
 @Composable
 private fun PermissionsSimplePage(
@@ -759,7 +726,7 @@ private fun PermissionsSimplePage(
         modifier = Modifier
             .fillMaxSize()
             .verticalScroll(rememberScrollState())
-            .padding(horizontal = 18.dp),
+            .padding(horizontal = 16.dp),
         verticalArrangement = Arrangement.SpaceBetween
     ) {
         // Upper Hero Stage: Soft Scallop Shield + Readiness Pill
@@ -767,7 +734,7 @@ private fun PermissionsSimplePage(
             horizontalAlignment = Alignment.CenterHorizontally,
             modifier = Modifier
                 .fillMaxWidth()
-                .padding(top = 6.dp, bottom = 14.dp)
+                .padding(top = 4.dp, bottom = 12.dp)
         ) {
             SoftScallopCenterpiece(
                 wavePhase = wavePhase,
@@ -779,20 +746,20 @@ private fun PermissionsSimplePage(
                     imageVector = if (allGranted) Icons.Default.Check else Icons.Default.Shield,
                     contentDescription = null,
                     tint = if (allGranted) StatusConnected else scheme.onSurface,
-                    modifier = Modifier.size(34.dp)
+                    modifier = Modifier.size(30.dp)
                 )
             }
 
-            Spacer(modifier = Modifier.height(14.dp))
+            Spacer(modifier = Modifier.height(10.dp))
 
             Text(
                 text = if (allGranted) "You're all set" else "Permissions & Access",
-                style = MaterialTheme.typography.headlineLarge,
+                style = MaterialTheme.typography.headlineSmall.copy(fontWeight = FontWeight.SemiBold),
                 color = scheme.onBackground,
                 textAlign = TextAlign.Center
             )
 
-            Spacer(modifier = Modifier.height(6.dp))
+            Spacer(modifier = Modifier.height(4.dp))
 
             Text(
                 text = "Enable these core permissions so HollowX can hook target apps and route traffic.",
@@ -803,25 +770,21 @@ private fun PermissionsSimplePage(
             )
         }
 
-        // Single Clean Material 3 Grouped Surface (24.dp radius matching Settings/Dashboard)
+        // Single Clean M3E Grouped Stack
         Column(
-            verticalArrangement = Arrangement.spacedBy(12.dp),
+            verticalArrangement = Arrangement.spacedBy(10.dp),
             modifier = Modifier.fillMaxWidth()
         ) {
-            Card(
-                colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                shape = RoundedCornerShape(24.dp),
-                elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
-                modifier = Modifier
-                    .fillMaxWidth()
-                    .animateContentSize(
-                        animationSpec = spring(
-                            dampingRatio = Spring.DampingRatioNoBouncy,
-                            stiffness = Spring.StiffnessMediumLow
-                        )
+            com.hollow.app.isolation.ui.components.GroupedList(
+                containerColor = scheme.surface,
+                modifier = Modifier.animateContentSize(
+                    animationSpec = spring(
+                        dampingRatio = Spring.DampingRatioNoBouncy,
+                        stiffness = Spring.StiffnessMediumLow
                     )
+                )
             ) {
-                Column(modifier = Modifier.fillMaxWidth()) {
+                add {
                     PermissionGroupedRow(
                         icon = Icons.Default.Shield,
                         title = "Root Access",
@@ -836,13 +799,8 @@ private fun PermissionsSimplePage(
                         onClick = onRequestRoot,
                         testTag = "card_perm_root"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-
+                }
+                add {
                     PermissionGroupedRow(
                         icon = Icons.Default.Tune,
                         title = "LSPosed Module",
@@ -857,13 +815,8 @@ private fun PermissionsSimplePage(
                         onClick = onOpenLsposed,
                         testTag = "card_perm_lsposed"
                     )
-
-                    HorizontalDivider(
-                        thickness = 1.dp,
-                        color = scheme.outlineVariant.copy(alpha = 0.65f),
-                        modifier = Modifier.padding(horizontal = 18.dp)
-                    )
-
+                }
+                add {
                     PermissionGroupedRow(
                         icon = Icons.Default.Notifications,
                         title = "Notifications",
@@ -884,17 +837,15 @@ private fun PermissionsSimplePage(
             // Quiet footer note inside a soft pill container
             Surface(
                 color = scheme.surface,
-                shape = RoundedCornerShape(20.dp),
+                shape = RoundedCornerShape(16.dp),
                 modifier = Modifier.fillMaxWidth()
             ) {
                 Text(
                     text = "Tip: Force-stop a target app once after editing its Hide, Identity, or GPS rules so hooks reload cleanly.",
-                    fontSize = 12.sp,
-                    lineHeight = 17.sp,
+                    style = MaterialTheme.typography.bodySmall,
                     color = scheme.onSurfaceVariant,
                     textAlign = TextAlign.Center,
-                    fontFamily = JakartaFontFamily,
-                    modifier = Modifier.padding(horizontal = 16.dp, vertical = 12.dp)
+                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 10.dp)
                 )
             }
         }
@@ -931,14 +882,14 @@ private fun PermissionGroupedRow(
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onClick() }
-            .padding(horizontal = 16.dp, vertical = 15.dp)
+            .padding(horizontal = 14.dp, vertical = 12.dp)
             .testTag(testTag)
     ) {
         Box(
             contentAlignment = Alignment.Center,
             modifier = Modifier
-                .size(44.dp)
-                .clip(RoundedCornerShape(14.dp))
+                .size(38.dp)
+                .clip(RoundedCornerShape(11.dp))
                 .background(
                     if (granted) StatusConnected.copy(alpha = 0.12f)
                     else scheme.surfaceContainerHigh
@@ -948,27 +899,22 @@ private fun PermissionGroupedRow(
                 imageVector = icon,
                 contentDescription = null,
                 tint = if (granted) StatusConnected else scheme.onSurface,
-                modifier = Modifier.size(21.dp)
+                modifier = Modifier.size(19.dp)
             )
         }
 
-        Spacer(modifier = Modifier.width(14.dp))
+        Spacer(modifier = Modifier.width(12.dp))
 
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 15.sp,
-                fontWeight = FontWeight.Bold,
-                color = scheme.onSurface,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.titleMedium,
+                color = scheme.onSurface
             )
-            Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = subtitle,
-                fontSize = 12.sp,
-                lineHeight = 16.5.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = MaterialTheme.typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
 
@@ -992,7 +938,7 @@ private fun PermissionGroupedRow(
             ) { isGranted ->
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
-                    modifier = Modifier.padding(horizontal = 14.dp, vertical = 7.dp)
+                    modifier = Modifier.padding(horizontal = 12.dp, vertical = 6.dp)
                 ) {
                     if (isGranted) {
                         Icon(
@@ -1005,10 +951,8 @@ private fun PermissionGroupedRow(
                     }
                     Text(
                         text = if (isGranted) grantedLabel else actionLabel,
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
+                        style = MaterialTheme.typography.labelMedium,
                         color = pillFg,
-                        fontFamily = JakartaFontFamily,
                         maxLines = 1
                     )
                 }
@@ -1038,7 +982,7 @@ private fun SoftScallopCenterpiece(
 
     Box(
         contentAlignment = Alignment.Center,
-        modifier = Modifier.size(116.dp)
+        modifier = Modifier.size(96.dp)
     ) {
         Canvas(
             modifier = Modifier

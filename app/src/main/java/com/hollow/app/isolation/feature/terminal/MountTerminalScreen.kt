@@ -125,9 +125,9 @@ fun MountTerminalScreen(
                     modifier = Modifier
                         .weight(1f)
                         .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
+                        .clip(RoundedCornerShape(16.dp))
                         .background(scheme.surface)
-                        .padding(14.dp)
+                        .padding(12.dp)
                 ) {
                     if (terminalLogs.isEmpty()) {
                         Column(
@@ -144,7 +144,7 @@ fun MountTerminalScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "No diagnostic output yet",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
                             Spacer(modifier = Modifier.height(2.dp))
@@ -163,9 +163,7 @@ fun MountTerminalScreen(
                                 Text(
                                     text = log,
                                     color = if (log.contains("BLOCKED") || log.contains("Error")) scheme.error else scheme.onSurface,
-                                    fontSize = 12.sp,
-                                    lineHeight = 17.sp,
-                                    fontFamily = JetBrainsMonoFontFamily,
+                                    style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                     modifier = Modifier.padding(vertical = 2.dp)
                                 )
                             }
@@ -173,7 +171,7 @@ fun MountTerminalScreen(
                     }
                 }
 
-                Spacer(modifier = Modifier.height(12.dp))
+                Spacer(modifier = Modifier.height(10.dp))
 
                 Row(
                     modifier = Modifier.fillMaxWidth(),
@@ -188,7 +186,7 @@ fun MountTerminalScreen(
                     ) {
                         Icon(imageVector = Icons.Default.PlayArrow, contentDescription = null, modifier = Modifier.size(16.dp))
                         Spacer(modifier = Modifier.width(6.dp))
-                        Text("Check Root", fontSize = 13.sp, fontFamily = JakartaFontFamily, fontWeight = FontWeight.SemiBold)
+                        Text("Check Root", style = MaterialTheme.typography.labelLarge)
                     }
 
                     FilledTonalButton(
@@ -207,13 +205,11 @@ fun MountTerminalScreen(
                         ),
                         modifier = Modifier.weight(1f)
                     ) {
-                        Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(14.dp))
+                        Icon(imageVector = Icons.Default.ContentCopy, contentDescription = null, modifier = Modifier.size(15.dp))
                         Spacer(modifier = Modifier.width(6.dp))
                         Text(
                             text = if (copiedLogs > 0) "Copied" else "Copy Log",
-                            fontSize = 13.sp,
-                            fontFamily = JakartaFontFamily,
-                            fontWeight = FontWeight.SemiBold
+                            style = MaterialTheme.typography.labelLarge
                         )
                     }
                 }
@@ -237,24 +233,24 @@ fun MountTerminalScreen(
                             Spacer(modifier = Modifier.height(8.dp))
                             Text(
                                 text = "No mount entries loaded",
-                                style = MaterialTheme.typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                style = MaterialTheme.typography.titleMedium,
                                 color = scheme.onSurface
                             )
                         }
                     }
                 } else {
                     LazyColumn(
-                        verticalArrangement = Arrangement.spacedBy(8.dp),
+                        verticalArrangement = Arrangement.spacedBy(6.dp),
                         modifier = Modifier.weight(1f)
                     ) {
                         items(systemMounts) { entry ->
                             Card(
                                 colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                                shape = RoundedCornerShape(16.dp),
+                                shape = RoundedCornerShape(14.dp),
                                 elevation = CardDefaults.cardElevation(defaultElevation = 0.dp),
                                 modifier = Modifier.fillMaxWidth()
                             ) {
-                                Column(modifier = Modifier.padding(14.dp)) {
+                                Column(modifier = Modifier.padding(horizontal = 12.dp, vertical = 10.dp)) {
                                     Row(
                                         verticalAlignment = Alignment.CenterVertically,
                                         horizontalArrangement = Arrangement.SpaceBetween,
@@ -262,25 +258,25 @@ fun MountTerminalScreen(
                                     ) {
                                         Text(
                                             text = entry.mountPoint,
-                                            fontWeight = FontWeight.SemiBold,
-                                            fontSize = 13.sp,
+                                            style = MaterialTheme.typography.titleSmall.copy(
+                                                fontWeight = FontWeight.Medium,
+                                                fontFamily = JetBrainsMonoFontFamily
+                                            ),
                                             color = scheme.onSurface,
                                             maxLines = 1,
                                             overflow = TextOverflow.Ellipsis,
-                                            fontFamily = JetBrainsMonoFontFamily,
                                             modifier = Modifier.weight(1f)
                                         )
                                         Spacer(modifier = Modifier.width(8.dp))
                                         StatusBadge(text = entry.fsType, color = scheme.primary)
                                     }
-                                    Spacer(modifier = Modifier.height(3.dp))
+                                    Spacer(modifier = Modifier.height(2.dp))
                                     Text(
                                         text = entry.device,
-                                        fontSize = 11.sp,
+                                        style = MaterialTheme.typography.bodySmall.copy(fontFamily = JetBrainsMonoFontFamily),
                                         color = scheme.onSurfaceVariant,
                                         maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontFamily = JetBrainsMonoFontFamily
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
                             }
@@ -290,6 +286,6 @@ fun MountTerminalScreen(
             }
         }
 
-        Spacer(modifier = Modifier.height(16.dp))
+        Spacer(modifier = Modifier.height(14.dp))
     }
 }

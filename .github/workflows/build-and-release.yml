@@ -9,9 +9,9 @@ on:
   workflow_dispatch:
     inputs:
       release_tag:
-        description: "Release tag (e.g. v2.1.0)"
+        description: "Release tag (e.g. v2.2.0)"
         required: false
-        default: "v2.1.0"
+        default: "v2.2.0"
 
 jobs:
   build:
@@ -106,18 +106,19 @@ jobs:
         uses: softprops/action-gh-release@v2
         with:
           tag_name: ${{ steps.assets.outputs.tag }}
-          name: HollowX ${{ steps.assets.outputs.tag }} — Material Core
+          name: HollowX ${{ steps.assets.outputs.tag }} — Stealth Core
           draft: false
           prerelease: ${{ contains(steps.assets.outputs.tag, '-') }}
           generate_release_notes: true
           body: |
-            ## HollowX ${{ steps.assets.outputs.tag }} — Material Core
+            ## HollowX ${{ steps.assets.outputs.tag }} — Stealth Core
 
-            ### What's New in v2.1.0
-            - **Unified Material 3 UI & Typography:** Bundled `Plus Jakarta Sans` and `JetBrains Mono` typography, unified screen headers with 48dp accessible touch targets, semantic status tokens, and adaptive tablet layout (`720dp` max width)
-            - **Smooth Background Server Probing:** Non-blocking multi-pinging with automatic background resolution, compact server cards, and manual country group expansion
-            - **Font-Scale & Edge-to-Edge Polish:** Overflow-safe dashboard Bento tiles, consistent `24dp`/`20dp` card geometry, and clean system navigation bar insets
-            - **Core Privacy & Network Suite:** Per-app hardware identity spoofing, virtual GPS teleport, app stealth/disguise, live Security Audit Logger, and Xray split proxy with Top-10 Fastest server selection
+            ### What's New in v2.2.0
+            - **9-Surface `HideScope` Granular Stealth:** Independent per-app hiding controls for Launcher & Drawer, App Suggestions, System Search, App Shortcuts, Shortcut Pickers, Widgets, Notifications, Open With Chooser, and Share Sheet
+            - **Android 14+ System-Wide Icon Overlays:** `FabricatedOverlay` / `OverlayManager` integration (`idmap2d` + SELinux helper) renders disguised app icons across Launchers, Settings, Share Sheet, Recents, and Notification Shade even in unhooked processes
+            - **Private Space & Safe FGS Notification Suppression:** Restores HollowX visibility across Android 15+ Private Space, Work, and Cloned profiles while hiding regular and foreground-service notifications without `ForegroundServiceDidNotStartInTimeException`
+            - **Stealth Backup & Restore + Boot Alias Guard:** Export/import stealth rules, self-stealth settings, and custom PNG icons as validated ZIP archives (excluding PIN credentials), with direct-boot launcher alias persistence
+            - **Hook Safety & Material 3 Expressive Polish:** Auto-tripping 5-failure hook circuit breaker, Room DB v13 migration, expressive indicators, and compact layout refinements
 
             ### Requirements
             - Android 7.0+ (Android 12–16 recommended)

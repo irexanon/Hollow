@@ -5,6 +5,7 @@ import com.hollow.app.isolation.data.dao.IsolationDao
 import com.hollow.app.isolation.data.entity.AppIsolationConfig
 import com.hollow.app.isolation.model.DeviceProfilePreset
 import com.hollow.app.isolation.model.DisguiseIconPreset
+import com.hollow.app.isolation.model.HideScope
 import com.hollow.app.isolation.model.IsolationRuleManager
 import com.hollow.app.isolation.model.LauncherVisibilityMode
 import com.hollow.app.isolation.pkg.AppPackageRepository
@@ -64,6 +65,8 @@ class IsolationConfigRepository(
                 spoofInSettings = cfg?.spoofInSettings ?: true,
                 customIconBase64 = cfg?.customIconBase64 ?: "",
                 customIconDonorPkg = cfg?.customIconDonorPkg ?: "",
+                hideScopesMask = cfg?.hideScopesMask ?: currentSettings.defaultHideScopesMask,
+                hideScopeCustomized = cfg?.hideScopeCustomized ?: false,
                 isIdentitySpoofed = cfg?.isIdentitySpoofed ?: false,
                 deviceProfilePreset = cfg?.deviceProfilePreset ?: DeviceProfilePreset.REAL_HARDWARE,
                 spoofBrand = cfg?.spoofBrand ?: "",

@@ -1,6 +1,7 @@
 package com.hollow.app.isolation.feature.vpn
 
 import androidx.activity.compose.BackHandler
+import androidx.compose.animation.AnimatedContent
 import androidx.compose.animation.animateColorAsState
 import androidx.compose.animation.core.FastOutSlowInEasing
 import androidx.compose.animation.core.LinearEasing
@@ -10,6 +11,9 @@ import androidx.compose.animation.core.animateFloat
 import androidx.compose.animation.core.infiniteRepeatable
 import androidx.compose.animation.core.rememberInfiniteTransition
 import androidx.compose.animation.core.tween
+import androidx.compose.animation.fadeIn
+import androidx.compose.animation.fadeOut
+import androidx.compose.animation.togetherWith
 import androidx.compose.foundation.Image
 import androidx.compose.foundation.background
 import androidx.compose.foundation.clickable
@@ -22,16 +26,16 @@ import androidx.compose.foundation.layout.Spacer
 import androidx.compose.foundation.layout.fillMaxSize
 import androidx.compose.foundation.layout.fillMaxWidth
 import androidx.compose.foundation.layout.height
+import androidx.compose.foundation.layout.heightIn
 import androidx.compose.foundation.layout.navigationBarsPadding
 import androidx.compose.foundation.layout.padding
 import androidx.compose.foundation.layout.size
 import androidx.compose.foundation.layout.width
 import androidx.compose.foundation.lazy.LazyColumn
-import androidx.compose.foundation.lazy.items
+import androidx.compose.foundation.lazy.itemsIndexed
 import androidx.compose.foundation.shape.CircleShape
 import androidx.compose.foundation.shape.RoundedCornerShape
 import androidx.compose.material.icons.Icons
-import androidx.compose.material.icons.automirrored.filled.ArrowBack
 import androidx.compose.material.icons.filled.Add
 import androidx.compose.material.icons.filled.CheckCircle
 import androidx.compose.material.icons.filled.ChevronRight
@@ -51,15 +55,11 @@ import androidx.compose.material3.Button
 import androidx.compose.material3.ButtonDefaults
 import androidx.compose.material3.Card
 import androidx.compose.material3.CardDefaults
-import androidx.compose.material3.CircularProgressIndicator
 import androidx.compose.material3.ExperimentalMaterial3Api
 import androidx.compose.material3.FilledTonalButton
-import androidx.compose.material3.FilterChip
-import androidx.compose.material3.FilterChipDefaults
 import androidx.compose.material3.HorizontalDivider
 import androidx.compose.material3.Icon
 import androidx.compose.material3.IconButton
-import androidx.compose.material3.LinearProgressIndicator
 import androidx.compose.material3.MaterialTheme
 import androidx.compose.material3.ModalBottomSheet
 import androidx.compose.material3.OutlinedTextField
@@ -68,6 +68,7 @@ import androidx.compose.material3.Switch
 import androidx.compose.material3.SwitchDefaults
 import androidx.compose.material3.Text
 import androidx.compose.material3.TextButton
+import androidx.compose.material3.minimumInteractiveComponentSize
 import androidx.compose.material3.rememberModalBottomSheetState
 import androidx.compose.runtime.Composable
 import androidx.compose.runtime.collectAsState
@@ -80,35 +81,36 @@ import androidx.compose.ui.Alignment
 import androidx.compose.ui.Modifier
 import androidx.compose.ui.draw.clip
 import androidx.compose.ui.draw.scale
-import androidx.compose.ui.graphics.Brush
 import androidx.compose.ui.graphics.Color
 import androidx.compose.ui.graphics.graphicsLayer
 import androidx.compose.ui.platform.testTag
-import androidx.compose.ui.res.painterResource
 import androidx.compose.ui.text.font.FontFamily
 import androidx.compose.ui.text.font.FontWeight
 import androidx.compose.ui.text.style.TextAlign
 import androidx.compose.ui.text.style.TextOverflow
 import androidx.compose.ui.unit.dp
-import androidx.compose.ui.unit.sp
 import androidx.lifecycle.viewmodel.compose.viewModel
-import androidx.compose.material3.minimumInteractiveComponentSize
-import com.hollow.app.ui.theme.StatusActiveGreen
-import com.hollow.app.ui.theme.StatusErrorRed
-import com.hollow.app.ui.theme.StatusInfoBlue
-import com.hollow.app.ui.theme.StatusWarningAmber
-import com.hollow.app.R
 import com.hollow.app.isolation.feature.settings.SettingsViewModel
-import com.hollow.app.isolation.model.VpnProtocol
+import com.hollow.app.isolation.ui.components.GroupedList
 import com.hollow.app.isolation.ui.components.HollowScreenHeader
+import com.hollow.app.isolation.ui.components.HollowSectionLabel
+import com.hollow.app.isolation.ui.components.M3eLoadingIndicator
+import com.hollow.app.isolation.ui.components.M3eWavyLinearProgressIndicator
+import com.hollow.app.isolation.ui.components.m3eSpringPress
 import com.hollow.app.isolation.ui.components.rememberAppIconBitmap
+import com.hollow.app.isolation.ui.components.rememberConnectedPillShape
 import com.hollow.app.isolation.ui.viewmodel.AppViewModelProvider
 import com.hollow.app.isolation.v2ray.BinaryDownloadState
 import com.hollow.app.isolation.v2ray.PublicFetchState
 import com.hollow.app.isolation.v2ray.PublicV2RayFetcher
 import com.hollow.app.isolation.v2ray.XrayBinaryDownloader
-import com.hollow.app.ui.theme.JakartaFontFamily
+import com.hollow.app.ui.theme.ShapeCardExtraLarge
+import com.hollow.app.ui.theme.ShapeCardStandard
+import com.hollow.app.ui.theme.StatusActiveGreen
+import com.hollow.app.ui.theme.StatusErrorRed
+import com.hollow.app.ui.theme.StatusInfoBlue
 import com.hollow.app.ui.theme.StatusWarningAmber
+import com.hollow.app.ui.theme.groupedRowShape
 import kotlinx.coroutines.launch
 import java.util.Locale
 
@@ -119,6 +121,7 @@ fun VpnProxyScreen(
     onBack: () -> Unit = {}
 ) {
     val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
     val settings by viewModel.settings.collectAsState()
     val allApps by viewModel.allInstalledApps.collectAsState()
 
@@ -131,7 +134,6 @@ fun VpnProxyScreen(
     val liveLatency by viewModel.liveLatencyMs.collectAsState()
     val uplinkBytes by viewModel.uplinkBytes.collectAsState()
     val downlinkBytes by viewModel.downlinkBytes.collectAsState()
-    val xrayVersion by viewModel.xrayVersion.collectAsState()
     val isBinaryReady by viewModel.isBinaryReady.collectAsState()
     val binaryDownloadState by viewModel.binaryDownloadState.collectAsState()
     val showBinaryDownloadDialog by viewModel.showBinaryDownloadDialog.collectAsState()
@@ -140,7 +142,6 @@ fun VpnProxyScreen(
     val isPingingServers by viewModel.isPingingServers.collectAsState()
     val pingingServerIds by viewModel.pingingServerIds.collectAsState()
     val isNetProxyDetected by viewModel.isNetProxyModuleDetectedFlow.collectAsState()
-    val isTproxySupported by viewModel.isTproxySupportedFlow.collectAsState()
 
     var showServerSheet by remember { mutableStateOf(false) }
     var showSplitTunnelSheet by remember { mutableStateOf(false) }
@@ -165,18 +166,9 @@ fun VpnProxyScreen(
         }
     }
 
-    val buttonGlowColor by animateColorAsState(
-        targetValue = when {
-            isConnected -> scheme.primary
-            isConnecting -> StatusWarningAmber
-            else -> scheme.outlineVariant.copy(alpha = 0.35f)
-        },
-        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
-        label = "buttonGlowColor"
-    )
     val buttonRingSize by animateDpAsState(
-        targetValue = if (isConnected || isConnecting) 148.dp else 138.dp,
-        animationSpec = tween(durationMillis = 250, easing = FastOutSlowInEasing),
+        targetValue = if (isConnected || isConnecting) 112.dp else 104.dp,
+        animationSpec = tween(durationMillis = 240, easing = FastOutSlowInEasing),
         label = "buttonRingSize"
     )
 
@@ -221,926 +213,888 @@ fun VpnProxyScreen(
             onShowMessage = { msg -> viewModel.postNotice(msg) }
         )
     } else {
-    Column(
-        modifier = Modifier
-            .fillMaxSize()
-            .background(scheme.background)
-            .padding(horizontal = 16.dp)
-            .testTag("vpn_proxy_screen")
-    ) {
-        Spacer(modifier = Modifier.height(4.dp))
-
-        HollowScreenHeader(
-            title = "VPN & Proxy",
-            subtitle = when {
-                isConnecting -> "Verifying server & starting tunnel..."
-                isConnected -> "Protected • Traffic encrypted"
-                else -> "Disconnected"
-            },
-            subtitleColor = when {
-                isConnecting -> StatusWarningAmber
-                isConnected -> scheme.primary
-                else -> scheme.onSurfaceVariant
-            },
-            onBack = onBack,
-            backTestTag = "vpn_proxy_back_button",
-            actions = {
-                IconButton(
-                    onClick = { showImportDialog = true },
-                    modifier = Modifier
-                        .minimumInteractiveComponentSize()
-                        .clip(CircleShape)
-                        .background(scheme.surfaceContainerHigh)
-                        .testTag("btn_import_node")
-                ) {
-                    Icon(
-                        imageVector = Icons.Default.Add,
-                        contentDescription = "Add Server Node",
-                        tint = scheme.primary,
-                        modifier = Modifier.size(20.dp)
-                    )
-                }
-            }
-        )
-
-        Spacer(modifier = Modifier.height(8.dp))
-
-        LazyColumn(
-            modifier = Modifier.weight(1f),
-            horizontalAlignment = Alignment.CenterHorizontally,
-            verticalArrangement = Arrangement.spacedBy(14.dp),
-            contentPadding = PaddingValues(bottom = 24.dp)
+        Column(
+            modifier = Modifier
+                .fillMaxSize()
+                .background(scheme.background)
+                .padding(horizontal = 16.dp)
+                .testTag("vpn_proxy_screen")
         ) {
-            // HERO CARD: Status & Big Power Button
-            item(key = "hero_card") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(24.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(
-                        horizontalAlignment = Alignment.CenterHorizontally,
+            Spacer(modifier = Modifier.height(4.dp))
+
+            HollowScreenHeader(
+                title = "VPN & Proxy",
+                subtitle = when {
+                    isConnecting -> "Verifying server & starting tunnel..."
+                    isConnected -> "Protected • Traffic encrypted"
+                    else -> "Disconnected"
+                },
+                subtitleColor = when {
+                    isConnecting -> StatusWarningAmber
+                    isConnected -> scheme.primary
+                    else -> scheme.onSurfaceVariant
+                },
+                onBack = onBack,
+                backTestTag = "vpn_proxy_back_button",
+                actions = {
+                    IconButton(
+                        onClick = { showImportDialog = true },
                         modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(vertical = 22.dp, horizontal = 20.dp)
+                            .minimumInteractiveComponentSize()
+                            .clip(CircleShape)
+                            .background(scheme.surfaceContainerHigh)
+                            .testTag("btn_import_node")
                     ) {
-                        // Status Badge
-                        Box(
-                            modifier = Modifier
-                                .clip(RoundedCornerShape(50))
-                                .background(
-                                    when {
-                                        isConnected -> scheme.primaryContainer
-                                        isConnecting -> StatusWarningAmber.copy(alpha = 0.2f)
-                                        else -> scheme.surfaceContainerHigh
-                                    }
-                                )
-                                .padding(horizontal = 14.dp, vertical = 6.dp)
-                        ) {
-                            Row(verticalAlignment = Alignment.CenterVertically) {
-                                Icon(
-                                    imageVector = if (isConnected) Icons.Default.Lock else Icons.Default.LockOpen,
-                                    contentDescription = null,
-                                    tint = when {
-                                        isConnected -> scheme.onPrimaryContainer
-                                        isConnecting -> StatusWarningAmber
-                                        else -> scheme.onSurfaceVariant
-                                    },
-                                    modifier = Modifier.size(14.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = when {
-                                        isConnecting -> "Connecting..."
-                                        isConnected -> "Connected"
-                                        else -> "Disconnected"
-                                    },
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.5.sp,
-                                    color = when {
-                                        isConnected -> scheme.onPrimaryContainer
-                                        isConnecting -> StatusWarningAmber
-                                        else -> scheme.onSurfaceVariant
-                                    },
-                                    fontFamily = JakartaFontFamily
-                                )
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(18.dp))
-
-                        // Large Circular Power Button
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier.size(buttonRingSize)
-                        ) {
-                            if (isConnected) {
-                                val infiniteTransition = rememberInfiniteTransition(label = "vpnPulse")
-                                val pulseScale1 by infiniteTransition.animateFloat(
-                                    initialValue = 1f,
-                                    targetValue = 1.42f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(1800, easing = LinearEasing),
-                                        repeatMode = RepeatMode.Restart
-                                    ),
-                                    label = "pulseScale1"
-                                )
-                                val pulseAlpha1 by infiniteTransition.animateFloat(
-                                    initialValue = 0.55f,
-                                    targetValue = 0f,
-                                    animationSpec = infiniteRepeatable(
-                                        animation = tween(1800, easing = LinearEasing),
-                                        repeatMode = RepeatMode.Restart
-                                    ),
-                                    label = "pulseAlpha1"
-                                )
-                                Box(
-                                    modifier = Modifier
-                                        .size(118.dp)
-                                        .graphicsLayer {
-                                            scaleX = pulseScale1
-                                            scaleY = pulseScale1
-                                            alpha = pulseAlpha1
-                                        }
-                                        .clip(CircleShape)
-                                        .background(scheme.primary.copy(alpha = 0.22f))
-                                )
-                            }
-
-                            // Outer ambient tonal ring (solid, no border stroke)
-                            Box(
-                                modifier = Modifier
-                                    .fillMaxSize()
-                                    .clip(CircleShape)
-                                    .background(
-                                        when {
-                                            isConnected -> scheme.primary.copy(alpha = 0.14f)
-                                            isConnecting -> StatusWarningAmber.copy(alpha = 0.16f)
-                                            else -> scheme.surfaceContainerLow
-                                        }
-                                    )
-                            )
-
-                            // Inner Power Button
-                            Box(
-                                contentAlignment = Alignment.Center,
-                                modifier = Modifier
-                                    .size(118.dp)
-                                    .clip(CircleShape)
-                                    .background(
-                                        if (isConnected) scheme.primary else scheme.surfaceContainerHigh
-                                    )
-                                    .clickable(enabled = !isConnecting) {
-                                        if (activeServer == null) {
-                                            showImportDialog = true
-                                        } else {
-                                            viewModel.setVpnTunnelEnabled(!isConnected)
-                                        }
-                                    }
-                                    .testTag("vpn_power_toggle")
-                            ) {
-                                if (isConnecting) {
-                                    CircularProgressIndicator(
-                                        color = scheme.primary,
-                                        strokeWidth = 3.dp,
-                                        modifier = Modifier.size(42.dp)
-                                    )
-                                } else {
-                                    Icon(
-                                        imageVector = Icons.Default.PowerSettingsNew,
-                                        contentDescription = if (isConnected) "Disconnect" else "Connect",
-                                        tint = if (isConnected) scheme.onPrimary else scheme.primary,
-                                        modifier = Modifier.size(46.dp)
-                                    )
-                                }
-                            }
-                        }
-
-                        Spacer(modifier = Modifier.height(16.dp))
-
-                        // IP & Location details
-                        Text(
-                            text = if (activeServer != null) "${activeServer.host}:${activeServer.port}"
-                            else "No Server Selected",
-                            fontSize = 15.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                            fontFamily = if (activeServer != null) FontFamily.Monospace else JakartaFontFamily,
-                            maxLines = 1,
-                            overflow = TextOverflow.Ellipsis
+                        Icon(
+                            imageVector = Icons.Default.Add,
+                            contentDescription = "Add Server Node",
+                            tint = scheme.primary,
+                            modifier = Modifier.size(20.dp)
                         )
-                        Spacer(modifier = Modifier.height(2.dp))
-                        Text(
-                            text = when {
-                                isConnected && activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.protocol.badge} (${activeServer.network.uppercase()})"
-                                activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • Tap power button to connect"
-                                else -> "Tap + above to import a server or fetch via URL"
-                            },
-                            fontSize = 11.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily,
-                            textAlign = TextAlign.Center
-                        )
-
-                        if (isConnected) {
-                            Spacer(modifier = Modifier.height(14.dp))
-                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                            Spacer(modifier = Modifier.height(12.dp))
-
-                            Row(
-                                modifier = Modifier.fillMaxWidth(),
-                                horizontalArrangement = Arrangement.SpaceEvenly
-                            ) {
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "PING",
-                                        fontSize = 10.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                    Row(verticalAlignment = Alignment.CenterVertically) {
-                                        val effLatency = if (liveLatency > 0) liveLatency else (activeServer?.latencyMs ?: 0)
-                                        Text(
-                                            text = if (effLatency > 0) "$effLatency " else "-- ",
-                                            fontSize = 13.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = scheme.primary,
-                                            fontFamily = FontFamily.Monospace
-                                        )
-                                        Text(
-                                            text = "ms",
-                                            fontSize = 12.sp,
-                                            fontWeight = FontWeight.Bold,
-                                            color = StatusInfoBlue,
-                                            fontFamily = JakartaFontFamily
-                                        )
-                                    }
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "PROTOCOL",
-                                        fontSize = 10.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                    Text(
-                                        text = activeServer?.protocol?.badge ?: "VLESS",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                }
-                                Column(horizontalAlignment = Alignment.CenterHorizontally) {
-                                    Text(
-                                        text = "ROUTING",
-                                        fontSize = 10.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontWeight = FontWeight.SemiBold,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                    Text(
-                                        text = if (settings.connectWholeDevice || routedAppsCount == 0) "Whole Phone" else "$routedAppsCount Apps",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily
-                                    )
-                                }
-                            }
-                        }
                     }
                 }
-            }
+            )
 
-            // SERVER LOCATION SELECTOR CARD
-            item(key = "server_selector") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable {
-                            showServerSheet = true
-                        }
-                        .testTag("card_change_server")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
+            Spacer(modifier = Modifier.height(8.dp))
+
+            LazyColumn(
+                modifier = Modifier.weight(1f),
+                horizontalAlignment = Alignment.CenterHorizontally,
+                verticalArrangement = Arrangement.spacedBy(12.dp),
+                contentPadding = PaddingValues(bottom = 24.dp)
+            ) {
+                // HERO CARD: Compact M3E Status & Power Control
+                item(key = "hero_card") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                        shape = ShapeCardExtraLarge,
+                        modifier = Modifier.fillMaxWidth()
                     ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
+                        Column(
+                            horizontalAlignment = Alignment.CenterHorizontally,
                             modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(scheme.secondaryContainer)
+                                .fillMaxWidth()
+                                .padding(16.dp)
                         ) {
-                            if (activeServer != null) {
-                                Text(
-                                    text = activeServer.flagEmoji,
-                                    fontSize = 20.sp,
-                                    textAlign = TextAlign.Center
-                                )
-                            } else {
-                                Icon(
-                                    imageVector = Icons.Default.Public,
-                                    contentDescription = null,
-                                    tint = scheme.onSecondaryContainer,
-                                    modifier = Modifier.size(22.dp)
-                                )
+                            val statusKey = when {
+                                isConnected -> 2
+                                isConnecting -> 1
+                                else -> 0
                             }
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
+                            val statusBg by animateColorAsState(
+                                targetValue = when (statusKey) {
+                                    2 -> scheme.primaryContainer
+                                    1 -> StatusWarningAmber.copy(alpha = 0.2f)
+                                    else -> scheme.surfaceContainerHigh
+                                },
+                                animationSpec = tween(220),
+                                label = "vpn_status_bg"
+                            )
+                            Box(
+                                modifier = Modifier
+                                    .clip(RoundedCornerShape(50))
+                                    .background(statusBg)
+                                    .padding(horizontal = 12.dp, vertical = 4.dp)
+                            ) {
+                                AnimatedContent(
+                                    targetState = statusKey,
+                                    transitionSpec = {
+                                        fadeIn(tween(180)) togetherWith fadeOut(tween(120))
+                                    },
+                                    label = "vpn_status_badge"
+                                ) { stateKey ->
+                                    Row(verticalAlignment = Alignment.CenterVertically) {
+                                        Icon(
+                                            imageVector = if (stateKey == 2) Icons.Default.Lock else Icons.Default.LockOpen,
+                                            contentDescription = null,
+                                            tint = when (stateKey) {
+                                                2 -> scheme.onPrimaryContainer
+                                                1 -> StatusWarningAmber
+                                                else -> scheme.onSurfaceVariant
+                                            },
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(6.dp))
+                                        Text(
+                                            text = when (stateKey) {
+                                                1 -> "Connecting..."
+                                                2 -> "Connected"
+                                                else -> "Disconnected"
+                                            },
+                                            style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                            color = when (stateKey) {
+                                                2 -> scheme.onPrimaryContainer
+                                                1 -> StatusWarningAmber
+                                                else -> scheme.onSurfaceVariant
+                                            }
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
+                            Box(
+                                contentAlignment = Alignment.Center,
+                                modifier = Modifier.size(buttonRingSize)
+                            ) {
+                                if (isConnected) {
+                                    val infiniteTransition = rememberInfiniteTransition(label = "vpnPulse")
+                                    val pulseScale1 by infiniteTransition.animateFloat(
+                                        initialValue = 1f,
+                                        targetValue = 1.38f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(1800, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "pulseScale1"
+                                    )
+                                    val pulseAlpha1 by infiniteTransition.animateFloat(
+                                        initialValue = 0.45f,
+                                        targetValue = 0f,
+                                        animationSpec = infiniteRepeatable(
+                                            animation = tween(1800, easing = LinearEasing),
+                                            repeatMode = RepeatMode.Restart
+                                        ),
+                                        label = "pulseAlpha1"
+                                    )
+                                    Box(
+                                        modifier = Modifier
+                                            .size(88.dp)
+                                            .graphicsLayer {
+                                                scaleX = pulseScale1
+                                                scaleY = pulseScale1
+                                                alpha = pulseAlpha1
+                                            }
+                                            .clip(CircleShape)
+                                            .background(scheme.primary.copy(alpha = 0.2f))
+                                    )
+                                }
+
+                                Box(
+                                    modifier = Modifier
+                                        .fillMaxSize()
+                                        .clip(CircleShape)
+                                        .background(
+                                            when {
+                                                isConnected -> scheme.primary.copy(alpha = 0.14f)
+                                                isConnecting -> StatusWarningAmber.copy(alpha = 0.16f)
+                                                else -> scheme.surfaceContainerLow
+                                            }
+                                        )
+                                )
+
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(88.dp)
+                                        .m3eSpringPress(pressedScale = 0.95f)
+                                        .clip(CircleShape)
+                                        .background(
+                                            if (isConnected) scheme.primary else scheme.surfaceContainerHigh
+                                        )
+                                        .clickable(enabled = !isConnecting) {
+                                            if (activeServer == null) {
+                                                showImportDialog = true
+                                            } else {
+                                                viewModel.setVpnTunnelEnabled(!isConnected)
+                                            }
+                                        }
+                                        .testTag("vpn_power_toggle")
+                                ) {
+                                    if (isConnecting) {
+                                        M3eLoadingIndicator(
+                                            size = 40.dp,
+                                            color = scheme.primary
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.PowerSettingsNew,
+                                            contentDescription = if (isConnected) "Disconnect" else "Connect",
+                                            tint = if (isConnected) scheme.onPrimary else scheme.primary,
+                                            modifier = Modifier.size(34.dp)
+                                        )
+                                    }
+                                }
+                            }
+
+                            Spacer(modifier = Modifier.height(12.dp))
+
                             Text(
-                                text = if (activeServer != null) "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.host}:${activeServer.port}"
-                                else "Select or Import Server (${allServers.size} saved)",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
+                                text = if (activeServer != null) "${activeServer.host}:${activeServer.port}"
+                                else "No Server Selected",
+                                style = if (activeServer != null) {
+                                    typography.titleMedium.copy(
+                                        fontWeight = FontWeight.SemiBold,
+                                        fontFamily = FontFamily.Monospace
+                                    )
+                                } else {
+                                    typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
+                                },
                                 color = scheme.onSurface,
-                                fontFamily = JakartaFontFamily,
                                 maxLines = 1,
                                 overflow = TextOverflow.Ellipsis
                             )
+                            Spacer(modifier = Modifier.height(2.dp))
                             Text(
-                                text = if (activeServer != null) {
-                                    "${activeServer.protocol.badge} (${activeServer.network.uppercase()}) • ${allServers.size} servers available"
-                                } else {
-                                    "Tap to browse fetched servers or paste a vless:// / vmess:// link"
+                                text = when {
+                                    isConnected && activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.protocol.badge} (${activeServer.network.uppercase()})"
+                                    activeServer != null -> "${activeServer.flagEmoji} ${activeServer.countryName} • Tap power button to connect"
+                                    else -> "Tap + above to import a server or fetch via URL"
                                 },
-                                fontSize = 10.5.sp,
+                                style = typography.bodySmall,
                                 color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily,
-                                lineHeight = 14.sp
+                                textAlign = TextAlign.Center
                             )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        if (activeServer != null) {
-                            val badgeLatency = if (liveLatency > 0) liveLatency else activeServer.latencyMs
-                            if (badgeLatency > 0) {
-                                Box(
-                                    modifier = Modifier
-                                        .clip(RoundedCornerShape(50))
-                                        .background(
-                                            when {
-                                                badgeLatency < 180 -> StatusActiveGreen.copy(alpha = 0.16f)
-                                                badgeLatency < 350 -> StatusWarningAmber.copy(alpha = 0.16f)
-                                                else -> StatusErrorRed.copy(alpha = 0.16f)
-                                            }
-                                        )
-                                        .padding(horizontal = 10.dp, vertical = 4.dp)
+
+                            if (isConnected) {
+                                Spacer(modifier = Modifier.height(12.dp))
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                                Spacer(modifier = Modifier.height(10.dp))
+
+                                Row(
+                                    modifier = Modifier.fillMaxWidth(),
+                                    horizontalArrangement = Arrangement.SpaceEvenly
                                 ) {
-                                    Text(
-                                        text = "$badgeLatency ms",
-                                        fontSize = 11.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = when {
-                                            badgeLatency < 180 -> StatusActiveGreen
-                                            badgeLatency < 350 -> StatusWarningAmber
-                                            else -> StatusErrorRed
-                                        },
-                                        fontFamily = FontFamily.Monospace
-                                    )
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "PING",
+                                            style = typography.labelSmall,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                        Row(verticalAlignment = Alignment.CenterVertically) {
+                                            val effLatency = if (liveLatency > 0) liveLatency else (activeServer?.latencyMs ?: 0)
+                                            Text(
+                                                text = if (effLatency > 0) "$effLatency " else "-- ",
+                                                style = typography.titleSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = FontFamily.Monospace
+                                                ),
+                                                color = scheme.primary
+                                            )
+                                            Text(
+                                                text = "ms",
+                                                style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                                color = StatusInfoBlue
+                                            )
+                                        }
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "PROTOCOL",
+                                            style = typography.labelSmall,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = activeServer?.protocol?.badge ?: "VLESS",
+                                            style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.onSurface
+                                        )
+                                    }
+                                    Column(horizontalAlignment = Alignment.CenterHorizontally) {
+                                        Text(
+                                            text = "ROUTING",
+                                            style = typography.labelSmall,
+                                            color = scheme.onSurfaceVariant
+                                        )
+                                        Text(
+                                            text = if (settings.connectWholeDevice || routedAppsCount == 0) "Whole Phone" else "$routedAppsCount Apps",
+                                            style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.onSurface
+                                        )
+                                    }
                                 }
-                                Spacer(modifier = Modifier.width(4.dp))
                             }
                         }
-                        Icon(
-                            imageVector = Icons.Default.ChevronRight,
-                            contentDescription = "Change Server",
-                            tint = scheme.onSurfaceVariant,
-                            modifier = Modifier.size(26.dp)
-                        )
                     }
                 }
-            }
 
-            // CONNECT WHOLE DEVICE (TOP PRIORITY ROUTING SWITCH)
-            item(key = "whole_device") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("card_connect_whole_device")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(if (settings.connectWholeDevice) scheme.primaryContainer else scheme.surfaceContainerHigh)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.Public,
-                                contentDescription = null,
-                                tint = if (settings.connectWholeDevice) scheme.onPrimaryContainer else scheme.primary,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Protect Entire Phone",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = "Send all internet traffic from every app and browser through the proxy automatically",
-                                fontSize = 10.5.sp,
-                                color = scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily,
-                                lineHeight = 14.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        Switch(
-                            checked = settings.connectWholeDevice,
-                            onCheckedChange = { viewModel.toggleConnectWholeDevice(it) },
-                            colors = SwitchDefaults.colors(
-                                checkedThumbColor = scheme.onPrimary,
-                                checkedTrackColor = scheme.primary,
-                                uncheckedThumbColor = scheme.onSurfaceVariant,
-                                uncheckedTrackColor = scheme.surfaceContainerHigh,
-                                uncheckedBorderColor = Color.Transparent
-                            ),
-                            modifier = Modifier.testTag("switch_connect_whole_device")
-                        )
-                    }
-                }
-            }
-
-            // PER-APP SPLIT TUNNELING CARD
-            item(key = "split_tunneling") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier
-                        .fillMaxWidth()
-                        .clip(RoundedCornerShape(20.dp))
-                        .clickable { showSplitTunnelSheet = true }
-                        .testTag("card_split_tunneling")
-                ) {
-                    Row(
-                        verticalAlignment = Alignment.CenterVertically,
-                        modifier = Modifier
-                            .fillMaxWidth()
-                            .padding(horizontal = 16.dp, vertical = 14.dp)
-                    ) {
-                        Box(
-                            contentAlignment = Alignment.Center,
-                            modifier = Modifier
-                                .size(44.dp)
-                                .clip(RoundedCornerShape(12.dp))
-                                .background(scheme.secondaryContainer)
-                        ) {
-                            Icon(
-                                imageVector = Icons.Default.PhoneAndroid,
-                                contentDescription = null,
-                                tint = scheme.onSecondaryContainer,
-                                modifier = Modifier.size(22.dp)
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(14.dp))
-                        Column(modifier = Modifier.weight(1f)) {
-                            Text(
-                                text = "Choose Specific Apps",
-                                fontSize = 13.sp,
-                                fontWeight = FontWeight.Bold,
-                                color = scheme.onSurface,
-                                fontFamily = JakartaFontFamily
-                            )
-                            Text(
-                                text = if (settings.connectWholeDevice) {
-                                    "Entire Phone mode is ON (every app uses the proxy)"
-                                } else if (routedAppsCount > 0) {
-                                    "$routedAppsCount app${if (routedAppsCount == 1) "" else "s"} selected"
-                                } else {
-                                    "Pick which apps should use or skip the proxy"
-                                },
-                                fontSize = 10.5.sp,
-                                color = if (settings.connectWholeDevice || routedAppsCount > 0) scheme.primary else scheme.onSurfaceVariant,
-                                fontFamily = JakartaFontFamily,
-                                lineHeight = 14.sp
-                            )
-                        }
-                        Spacer(modifier = Modifier.width(8.dp))
-                        FilledTonalButton(
-                            onClick = { showSplitTunnelSheet = true },
-                            shape = RoundedCornerShape(50),
-                            colors = ButtonDefaults.filledTonalButtonColors(
-                                containerColor = scheme.surfaceContainerHigh,
-                                contentColor = scheme.onSurface
-                            ),
-                            contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp)
-                        ) {
-                            Text(
-                                text = if (settings.connectWholeDevice) "All Apps" else if (routedAppsCount > 0) "$routedAppsCount Apps" else "Choose",
-                                fontSize = 11.sp,
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily
-                            )
-                        }
-                    }
-                }
-            }
-
-            // ROOT TUNNELING & ROUTING OPTIONS (Easy Language, Zero Truncation)
-            item(key = "root_tunneling_suite") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth().testTag("card_root_tunneling_suite")
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        // Clean non-overlapping header row
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
-                            horizontalArrangement = Arrangement.SpaceBetween,
-                            modifier = Modifier.fillMaxWidth()
-                        ) {
+                // M3E GROUPED STACK: Server Selector, Whole Phone Protection, Split Tunneling
+                item(key = "routing_quick_group") {
+                    GroupedList {
+                        add {
                             Row(
                                 verticalAlignment = Alignment.CenterVertically,
-                                modifier = Modifier.weight(1f)
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showServerSheet = true }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("card_change_server")
                             ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(scheme.secondaryContainer)
+                                ) {
+                                    if (activeServer != null) {
+                                        Text(
+                                            text = activeServer.flagEmoji,
+                                            style = typography.titleMedium,
+                                            textAlign = TextAlign.Center
+                                        )
+                                    } else {
+                                        Icon(
+                                            imageVector = Icons.Default.Public,
+                                            contentDescription = null,
+                                            tint = scheme.onSecondaryContainer,
+                                            modifier = Modifier.size(20.dp)
+                                        )
+                                    }
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = if (activeServer != null) "${activeServer.flagEmoji} ${activeServer.countryName} • ${activeServer.host}:${activeServer.port}"
+                                        else "Select or Import Server (${allServers.size} saved)",
+                                        style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                    Text(
+                                        text = if (activeServer != null) {
+                                            "${activeServer.protocol.badge} (${activeServer.network.uppercase()}) • ${allServers.size} servers available"
+                                        } else {
+                                            "Tap to browse fetched servers or paste a proxy link"
+                                        },
+                                        style = typography.bodySmall,
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 2,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                if (activeServer != null) {
+                                    val badgeLatency = if (liveLatency > 0) liveLatency else activeServer.latencyMs
+                                    if (badgeLatency > 0) {
+                                        Box(
+                                            modifier = Modifier
+                                                .clip(RoundedCornerShape(50))
+                                                .background(
+                                                    when {
+                                                        badgeLatency < 180 -> StatusActiveGreen.copy(alpha = 0.16f)
+                                                        badgeLatency < 350 -> StatusWarningAmber.copy(alpha = 0.16f)
+                                                        else -> StatusErrorRed.copy(alpha = 0.16f)
+                                                    }
+                                                )
+                                                .padding(horizontal = 8.dp, vertical = 3.dp)
+                                        ) {
+                                            Text(
+                                                text = "$badgeLatency ms",
+                                                style = typography.labelSmall.copy(
+                                                    fontWeight = FontWeight.SemiBold,
+                                                    fontFamily = FontFamily.Monospace
+                                                ),
+                                                color = when {
+                                                    badgeLatency < 180 -> StatusActiveGreen
+                                                    badgeLatency < 350 -> StatusWarningAmber
+                                                    else -> StatusErrorRed
+                                                }
+                                            )
+                                        }
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                    }
+                                }
                                 Icon(
-                                    imageVector = Icons.Default.Security,
-                                    contentDescription = null,
-                                    tint = scheme.primary,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "PROXY ENGINE & ROUTING",
-                                    fontSize = 11.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    letterSpacing = 0.7.sp,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis
+                                    imageVector = Icons.Default.ChevronRight,
+                                    contentDescription = "Change Server",
+                                    tint = scheme.onSurfaceVariant,
+                                    modifier = Modifier.size(20.dp)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
+                        }
 
-                            // Accurate clickable status badge (Ready vs Download Engine)
-                            Surface(
-                                color = if (isBinaryReady) StatusActiveGreen.copy(alpha = 0.16f)
-                                else StatusWarningAmber.copy(alpha = 0.18f),
-                                shape = RoundedCornerShape(50),
-                                modifier = Modifier.clickable {
-                                    viewModel.openBinaryDownloadDialog(connectAfter = false)
+                        add {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { viewModel.toggleConnectWholeDevice(!settings.connectWholeDevice) }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("card_connect_whole_device")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(if (settings.connectWholeDevice) scheme.primaryContainer else scheme.surfaceContainerHigh)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Public,
+                                        contentDescription = null,
+                                        tint = if (settings.connectWholeDevice) scheme.onPrimaryContainer else scheme.primary,
+                                        modifier = Modifier.size(20.dp)
+                                    )
                                 }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Protect Entire Phone",
+                                        style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface
+                                    )
+                                    Text(
+                                        text = "Route traffic from every app and browser automatically",
+                                        style = typography.bodySmall,
+                                        color = scheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = settings.connectWholeDevice,
+                                    onCheckedChange = { viewModel.toggleConnectWholeDevice(it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = scheme.onPrimary,
+                                        checkedTrackColor = scheme.primary,
+                                        uncheckedThumbColor = scheme.onSurfaceVariant,
+                                        uncheckedTrackColor = scheme.surfaceContainerHigh,
+                                        uncheckedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.testTag("switch_connect_whole_device")
+                                )
+                            }
+                        }
+
+                        add {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .clickable { showSplitTunnelSheet = true }
+                                    .padding(horizontal = 14.dp, vertical = 10.dp)
+                                    .testTag("card_split_tunneling")
+                            ) {
+                                Box(
+                                    contentAlignment = Alignment.Center,
+                                    modifier = Modifier
+                                        .size(38.dp)
+                                        .clip(RoundedCornerShape(10.dp))
+                                        .background(scheme.secondaryContainer)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.PhoneAndroid,
+                                        contentDescription = null,
+                                        tint = scheme.onSecondaryContainer,
+                                        modifier = Modifier.size(20.dp)
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(12.dp))
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Text(
+                                        text = "Choose Specific Apps",
+                                        style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface
+                                    )
+                                    Text(
+                                        text = if (settings.connectWholeDevice) {
+                                            "Entire Phone mode is ON (every app uses the proxy)"
+                                        } else if (routedAppsCount > 0) {
+                                            "$routedAppsCount app${if (routedAppsCount == 1) "" else "s"} selected"
+                                        } else {
+                                            "Pick which apps should use or skip the proxy"
+                                        },
+                                        style = typography.bodySmall,
+                                        color = if (settings.connectWholeDevice || routedAppsCount > 0) scheme.primary else scheme.onSurfaceVariant
+                                    )
+                                }
+                                Spacer(modifier = Modifier.width(8.dp))
+                                FilledTonalButton(
+                                    onClick = { showSplitTunnelSheet = true },
+                                    shape = RoundedCornerShape(50),
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = scheme.surfaceContainerHigh,
+                                        contentColor = scheme.onSurface
+                                    ),
+                                    contentPadding = PaddingValues(horizontal = 12.dp, vertical = 6.dp),
+                                    modifier = Modifier.minimumInteractiveComponentSize()
+                                ) {
+                                    Text(
+                                        text = if (settings.connectWholeDevice) "All Apps" else if (routedAppsCount > 0) "$routedAppsCount Apps" else "Choose",
+                                        style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold)
+                                    )
+                                }
+                            }
+                        }
+                    }
+                }
+
+                // PROXY ENGINE & ROUTING SUITE
+                item(key = "root_tunneling_suite") {
+                    Card(
+                        colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                        shape = ShapeCardStandard,
+                        modifier = Modifier
+                            .fillMaxWidth()
+                            .testTag("card_root_tunneling_suite")
+                    ) {
+                        Column(modifier = Modifier.padding(14.dp)) {
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                horizontalArrangement = Arrangement.SpaceBetween,
+                                modifier = Modifier.fillMaxWidth()
                             ) {
                                 Row(
                                     verticalAlignment = Alignment.CenterVertically,
-                                    modifier = Modifier.padding(horizontal = 10.dp, vertical = 4.dp)
+                                    modifier = Modifier.weight(1f)
                                 ) {
                                     Icon(
-                                        imageVector = if (isBinaryReady) Icons.Default.CheckCircle else Icons.Default.KeyboardArrowDown,
+                                        imageVector = Icons.Default.Security,
                                         contentDescription = null,
-                                        tint = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
-                                        modifier = Modifier.size(13.dp)
+                                        tint = scheme.primary,
+                                        modifier = Modifier.size(16.dp)
                                     )
-                                    Spacer(modifier = Modifier.width(4.dp))
+                                    Spacer(modifier = Modifier.width(6.dp))
                                     Text(
-                                        text = when {
-                                            isNetProxyDetected -> "NetProxy Active"
-                                            isBinaryReady -> "Ready"
-                                            else -> "Download Engine"
-                                        },
-                                        fontSize = 10.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
-                                        fontFamily = JakartaFontFamily,
-                                        maxLines = 1
+                                        text = "Proxy Engine & Routing",
+                                        style = typography.labelMedium.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.primary,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
                                     )
                                 }
+                                Spacer(modifier = Modifier.width(8.dp))
+
+                                Surface(
+                                    color = if (isBinaryReady) StatusActiveGreen.copy(alpha = 0.16f)
+                                    else StatusWarningAmber.copy(alpha = 0.18f),
+                                    shape = RoundedCornerShape(50),
+                                    modifier = Modifier
+                                        .minimumInteractiveComponentSize()
+                                        .clip(RoundedCornerShape(50))
+                                        .clickable {
+                                            viewModel.openBinaryDownloadDialog(connectAfter = false)
+                                        }
+                                ) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        modifier = Modifier.padding(horizontal = 10.dp, vertical = 6.dp)
+                                    ) {
+                                        Icon(
+                                            imageVector = if (isBinaryReady) Icons.Default.CheckCircle else Icons.Default.KeyboardArrowDown,
+                                            contentDescription = null,
+                                            tint = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
+                                            modifier = Modifier.size(14.dp)
+                                        )
+                                        Spacer(modifier = Modifier.width(4.dp))
+                                        Text(
+                                            text = when {
+                                                isNetProxyDetected -> "NetProxy Active"
+                                                isBinaryReady -> "Ready"
+                                                else -> "Download Engine"
+                                            },
+                                            style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = if (isBinaryReady) StatusActiveGreen else StatusWarningAmber,
+                                            maxLines = 1
+                                        )
+                                    }
+                                }
                             }
-                        }
 
-                        Spacer(modifier = Modifier.height(14.dp))
+                            Spacer(modifier = Modifier.height(10.dp))
 
-                        // 1. CONNECTION METHOD (Easy Labels)
-                        Text(
-                            text = "CONNECTION METHOD",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Spacer(modifier = Modifier.height(6.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(6.dp)
-                        ) {
+                            Text(
+                                text = "Connection Method",
+                                style = typography.labelMedium,
+                                color = scheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            // M3E Connected Pill Group (3dp gap, 20dp outer ends, 6dp inner corners)
                             val modes = listOf(
                                 "AUTO" to "Automatic",
                                 "TPROXY" to "Full (TCP+UDP)",
                                 "REDIRECT" to "Standard (TCP)"
                             )
-                            modes.forEach { (modeKey, label) ->
-                                val isSelected = settings.proxyMode == modeKey
-                                FilterChip(
-                                    selected = isSelected,
-                                    onClick = { viewModel.setProxyMode(modeKey) },
-                                    label = {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Normal,
-                                            fontFamily = JakartaFontFamily,
-                                            maxLines = 1
-                                        )
-                                    },
-                                    border = null,
-                                    colors = FilterChipDefaults.filterChipColors(
-                                        selectedContainerColor = scheme.primary,
-                                        selectedLabelColor = scheme.onPrimary,
-                                        containerColor = scheme.surfaceContainerHigh,
-                                        labelColor = scheme.onSurfaceVariant
-                                    ),
-                                    shape = RoundedCornerShape(10.dp)
-                                )
-                            }
-                        }
-                        Text(
-                            text = when (settings.proxyMode) {
-                                "TPROXY" -> "Routes both regular web/app traffic (TCP) and voice calls, games, and video streams (UDP) through the proxy."
-                                "REDIRECT" -> "Compatible mode that routes web browsing and standard app connections (TCP) through the proxy."
-                                else -> "Automatically chooses the best connection mode supported by your phone's system."
-                            },
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily,
-                            modifier = Modifier.padding(top = 4.dp, bottom = 12.dp)
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-                        Spacer(modifier = Modifier.height(12.dp))
-
-                        // 2. WHICH APPS USE THE PROXY (Replaces confusing Whitelist / Blacklist)
-                        Text(
-                            text = "WHICH APPS USE THE PROXY",
-                            fontSize = 10.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.6.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            val filterModes = listOf(
-                                "WHITELIST" to "Only Selected Apps",
-                                "BLACKLIST" to "All Apps Except Selected"
-                            )
-                            filterModes.forEach { (fKey, label) ->
-                                val isSelected = settings.appFilterMode == fKey
-                                Surface(
-                                    color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
-                                    shape = RoundedCornerShape(12.dp),
-                                    modifier = Modifier
-                                        .weight(1f)
-                                        .clip(RoundedCornerShape(12.dp))
-                                        .clickable { viewModel.setAppFilterMode(fKey) }
-                                ) {
-                                    Box(
-                                        contentAlignment = Alignment.Center,
-                                        modifier = Modifier.padding(vertical = 10.dp, horizontal = 8.dp)
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
+                            ) {
+                                modes.forEachIndexed { idx, (modeKey, label) ->
+                                    val isSelected = settings.proxyMode == modeKey
+                                    val pillShape by rememberConnectedPillShape(idx, modes.lastIndex, selected = isSelected)
+                                    Surface(
+                                        color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
+                                        shape = pillShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .m3eSpringPress(pressedScale = 0.96f)
+                                            .minimumInteractiveComponentSize()
+                                            .heightIn(min = 38.dp)
+                                            .clip(pillShape)
+                                            .clickable { viewModel.setProxyMode(modeKey) }
                                     ) {
-                                        Text(
-                                            text = label,
-                                            fontSize = 11.5.sp,
-                                            fontWeight = if (isSelected) FontWeight.Bold else FontWeight.Medium,
-                                            color = if (isSelected) scheme.onPrimary else scheme.onSurface,
-                                            fontFamily = JakartaFontFamily,
-                                            textAlign = TextAlign.Center,
-                                            maxLines = 1,
-                                            overflow = TextOverflow.Ellipsis
-                                        )
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(horizontal = 6.dp, vertical = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = typography.labelMedium.copy(
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                ),
+                                                color = if (isSelected) scheme.onPrimary else scheme.onSurfaceVariant,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis,
+                                                textAlign = TextAlign.Center
+                                            )
+                                        }
                                     }
                                 }
                             }
-                        }
-                        Text(
-                            text = if (settings.appFilterMode == "WHITELIST") {
-                                "Only the apps you turn ON in 'Choose Specific Apps' will use the proxy. Every other app uses your normal internet."
-                            } else {
-                                "Every app on your phone uses the proxy, EXCEPT the apps you turn ON in 'Choose Specific Apps' (those will use normal internet)."
-                            },
-                            fontSize = 11.5.sp,
-                            lineHeight = 16.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily,
-                            modifier = Modifier.padding(top = 6.dp, bottom = 12.dp)
-                        )
 
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        // 3. EASY-TO-UNDERSTAND TOGGLES (Full multi-line descriptions, no cut-off text)
-                        VpnOptionRow(
-                            title = "Force Chrome & YouTube Through Proxy (Block QUIC)",
-                            description = "Stops browsers, YouTube, and Instagram from bypassing the proxy over UDP port 443.",
-                            checked = settings.blockQuic,
-                            onCheckedChange = { viewModel.toggleBlockQuic(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "Share Proxy on Wi-Fi Hotspot",
-                            description = "Lets laptops or other phones connected to your Wi-Fi hotspot or USB tethering use this proxy connection.",
-                            checked = settings.proxyTethering,
-                            onCheckedChange = { viewModel.toggleProxyTethering(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "Prevent IPv6 Location Leaks",
-                            description = "Temporarily pauses IPv6 while connected so your mobile carrier cannot leak your real IP address.",
-                            checked = settings.disableIpv6OnVpn,
-                            onCheckedChange = { viewModel.toggleDisableIpv6(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "OnePlus / OxygenOS Firewall Fix",
-                            description = "Clears background OxygenOS / ColorOS firewall blocks that can stop Google Play Store or apps from loading.",
-                            checked = settings.onePlusA16FixEnabled,
-                            onCheckedChange = { viewModel.toggleOnePlusA16Fix(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "Private DNS Protection",
-                            description = "Sends website name lookups (DNS) inside the encrypted proxy tunnel so your ISP cannot see which sites you open.",
-                            checked = settings.rootDnsLeakProtection,
-                            onCheckedChange = { viewModel.toggleRootDnsLeak(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "Keep Home Wi-Fi Devices Reachable",
-                            description = "Lets your phone still talk directly to local Wi-Fi routers, printers, and TVs (192.168.x.x) while connected.",
-                            checked = settings.rootBypassLan,
-                            onCheckedChange = { viewModel.toggleRootBypassLan(it) }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "High-Speed TCP Booster (BBR)",
-                            description = "Turns on Google's BBR speed optimization to improve download speeds and reduce lag on unstable networks.",
-                            checked = settings.rootTcpBbr,
-                            onCheckedChange = { viewModel.toggleRootTcpBbr(it) }
-                        )
-
-                        Spacer(modifier = Modifier.height(14.dp))
-
-                        // ACTION BUTTONS ROW
-                        Row(
-                            modifier = Modifier.fillMaxWidth(),
-                            horizontalArrangement = Arrangement.spacedBy(8.dp)
-                        ) {
-                            FilledTonalButton(
-                                onClick = {
-                                    scope.launch {
-                                        val output = viewModel.runOemFirewallFix()
-                                        oemFixResultText = output
-                                        showOemFixDialog = true
-                                    }
+                            Text(
+                                text = when (settings.proxyMode) {
+                                    "TPROXY" -> "Routes both regular web/app traffic (TCP) and voice calls, games, and video streams (UDP) through the proxy."
+                                    "REDIRECT" -> "Compatible mode that routes web browsing and standard app connections (TCP) through the proxy."
+                                    else -> "Automatically chooses the best connection mode supported by your phone's system."
                                 },
-                                colors = ButtonDefaults.filledTonalButtonColors(
-                                    containerColor = scheme.surfaceContainerHigh,
-                                    contentColor = scheme.onSurface
-                                ),
-                                modifier = Modifier.weight(1f),
-                                shape = RoundedCornerShape(12.dp)
+                                style = typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Text(
+                                text = "Which Apps Use Proxy",
+                                style = typography.labelMedium,
+                                color = scheme.onSurfaceVariant
+                            )
+                            Spacer(modifier = Modifier.height(6.dp))
+
+                            val filterModes = listOf(
+                                "WHITELIST" to "Only Selected Apps",
+                                "BLACKLIST" to "All Except Selected"
+                            )
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(3.dp)
                             ) {
-                                Text(
-                                    text = "Fix Firewall",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = JakartaFontFamily
-                                )
+                                filterModes.forEachIndexed { idx, (fKey, label) ->
+                                    val isSelected = settings.appFilterMode == fKey
+                                    val pillShape by rememberConnectedPillShape(idx, filterModes.lastIndex, selected = isSelected)
+                                    Surface(
+                                        color = if (isSelected) scheme.primary else scheme.surfaceContainerHigh,
+                                        shape = pillShape,
+                                        modifier = Modifier
+                                            .weight(1f)
+                                            .m3eSpringPress(pressedScale = 0.96f)
+                                            .minimumInteractiveComponentSize()
+                                            .heightIn(min = 38.dp)
+                                            .clip(pillShape)
+                                            .clickable { viewModel.setAppFilterMode(fKey) }
+                                    ) {
+                                        Box(
+                                            contentAlignment = Alignment.Center,
+                                            modifier = Modifier.padding(vertical = 8.dp, horizontal = 8.dp)
+                                        ) {
+                                            Text(
+                                                text = label,
+                                                style = typography.labelMedium.copy(
+                                                    fontWeight = if (isSelected) FontWeight.SemiBold else FontWeight.Medium
+                                                ),
+                                                color = if (isSelected) scheme.onPrimary else scheme.onSurface,
+                                                textAlign = TextAlign.Center,
+                                                maxLines = 1,
+                                                overflow = TextOverflow.Ellipsis
+                                            )
+                                        }
+                                    }
+                                }
                             }
 
-                            Button(
-                                onClick = {
-                                    scope.launch {
-                                        iptablesRulesText = viewModel.inspectIptablesRules()
-                                        showIptablesSheet = true
-                                    }
+                            Text(
+                                text = if (settings.appFilterMode == "WHITELIST") {
+                                    "Only the apps you turn ON in 'Choose Specific Apps' will use the proxy. Every other app uses your normal internet."
+                                } else {
+                                    "Every app on your phone uses the proxy, EXCEPT the apps you turn ON in 'Choose Specific Apps' (those will use normal internet)."
                                 },
-                                modifier = Modifier.weight(1.3f),
-                                shape = RoundedCornerShape(12.dp)
+                                style = typography.bodySmall,
+                                color = scheme.onSurfaceVariant,
+                                modifier = Modifier.padding(top = 6.dp, bottom = 10.dp)
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "Force Chrome & YouTube Through Proxy (Block QUIC)",
+                                description = "Stops browsers, YouTube, and Instagram from bypassing the proxy over UDP port 443.",
+                                checked = settings.blockQuic,
+                                onCheckedChange = { viewModel.toggleBlockQuic(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "Share Proxy on Wi-Fi Hotspot",
+                                description = "Lets laptops or other phones connected to your Wi-Fi hotspot or USB tethering use this proxy connection.",
+                                checked = settings.proxyTethering,
+                                onCheckedChange = { viewModel.toggleProxyTethering(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "Prevent IPv6 Location Leaks",
+                                description = "Temporarily pauses IPv6 while connected so your mobile carrier cannot leak your real IP address.",
+                                checked = settings.disableIpv6OnVpn,
+                                onCheckedChange = { viewModel.toggleDisableIpv6(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "OnePlus / OxygenOS Firewall Fix",
+                                description = "Clears background OxygenOS / ColorOS firewall blocks that can stop Google Play Store or apps from loading.",
+                                checked = settings.onePlusA16FixEnabled,
+                                onCheckedChange = { viewModel.toggleOnePlusA16Fix(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "Private DNS Protection",
+                                description = "Sends website name lookups (DNS) inside the encrypted proxy tunnel so your ISP cannot see which sites you open.",
+                                checked = settings.rootDnsLeakProtection,
+                                onCheckedChange = { viewModel.toggleRootDnsLeak(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "Keep Home Wi-Fi Devices Reachable",
+                                description = "Lets your phone still talk directly to local Wi-Fi routers, printers, and TVs (192.168.x.x) while connected.",
+                                checked = settings.rootBypassLan,
+                                onCheckedChange = { viewModel.toggleRootBypassLan(it) }
+                            )
+
+                            HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                            VpnOptionRow(
+                                title = "High-Speed TCP Booster (BBR)",
+                                description = "Turns on Google's BBR speed optimization to improve download speeds and reduce lag on unstable networks.",
+                                checked = settings.rootTcpBbr,
+                                onCheckedChange = { viewModel.toggleRootTcpBbr(it) }
+                            )
+
+                            Spacer(modifier = Modifier.height(10.dp))
+
+                            Row(
+                                modifier = Modifier.fillMaxWidth(),
+                                horizontalArrangement = Arrangement.spacedBy(8.dp)
                             ) {
-                                Icon(
-                                    imageVector = Icons.Default.Speed,
-                                    contentDescription = null,
-                                    modifier = Modifier.size(16.dp)
-                                )
-                                Spacer(modifier = Modifier.width(6.dp))
-                                Text(
-                                    text = "Check Routing",
-                                    fontSize = 11.5.sp,
-                                    fontWeight = FontWeight.Bold,
-                                    fontFamily = JakartaFontFamily
-                                )
+                                FilledTonalButton(
+                                    onClick = {
+                                        scope.launch {
+                                            val output = viewModel.runOemFirewallFix()
+                                            oemFixResultText = output
+                                            showOemFixDialog = true
+                                        }
+                                    },
+                                    colors = ButtonDefaults.filledTonalButtonColors(
+                                        containerColor = scheme.surfaceContainerHigh,
+                                        contentColor = scheme.onSurface
+                                    ),
+                                    modifier = Modifier
+                                        .weight(1f)
+                                        .minimumInteractiveComponentSize(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Text(
+                                        text = "Fix Firewall",
+                                        style = typography.labelLarge
+                                    )
+                                }
+
+                                Button(
+                                    onClick = {
+                                        scope.launch {
+                                            iptablesRulesText = viewModel.inspectIptablesRules()
+                                            showIptablesSheet = true
+                                        }
+                                    },
+                                    modifier = Modifier
+                                        .weight(1.3f)
+                                        .minimumInteractiveComponentSize(),
+                                    shape = RoundedCornerShape(12.dp)
+                                ) {
+                                    Icon(
+                                        imageVector = Icons.Default.Speed,
+                                        contentDescription = null,
+                                        modifier = Modifier.size(16.dp)
+                                    )
+                                    Spacer(modifier = Modifier.width(6.dp))
+                                    Text(
+                                        text = "Check Routing",
+                                        style = typography.labelLarge
+                                    )
+                                }
                             }
                         }
                     }
                 }
-            }
 
-            // PRIVACY & SAFETY TOGGLES
-            item(key = "security_leak_protection") {
-                Card(
-                    colors = CardDefaults.cardColors(containerColor = scheme.surface),
-                    shape = RoundedCornerShape(20.dp),
-                    modifier = Modifier.fillMaxWidth()
-                ) {
-                    Column(modifier = Modifier.padding(16.dp)) {
-                        Text(
-                            text = "PRIVACY & SAFETY",
-                            fontSize = 11.sp,
-                            fontWeight = FontWeight.Bold,
-                            letterSpacing = 0.8.sp,
-                            color = scheme.onSurfaceVariant,
-                            fontFamily = JakartaFontFamily
-                        )
-                        Spacer(modifier = Modifier.height(8.dp))
+                // PRIVACY & SAFETY TOGGLES
+                item(key = "security_leak_protection") {
+                    Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
+                        HollowSectionLabel("Privacy & Safety")
+                        Card(
+                            colors = CardDefaults.cardColors(containerColor = scheme.surface),
+                            shape = ShapeCardStandard,
+                            modifier = Modifier.fillMaxWidth()
+                        ) {
+                            Column(modifier = Modifier.padding(14.dp)) {
+                                VpnOptionRow(
+                                    title = "Internet Kill Switch",
+                                    description = "Immediately blocks internet traffic if the proxy disconnects unexpectedly so your real IP is never exposed.",
+                                    checked = settings.vpnKillSwitchEnabled,
+                                    onCheckedChange = { viewModel.toggleVpnGlobalKillSwitch(it) }
+                                )
 
-                        VpnOptionRow(
-                            title = "Internet Kill Switch",
-                            description = "Immediately blocks internet traffic if the proxy disconnects unexpectedly so your real IP is never exposed.",
-                            checked = settings.vpnKillSwitchEnabled,
-                            onCheckedChange = { viewModel.toggleVpnGlobalKillSwitch(it) }
-                        )
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
 
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+                                VpnOptionRow(
+                                    title = "Hide VPN & Proxy Status from Apps",
+                                    description = "Prevents apps and games from detecting that a VPN or proxy is running on your phone.",
+                                    checked = settings.hideVpnConnection,
+                                    onCheckedChange = {
+                                        viewModel.updateProxyingSuiteOptions(hideVpnConn = it)
+                                    }
+                                )
 
-                        VpnOptionRow(
-                            title = "Hide VPN & Proxy Status from Apps",
-                            description = "Prevents apps and games from detecting that a VPN or proxy is running on your phone.",
-                            checked = settings.hideVpnConnection,
-                            onCheckedChange = {
-                                viewModel.updateProxyingSuiteOptions(hideVpnConn = it)
+                                HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
+
+                                VpnOptionRow(
+                                    title = "Match Phone Timezone to Server",
+                                    description = "Automatically adjusts the timezone seen by apps to match the country of your proxy server.",
+                                    checked = settings.matchTimezoneWithIpGlobal,
+                                    onCheckedChange = {
+                                        viewModel.updateProxyingSuiteOptions(matchTzWithIp = it)
+                                    }
+                                )
                             }
-                        )
-
-                        HorizontalDivider(color = scheme.outlineVariant.copy(alpha = 0.5f))
-
-                        VpnOptionRow(
-                            title = "Match Phone Timezone to Server",
-                            description = "Automatically adjusts the timezone seen by apps to match the country of your proxy server.",
-                            checked = settings.matchTimezoneWithIpGlobal,
-                            onCheckedChange = {
-                                viewModel.updateProxyingSuiteOptions(matchTzWithIp = it)
-                            }
-                        )
+                        }
                     }
                 }
             }
         }
     }
-    }
 
-    // =========================================================================
     // 1. ON-DEMAND XRAY ENGINE BINARY DOWNLOAD POPUP
-    // =========================================================================
     if (showBinaryDownloadDialog) {
         val isBusy = binaryDownloadState is BinaryDownloadState.Downloading ||
-                binaryDownloadState is BinaryDownloadState.Extracting
+            binaryDownloadState is BinaryDownloadState.Extracting
         val abiZip = remember { XrayBinaryDownloader.resolveZipAssetName() }
 
         AlertDialog(
             onDismissRequest = {
                 if (!isBusy) viewModel.closeBinaryDownloadDialog()
             },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1148,25 +1102,21 @@ fun VpnProxyScreen(
                         imageVector = Icons.Default.KeyboardArrowDown,
                         contentDescription = null,
                         tint = scheme.primary,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Download Xray Engine",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        fontFamily = JakartaFontFamily
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(12.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "To keep the Hollow app lightweight, the Xray-core proxy binary ($abiZip) is downloaded only when needed and installed with Root permissions.",
-                        fontSize = 12.5.sp,
-                        lineHeight = 18.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
+                        style = typography.bodySmall,
+                        color = scheme.onSurfaceVariant
                     )
 
                     when (val st = binaryDownloadState) {
@@ -1179,47 +1129,43 @@ fun VpnProxyScreen(
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
                                         text = "Package: $abiZip",
-                                        fontSize = 11.5.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        fontFamily = FontFamily.Monospace
+                                        style = typography.bodySmall.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = scheme.onSurface
                                     )
                                     Text(
                                         text = "Status: Ready to download & install",
-                                        fontSize = 11.sp,
-                                        color = scheme.onSurfaceVariant,
-                                        fontFamily = JakartaFontFamily
+                                        style = typography.bodySmall,
+                                        color = scheme.onSurfaceVariant
                                     )
                                 }
                             }
                         }
                         is BinaryDownloadState.Downloading -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Row(
                                     modifier = Modifier.fillMaxWidth(),
                                     horizontalArrangement = Arrangement.SpaceBetween
                                 ) {
                                     Text(
                                         text = st.statusText,
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily
+                                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface
                                     )
                                     Text(
                                         text = "${st.progressPercent}%",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.primary,
-                                        fontFamily = FontFamily.Monospace
+                                        style = typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = scheme.primary
                                     )
                                 }
-                                LinearProgressIndicator(
-                                    progress = { (st.progressPercent / 100f).coerceIn(0f, 1f) },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(50))
+                                M3eWavyLinearProgressIndicator(
+                                    progress = (st.progressPercent / 100f).coerceIn(0f, 1f),
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 Text(
                                     text = String.format(
@@ -1228,26 +1174,21 @@ fun VpnProxyScreen(
                                         st.downloadedMb,
                                         st.totalMb
                                     ),
-                                    fontSize = 11.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    fontFamily = FontFamily.Monospace
+                                    style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                    color = scheme.onSurfaceVariant
                                 )
                             }
                         }
                         is BinaryDownloadState.Extracting -> {
-                            Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
+                            Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = st.statusText,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily
+                                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary
                                 )
-                                LinearProgressIndicator(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(8.dp)
-                                        .clip(RoundedCornerShape(50))
+                                M3eWavyLinearProgressIndicator(
+                                    progress = null,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1260,16 +1201,13 @@ fun VpnProxyScreen(
                                 Column(modifier = Modifier.padding(12.dp)) {
                                     Text(
                                         text = "Installed Successfully!",
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = StatusActiveGreen,
-                                        fontFamily = JakartaFontFamily
+                                        style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = StatusActiveGreen
                                     )
                                     Text(
                                         text = st.versionText,
-                                        fontSize = 11.sp,
-                                        color = scheme.onSurface,
-                                        fontFamily = FontFamily.Monospace
+                                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = scheme.onSurface
                                     )
                                 }
                             }
@@ -1282,9 +1220,8 @@ fun VpnProxyScreen(
                             ) {
                                 Text(
                                     text = st.message,
-                                    fontSize = 12.sp,
+                                    style = typography.bodySmall,
                                     color = scheme.onErrorContainer,
-                                    fontFamily = JakartaFontFamily,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -1299,7 +1236,7 @@ fun VpnProxyScreen(
                             onClick = { viewModel.closeBinaryDownloadDialog() },
                             shape = RoundedCornerShape(50)
                         ) {
-                            Text("Done", fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                            Text("Done", style = typography.labelLarge)
                         }
                     }
                     else -> {
@@ -1311,8 +1248,7 @@ fun VpnProxyScreen(
                         ) {
                             Text(
                                 text = if (isBusy) "Downloading..." else "Download Now",
-                                fontWeight = FontWeight.Bold,
-                                fontFamily = JakartaFontFamily
+                                style = typography.labelLarge
                             )
                         }
                     }
@@ -1321,20 +1257,18 @@ fun VpnProxyScreen(
             dismissButton = {
                 if (!isBusy && binaryDownloadState !is BinaryDownloadState.Completed) {
                     TextButton(onClick = { viewModel.closeBinaryDownloadDialog() }) {
-                        Text("Cancel", fontFamily = JakartaFontFamily)
+                        Text("Cancel", style = typography.labelLarge)
                     }
                 }
             }
         )
     }
 
-    // =========================================================================
-    // 2. EXACT CONNECTION ERROR DIALOG (Prevents Fake "Connected" & Broken Internet)
-    // =========================================================================
+    // 2. EXACT CONNECTION ERROR DIALOG
     vpnConnectionError?.let { errorMsg ->
         AlertDialog(
             onDismissRequest = { viewModel.dismissVpnConnectionError() },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Row(verticalAlignment = Alignment.CenterVertically) {
@@ -1342,25 +1276,21 @@ fun VpnProxyScreen(
                         imageVector = Icons.Default.Warning,
                         contentDescription = null,
                         tint = scheme.error,
-                        modifier = Modifier.size(24.dp)
+                        modifier = Modifier.size(22.dp)
                     )
-                    Spacer(modifier = Modifier.width(10.dp))
+                    Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Connection Failed",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 18.sp,
-                        fontFamily = JakartaFontFamily
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
             },
             text = {
-                Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
+                Column(verticalArrangement = Arrangement.spacedBy(8.dp)) {
                     Text(
                         text = "Your normal internet connection was kept safe and untouched because the proxy tunnel could not start:",
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily,
-                        lineHeight = 17.sp
+                        style = typography.bodySmall,
+                        color = scheme.onSurfaceVariant
                     )
                     Surface(
                         color = scheme.errorContainer.copy(alpha = 0.55f),
@@ -1369,9 +1299,8 @@ fun VpnProxyScreen(
                     ) {
                         Text(
                             text = errorMsg,
-                            fontSize = 11.5.sp,
+                            style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                             color = scheme.onErrorContainer,
-                            fontFamily = FontFamily.Monospace,
                             modifier = Modifier.padding(12.dp)
                         )
                     }
@@ -1398,24 +1327,22 @@ fun VpnProxyScreen(
                     },
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Fetch Working Servers", fontSize = 12.sp, fontWeight = FontWeight.Bold, fontFamily = JakartaFontFamily)
+                    Text("Fetch Working Servers", style = typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { viewModel.dismissVpnConnectionError() }) {
-                    Text("Close", fontSize = 12.sp, fontFamily = JakartaFontFamily)
+                    Text("Close", style = typography.labelLarge)
                 }
             }
         )
     }
 
-    // =========================================================================
     // 3. AUTO-FETCH PUBLIC V2RAY SERVERS + PING TESTER DIALOG
-    // =========================================================================
     if (showFetchDialog) {
         var feedUrl by remember { mutableStateOf(PublicV2RayFetcher.DEFAULT_EBRASHA_URL) }
         val isFetching = publicFetchState is PublicFetchState.Fetching ||
-                publicFetchState is PublicFetchState.TestingPings
+            publicFetchState is PublicFetchState.TestingPings
 
         AlertDialog(
             onDismissRequest = {
@@ -1434,9 +1361,7 @@ fun VpnProxyScreen(
                     Spacer(modifier = Modifier.width(8.dp))
                     Text(
                         text = "Auto-Fetch & Ping Servers",
-                        fontWeight = FontWeight.Bold,
-                        fontSize = 16.sp,
-                        fontFamily = JakartaFontFamily
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                     )
                 }
             },
@@ -1444,17 +1369,16 @@ fun VpnProxyScreen(
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Fetches servers from the subscription URL, runs fast reachability and real Xray proxy verification, resolves countries, and keeps working nodes:",
-                        fontSize = 12.sp,
-                        lineHeight = 17.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily
+                        style = typography.bodySmall,
+                        color = scheme.onSurfaceVariant
                     )
 
                     OutlinedTextField(
                         value = feedUrl,
                         onValueChange = { feedUrl = it },
                         enabled = !isFetching,
-                        label = { Text("Server List URL", fontSize = 11.sp) },
+                        label = { Text("Server List URL", style = typography.labelSmall) },
+                        textStyle = typography.bodyMedium,
                         singleLine = true,
                         shape = RoundedCornerShape(12.dp),
                         modifier = Modifier.fillMaxWidth()
@@ -1466,16 +1390,12 @@ fun VpnProxyScreen(
                             Column(verticalArrangement = Arrangement.spacedBy(6.dp)) {
                                 Text(
                                     text = st.message,
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.SemiBold,
-                                    color = scheme.primary,
-                                    fontFamily = JakartaFontFamily
+                                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                    color = scheme.primary
                                 )
-                                LinearProgressIndicator(
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(6.dp)
-                                        .clip(RoundedCornerShape(50))
+                                M3eWavyLinearProgressIndicator(
+                                    progress = null,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                             }
                         }
@@ -1488,32 +1408,27 @@ fun VpnProxyScreen(
                                 ) {
                                     Text(
                                         text = "Multi-pinging: ${st.tested} / ${st.total}",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.SemiBold,
-                                        color = scheme.onSurface,
-                                        fontFamily = JakartaFontFamily
+                                        style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
+                                        color = scheme.onSurface
                                     )
                                     Text(
                                         text = "${st.workingFound} online",
-                                        fontSize = 12.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = StatusActiveGreen,
-                                        fontFamily = FontFamily.Monospace
+                                        style = typography.labelMedium.copy(
+                                            fontWeight = FontWeight.SemiBold,
+                                            fontFamily = FontFamily.Monospace
+                                        ),
+                                        color = StatusActiveGreen
                                     )
                                 }
-                                LinearProgressIndicator(
-                                    progress = { pct },
-                                    modifier = Modifier
-                                        .fillMaxWidth()
-                                        .height(7.dp)
-                                        .clip(RoundedCornerShape(50))
+                                M3eWavyLinearProgressIndicator(
+                                    progress = pct,
+                                    modifier = Modifier.fillMaxWidth()
                                 )
                                 if (st.bestPingMs > 0) {
                                     Text(
                                         text = "Fastest server so far: ${st.bestPingMs} ms • ${st.workingFound} verified",
-                                        fontSize = 11.sp,
-                                        color = scheme.primary,
-                                        fontFamily = FontFamily.Monospace
+                                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = scheme.primary
                                     )
                                 }
                             }
@@ -1526,10 +1441,8 @@ fun VpnProxyScreen(
                             ) {
                                 Text(
                                     text = "Verified ${st.workingServers.size} working servers (from ${st.totalParsed} parsed)!",
-                                    fontSize = 12.sp,
-                                    fontWeight = FontWeight.Bold,
+                                    style = typography.bodySmall.copy(fontWeight = FontWeight.SemiBold),
                                     color = StatusActiveGreen,
-                                    fontFamily = JakartaFontFamily,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -1542,9 +1455,8 @@ fun VpnProxyScreen(
                             ) {
                                 Text(
                                     text = st.message,
-                                    fontSize = 12.sp,
+                                    style = typography.bodySmall,
                                     color = scheme.onErrorContainer,
-                                    fontFamily = JakartaFontFamily,
                                     modifier = Modifier.padding(12.dp)
                                 )
                             }
@@ -1574,9 +1486,7 @@ fun VpnProxyScreen(
                 ) {
                     Text(
                         text = if (isFetching) "Testing..." else "Fetch & Test Pings",
-                        fontSize = 12.sp,
-                        fontWeight = FontWeight.Bold,
-                        fontFamily = JakartaFontFamily
+                        style = typography.labelLarge
                     )
                 }
             },
@@ -1589,8 +1499,7 @@ fun VpnProxyScreen(
                 ) {
                     Text(
                         text = if (isFetching) "Run in Background" else "Close",
-                        fontSize = 12.sp,
-                        fontFamily = JakartaFontFamily
+                        style = typography.labelLarge
                     )
                 }
             }
@@ -1604,13 +1513,13 @@ fun VpnProxyScreen(
             onDismissRequest = { showIptablesSheet = false },
             sheetState = sheetState,
             containerColor = scheme.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
         ) {
             Column(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 12.dp)
+                    .padding(horizontal = 16.dp, vertical = 10.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
@@ -1619,16 +1528,17 @@ fun VpnProxyScreen(
                 ) {
                     Text(
                         text = "Active Routing Status",
-                        fontSize = 16.sp,
-                        fontWeight = FontWeight.Bold,
-                        color = scheme.onSurface,
-                        fontFamily = JakartaFontFamily
+                        style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                        color = scheme.onSurface
                     )
-                    IconButton(onClick = { showIptablesSheet = false }) {
+                    IconButton(
+                        onClick = { showIptablesSheet = false },
+                        modifier = Modifier.minimumInteractiveComponentSize()
+                    ) {
                         Icon(Icons.Default.Clear, contentDescription = "Close")
                     }
                 }
-                Spacer(modifier = Modifier.height(10.dp))
+                Spacer(modifier = Modifier.height(8.dp))
                 Surface(
                     color = scheme.surfaceContainerHighest,
                     shape = RoundedCornerShape(14.dp),
@@ -1636,13 +1546,12 @@ fun VpnProxyScreen(
                 ) {
                     Text(
                         text = iptablesRulesText,
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = scheme.onSurface,
-                        modifier = Modifier.padding(14.dp)
+                        modifier = Modifier.padding(12.dp)
                     )
                 }
-                Spacer(modifier = Modifier.height(24.dp))
+                Spacer(modifier = Modifier.height(20.dp))
             }
         }
     }
@@ -1651,11 +1560,12 @@ fun VpnProxyScreen(
     if (showOemFixDialog) {
         AlertDialog(
             onDismissRequest = { showOemFixDialog = false },
+            shape = RoundedCornerShape(22.dp),
+            containerColor = scheme.surface,
             title = {
                 Text(
                     text = "Firewall Cleanup Complete",
-                    fontWeight = FontWeight.Bold,
-                    fontFamily = JakartaFontFamily
+                    style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                 )
             },
             text = {
@@ -1666,16 +1576,15 @@ fun VpnProxyScreen(
                 ) {
                     Text(
                         text = oemFixResultText.ifBlank { "No blocked OEM firewall rules detected." },
-                        fontSize = 11.sp,
-                        fontFamily = FontFamily.Monospace,
+                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
                         color = scheme.onSurface,
                         modifier = Modifier.padding(12.dp)
                     )
                 }
             },
             confirmButton = {
-                Button(onClick = { showOemFixDialog = false }) {
-                    Text("Done")
+                Button(onClick = { showOemFixDialog = false }, shape = RoundedCornerShape(50)) {
+                    Text("Done", style = typography.labelLarge)
                 }
             }
         )
@@ -1688,14 +1597,14 @@ fun VpnProxyScreen(
             onDismissRequest = { showSplitTunnelSheet = false },
             sheetState = sheetState,
             containerColor = scheme.surface,
-            shape = RoundedCornerShape(topStart = 24.dp, topEnd = 24.dp)
+            shape = RoundedCornerShape(topStart = 22.dp, topEnd = 22.dp)
         ) {
             var searchAppQuery by remember { mutableStateOf("") }
             val filteredApps = remember(allApps, searchAppQuery) {
                 if (searchAppQuery.isBlank()) allApps
                 else allApps.filter {
                     it.appName.contains(searchAppQuery, ignoreCase = true) ||
-                            it.packageName.contains(searchAppQuery, ignoreCase = true)
+                        it.packageName.contains(searchAppQuery, ignoreCase = true)
                 }
             }
 
@@ -1703,20 +1612,18 @@ fun VpnProxyScreen(
                 modifier = Modifier
                     .fillMaxWidth()
                     .navigationBarsPadding()
-                    .padding(horizontal = 20.dp, vertical = 8.dp)
+                    .padding(horizontal = 16.dp, vertical = 8.dp)
             ) {
                 Row(
                     verticalAlignment = Alignment.CenterVertically,
                     horizontalArrangement = Arrangement.SpaceBetween,
                     modifier = Modifier.fillMaxWidth()
                 ) {
-                    Column {
+                    Column(modifier = Modifier.weight(1f)) {
                         Text(
                             text = "Choose Specific Apps",
-                            fontSize = 18.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
+                            style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold),
+                            color = scheme.onSurface
                         )
                         Text(
                             text = if (settings.appFilterMode == "WHITELIST") {
@@ -1724,17 +1631,16 @@ fun VpnProxyScreen(
                             } else {
                                 "$routedAppsCount apps selected to SKIP the proxy"
                             },
-                            fontSize = 11.5.sp,
-                            color = scheme.primary,
-                            fontFamily = JakartaFontFamily
+                            style = typography.bodySmall,
+                            color = scheme.primary
                         )
                     }
                     Row {
                         TextButton(onClick = { viewModel.setAllAppsVpnProxy(true, userAppsOnly = true) }) {
-                            Text("Select All", fontSize = 12.sp, fontFamily = JakartaFontFamily)
+                            Text("Select All", style = typography.labelMedium)
                         }
                         TextButton(onClick = { viewModel.setAllAppsVpnProxy(false) }) {
-                            Text("Clear", fontSize = 12.sp, fontFamily = JakartaFontFamily)
+                            Text("Clear", style = typography.labelMedium)
                         }
                     }
                 }
@@ -1744,7 +1650,8 @@ fun VpnProxyScreen(
                 OutlinedTextField(
                     value = searchAppQuery,
                     onValueChange = { searchAppQuery = it },
-                    placeholder = { Text("Search installed apps...", fontSize = 12.sp, fontFamily = JakartaFontFamily) },
+                    placeholder = { Text("Search installed apps...", style = typography.bodyMedium) },
+                    textStyle = typography.bodyMedium,
                     leadingIcon = {
                         Icon(
                             imageVector = Icons.Default.Search,
@@ -1754,7 +1661,10 @@ fun VpnProxyScreen(
                     },
                     trailingIcon = {
                         if (searchAppQuery.isNotEmpty()) {
-                            IconButton(onClick = { searchAppQuery = "" }) {
+                            IconButton(
+                                onClick = { searchAppQuery = "" },
+                                modifier = Modifier.minimumInteractiveComponentSize()
+                            ) {
                                 Icon(imageVector = Icons.Default.Clear, contentDescription = "Clear")
                             }
                         }
@@ -1770,90 +1680,90 @@ fun VpnProxyScreen(
                     modifier = Modifier
                         .fillMaxWidth()
                         .height(380.dp),
-                    verticalArrangement = Arrangement.spacedBy(6.dp)
+                    verticalArrangement = Arrangement.spacedBy(2.dp)
                 ) {
-                    items(filteredApps, key = { it.instanceKey }) { appInfo ->
+                    itemsIndexed(filteredApps, key = { _, app -> app.instanceKey }) { idx, appInfo ->
                         val isAppRouted = appInfo.vpnProxyEnabled
-                        Row(
-                            verticalAlignment = Alignment.CenterVertically,
+                        val rowShape = groupedRowShape(idx == 0, idx == filteredApps.lastIndex)
+                        Surface(
+                            shape = rowShape,
+                            color = if (isAppRouted) scheme.primaryContainer.copy(alpha = 0.35f)
+                            else scheme.surfaceContainerLow,
                             modifier = Modifier
                                 .fillMaxWidth()
-                                .clip(RoundedCornerShape(14.dp))
-                                .background(
-                                    if (isAppRouted) scheme.primaryContainer.copy(alpha = 0.35f)
-                                    else scheme.surfaceContainerLow
-                                )
+                                .clip(rowShape)
                                 .clickable {
                                     viewModel.toggleAppVpnProxy(appInfo, !isAppRouted)
                                 }
-                                .padding(horizontal = 12.dp, vertical = 8.dp)
                         ) {
-                            val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 72, appInfo.userId)
-                            if (iconBitmap != null) {
-                                Image(
-                                    bitmap = iconBitmap,
-                                    contentDescription = null,
-                                    modifier = Modifier
-                                        .size(34.dp)
-                                        .clip(RoundedCornerShape(8.dp))
-                                )
-                                Spacer(modifier = Modifier.width(10.dp))
-                            }
-                            Column(modifier = Modifier.weight(1f)) {
-                                Row(
-                                    verticalAlignment = Alignment.CenterVertically,
-                                    horizontalArrangement = Arrangement.spacedBy(6.dp)
-                                ) {
-                                    Text(
-                                        text = appInfo.appName,
-                                        fontSize = 13.sp,
-                                        fontWeight = FontWeight.Bold,
-                                        color = scheme.onSurface,
-                                        maxLines = 1,
-                                        overflow = TextOverflow.Ellipsis,
-                                        fontFamily = JakartaFontFamily,
-                                        modifier = Modifier.weight(1f, fill = false)
+                            Row(
+                                verticalAlignment = Alignment.CenterVertically,
+                                modifier = Modifier
+                                    .fillMaxWidth()
+                                    .padding(horizontal = 12.dp, vertical = 8.dp)
+                            ) {
+                                val iconBitmap = rememberAppIconBitmap(appInfo.packageName, appInfo.icon, 72, appInfo.userId)
+                                if (iconBitmap != null) {
+                                    Image(
+                                        bitmap = iconBitmap,
+                                        contentDescription = null,
+                                        modifier = Modifier
+                                            .size(40.dp)
+                                            .clip(RoundedCornerShape(10.dp))
                                     )
-                                    if (appInfo.isWorkProfileApp || appInfo.isClonedApp) {
-                                        val badgeLabel = if (appInfo.isClonedApp) "CLONED" else "WORK"
-                                        Box(
-                                            modifier = Modifier
-                                                .clip(RoundedCornerShape(6.dp))
-                                                .background(scheme.tertiaryContainer)
-                                                .padding(horizontal = 5.dp, vertical = 1.dp)
-                                        ) {
-                                            Text(
-                                                text = badgeLabel,
-                                                fontSize = 9.sp,
-                                                fontWeight = FontWeight.Bold,
-                                                color = scheme.onTertiaryContainer,
-                                                fontFamily = JakartaFontFamily
-                                            )
+                                    Spacer(modifier = Modifier.width(12.dp))
+                                }
+                                Column(modifier = Modifier.weight(1f)) {
+                                    Row(
+                                        verticalAlignment = Alignment.CenterVertically,
+                                        horizontalArrangement = Arrangement.spacedBy(6.dp)
+                                    ) {
+                                        Text(
+                                            text = appInfo.appName,
+                                            style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                                            color = scheme.onSurface,
+                                            maxLines = 1,
+                                            overflow = TextOverflow.Ellipsis,
+                                            modifier = Modifier.weight(1f, fill = false)
+                                        )
+                                        if (appInfo.isWorkProfileApp || appInfo.isClonedApp) {
+                                            val badgeLabel = if (appInfo.isClonedApp) "CLONED" else "WORK"
+                                            Box(
+                                                modifier = Modifier
+                                                    .clip(RoundedCornerShape(6.dp))
+                                                    .background(scheme.tertiaryContainer)
+                                                    .padding(horizontal = 6.dp, vertical = 2.dp)
+                                            ) {
+                                                Text(
+                                                    text = badgeLabel,
+                                                    style = typography.labelSmall.copy(fontWeight = FontWeight.SemiBold),
+                                                    color = scheme.onTertiaryContainer
+                                                )
+                                            }
                                         }
                                     }
+                                    Text(
+                                        text = if (appInfo.userId > 0) "${appInfo.packageName} • User ${appInfo.userId}" else appInfo.packageName,
+                                        style = typography.bodySmall.copy(fontFamily = FontFamily.Monospace),
+                                        color = scheme.onSurfaceVariant,
+                                        maxLines = 1,
+                                        overflow = TextOverflow.Ellipsis
+                                    )
                                 }
-                                Text(
-                                    text = if (appInfo.userId > 0) "${appInfo.packageName} • User ${appInfo.userId}" else appInfo.packageName,
-                                    fontSize = 10.sp,
-                                    color = scheme.onSurfaceVariant,
-                                    maxLines = 1,
-                                    overflow = TextOverflow.Ellipsis,
-                                    fontFamily = FontFamily.Monospace
+                                Spacer(modifier = Modifier.width(8.dp))
+                                Switch(
+                                    checked = isAppRouted,
+                                    onCheckedChange = { viewModel.toggleAppVpnProxy(appInfo, it) },
+                                    colors = SwitchDefaults.colors(
+                                        checkedThumbColor = scheme.onPrimary,
+                                        checkedTrackColor = scheme.primary,
+                                        uncheckedThumbColor = scheme.onSurfaceVariant,
+                                        uncheckedTrackColor = scheme.surfaceContainerHigh,
+                                        uncheckedBorderColor = Color.Transparent
+                                    ),
+                                    modifier = Modifier.scale(0.85f)
                                 )
                             }
-                            Spacer(modifier = Modifier.width(8.dp))
-                            Switch(
-                                checked = isAppRouted,
-                                onCheckedChange = { viewModel.toggleAppVpnProxy(appInfo, it) },
-                                colors = SwitchDefaults.colors(
-                                    checkedThumbColor = scheme.onPrimary,
-                                    checkedTrackColor = scheme.primary,
-                                    uncheckedThumbColor = scheme.onSurfaceVariant,
-                                    uncheckedTrackColor = scheme.surfaceContainerHigh,
-                                    uncheckedBorderColor = Color.Transparent
-                                ),
-                                modifier = Modifier.scale(0.8f)
-                            )
                         }
                     }
                 }
@@ -1861,31 +1771,27 @@ fun VpnProxyScreen(
         }
     }
 
-    // IMPORT NODE URI / JSON DIALOG (with Fetch via URL option)
+    // IMPORT NODE URI / JSON DIALOG
     if (showImportDialog) {
         var rawUri by remember { mutableStateOf("") }
         var isError by remember { mutableStateOf(false) }
 
         AlertDialog(
             onDismissRequest = { showImportDialog = false },
-            shape = RoundedCornerShape(24.dp),
+            shape = RoundedCornerShape(22.dp),
             containerColor = scheme.surface,
             title = {
                 Text(
                     text = "Add Server Node",
-                    fontWeight = FontWeight.Bold,
-                    fontSize = 18.sp,
-                    fontFamily = JakartaFontFamily
+                    style = typography.titleMedium.copy(fontWeight = FontWeight.SemiBold)
                 )
             },
             text = {
                 Column(verticalArrangement = Arrangement.spacedBy(10.dp)) {
                     Text(
                         text = "Paste a vless://, vmess://, trojan://, ss:// link, or a V2Ray JSON configuration:",
-                        fontSize = 12.sp,
-                        color = scheme.onSurfaceVariant,
-                        fontFamily = JakartaFontFamily,
-                        lineHeight = 17.sp
+                        style = typography.bodySmall,
+                        color = scheme.onSurfaceVariant
                     )
                     OutlinedTextField(
                         value = rawUri,
@@ -1893,7 +1799,8 @@ fun VpnProxyScreen(
                             rawUri = it
                             isError = false
                         },
-                        placeholder = { Text("vless://... or { \"outbounds\": [...] }", fontSize = 12.sp) },
+                        placeholder = { Text("vless://... or { \"outbounds\": [...] }", style = typography.bodySmall) },
+                        textStyle = typography.bodyMedium,
                         isError = isError,
                         maxLines = 5,
                         shape = RoundedCornerShape(12.dp),
@@ -1903,8 +1810,7 @@ fun VpnProxyScreen(
                         Text(
                             text = "Could not recognize format. Check your link or JSON and try again.",
                             color = scheme.error,
-                            fontSize = 11.sp,
-                            fontFamily = JakartaFontFamily
+                            style = typography.bodySmall
                         )
                     }
 
@@ -1926,6 +1832,7 @@ fun VpnProxyScreen(
                         ),
                         modifier = Modifier
                             .fillMaxWidth()
+                            .minimumInteractiveComponentSize()
                             .testTag("btn_fetch_via_url_in_add_dialog")
                     ) {
                         Icon(
@@ -1937,10 +1844,8 @@ fun VpnProxyScreen(
                         Spacer(modifier = Modifier.width(8.dp))
                         Text(
                             text = "Fetch via URL (Auto-Fetch & Ping)",
-                            fontSize = 12.5.sp,
-                            fontWeight = FontWeight.Bold,
-                            color = scheme.onSurface,
-                            fontFamily = JakartaFontFamily
+                            style = typography.labelLarge,
+                            color = scheme.onSurface
                         )
                     }
                 }
@@ -1957,12 +1862,12 @@ fun VpnProxyScreen(
                     },
                     shape = RoundedCornerShape(50)
                 ) {
-                    Text("Add Server", fontFamily = JakartaFontFamily, fontWeight = FontWeight.Bold)
+                    Text("Add Server", style = typography.labelLarge)
                 }
             },
             dismissButton = {
                 TextButton(onClick = { showImportDialog = false }) {
-                    Text("Cancel", fontFamily = JakartaFontFamily)
+                    Text("Cancel", style = typography.labelLarge)
                 }
             }
         )
@@ -1977,28 +1882,25 @@ private fun VpnOptionRow(
     onCheckedChange: (Boolean) -> Unit
 ) {
     val scheme = MaterialTheme.colorScheme
+    val typography = MaterialTheme.typography
     Row(
         verticalAlignment = Alignment.CenterVertically,
         modifier = Modifier
             .fillMaxWidth()
             .clickable { onCheckedChange(!checked) }
-            .padding(vertical = 10.dp)
+            .padding(vertical = 8.dp)
     ) {
         Column(modifier = Modifier.weight(1f)) {
             Text(
                 text = title,
-                fontSize = 12.5.sp,
-                fontWeight = FontWeight.SemiBold,
-                color = scheme.onSurface,
-                fontFamily = JakartaFontFamily
+                style = typography.titleSmall.copy(fontWeight = FontWeight.SemiBold),
+                color = scheme.onSurface
             )
             Spacer(modifier = Modifier.height(2.dp))
             Text(
                 text = description,
-                fontSize = 10.5.sp,
-                lineHeight = 14.5.sp,
-                color = scheme.onSurfaceVariant,
-                fontFamily = JakartaFontFamily
+                style = typography.bodySmall,
+                color = scheme.onSurfaceVariant
             )
         }
         Spacer(modifier = Modifier.width(12.dp))
